@@ -5,6 +5,8 @@ namespace OpusDive;
 /// <summary>A Claude model with the effort it runs at.</summary>
 sealed record Tier(int Level, string Name, string Model, string Effort)
 {
+    /// <summary>Off: answer at once, without thinking first.</summary>
+    public bool Think { get; init; } = Level > 0;
     public static readonly Tier[] All =
     [
         new(0, "Haiku", "claude-haiku-5-5", "low"),

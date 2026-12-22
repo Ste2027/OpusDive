@@ -12,14 +12,7 @@ static class Notes
 {
     const int Most = 3000; // characters per topic: every note is sent to Claude again
 
-    public static string Folder { get; set; } = Find();
-
-    static string Find()
-    {
-        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
-            if (Directory.Exists(Path.Combine(d.FullName, "models"))) return Path.Combine(d.FullName, "notes");
-        return Path.Combine(AppContext.BaseDirectory, "notes");
-    }
+    public static string Folder { get; set; } = Path.Combine(Home.Folder, "notes");
 
     /// <summary>Lower-case words without accents: safe as a file name and good for matching.</summary>
     static string[] Words(string s)
@@ -30,9 +23,12 @@ static class Notes
         return sb.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries);
     }
 
+    /// <summary>A name as a safe file name.</summary>
+    public static string Slug(string name) => string.Join('-', Words(name));
+
     static string? PathOf(string topic)
     {
-        string name = string.Join('-', Words(topic));
+        string name = Slug(topic);
         return name.Length is 0 or > 60 ? null : Path.Combine(Folder, name + ".txt");
     }
 

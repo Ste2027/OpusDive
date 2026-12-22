@@ -80,7 +80,7 @@ sealed unsafe class Mic : IDisposable
             {
                 using var m = new Mic(name);
                 Thread.Sleep(400);
-                if (!m.Dead) { Chosen = name; return name.Length > 0 ? name : "predefinito di Windows"; }
+                if (!m.Dead) { Chosen = name; return name.Length > 0 ? name : Lang.T("predefinito di Windows", "Windows default"); }
             }
             catch (InvalidOperationException) { }
         Chosen = "";
@@ -94,7 +94,7 @@ sealed unsafe class Mic : IDisposable
         int at = name.Length > 0 ? Names().IndexOf(name) : -1;
         var f = new WAVEFORMATEX { tag = 1, ch = 1, rate = Rate, bps = Rate * 2, align = 2, bits = 16 };
         int e = waveInOpen(out _h, at < 0 ? uint.MaxValue : (uint)at, &f, 0, 0, 0);
-        if (e != 0) throw new InvalidOperationException(e is 2 or 6 ? "Nessun microfono trovato." : $"Microfono non disponibile (errore {e}). Controlla Impostazioni > Privacy > Microfono.");
+        if (e != 0) throw new InvalidOperationException(e is 2 or 6 ? Lang.T("Nessun microfono trovato.", "No microphone found.") : Lang.T($"Microfono non disponibile (errore {e}). Controlla Impostazioni > Privacy > Microfono.", $"Microphone not available (error {e}). Check Settings > Privacy > Microphone."));
         _thread = new Thread(Loop) { IsBackground = true, Priority = ThreadPriority.AboveNormal };
         _thread.Start();
     }
@@ -146,18 +146,50 @@ sealed unsafe class Mic : IDisposable
 /// <summary>Speech to text on this PC with Whisper, on the graphics card through Vulkan. No audio leaves the computer.</summary>
 sealed partial class Voice
 {
-    static readonly string Model = FindModel();
+    const string FileName = "ggml-large-v3-turbo-q5_0.bin", Sha256 = "394221709CD5AD1F40C46E6031CA61BCE88931E6E088C188294C6D5A55FFA7E2";
+    const string Source = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/" + FileName;
+    public const long Size = 574041195;
+    static readonly string Model = Path.Combine(Home.Folder, "models", FileName);
     readonly Lazy<Task<WhisperFactory>> _factory = new(() => Task.Run(() => WhisperFactory.FromPath(Model)));
     readonly SemaphoreSlim _one = new(1, 1);
 
     public static bool Installed => File.Exists(Model);
 
-    static string FindModel()
+    /// <summary>Fetch the speech model. It takes its place only when every byte is right, so a broken download is never loaded.</summary>
+    public static async Task Download(Action<int> percent, CancellationToken ct, string? to = null)
     {
-        const string name = "ggml-large-v3-turbo-q5_0.bin";
-        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
-            if (File.Exists(Path.Combine(d.FullName, "models", name))) return Path.Combine(d.FullName, "models", name);
-        return Path.Combine(AppContext.BaseDirectory, "models", name);
+        to ??= Model;
+        string part = to + ".part";
+        Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+        using var http = new System.Net.Http.HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+        try
+        {
+            using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+            using (var answer = await http.GetAsync(Source, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, ct))
+            {
+                answer.EnsureSuccessStatusCode();
+                await using var from = await answer.Content.ReadAsStreamAsync(ct);
+                await using var file = File.Create(part);
+                var buf = new byte[1 << 17];
+                long got = 0; int shown = -1;
+                while (true)
+                {
+                    using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    stall.CancelAfter(30000);
+                    int n;
+                    try { n = await from.ReadAsync(buf, stall.Token); }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new IOException(Lang.T("la connessione si è fermata", "the connection stalled")); }
+                    if (n == 0) break;
+                    if ((got += n) > Size) throw new IOException(Lang.T("file più grande del previsto", "file larger than expected"));
+                    hash.AppendData(buf, 0, n);
+                    await file.WriteAsync(buf.AsMemory(0, n), ct);
+                    if ((int)(got * 100 / Size) is var p && p != shown) percent(shown = p);
+                }
+            }
+            if (Convert.ToHexString(hash.GetHashAndReset()) != Sha256) throw new IOException(Lang.T("il file scaricato non è quello atteso", "the downloaded file is not the expected one"));
+            File.Move(part, to, overwrite: true);
+        }
+        finally { try { File.Delete(part); } catch (IOException) { } }
     }
 
     // Whisper invents these phrases when it hears noise.
@@ -169,14 +201,14 @@ sealed partial class Voice
 
     public async Task<string> Transcribe(float[] audio)
     {
-        if (!Installed) throw new InvalidOperationException("Manca il modello vocale nella cartella models.");
+        if (!Installed) throw new InvalidOperationException(Lang.T("Manca il modello vocale.", "The speech model is missing."));
         var factory = await _factory.Value;
         await _one.WaitAsync();
         try
         {
-            string lang = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+            string lang = Lang.It ? "it" : System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName is var ui && ui != "it" ? ui : "en";
             await using var p = factory.CreateBuilder().WithLanguage(lang).WithNoContext().WithThreads(6)
-                .WithPrompt("Apri Spotify. Cerca su Chrome. Apri WhatsApp, Discord, Steam, YouTube, Blocco note, Esplora file.").Build();
+                .WithPrompt(Lang.T("Apri Spotify. Cerca su Chrome. Apri WhatsApp, Discord, Steam, YouTube, Blocco note, Esplora file.", "Open Spotify. Search in Chrome. Open WhatsApp, Discord, Steam, YouTube, Notepad, File Explorer.")).Build();
             // Whisper needs at least a second of sound.
             if (audio.Length < 17600) Array.Resize(ref audio, 17600);
             var sb = new StringBuilder();

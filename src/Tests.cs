@@ -1,3 +1,4 @@
+using System.Text;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Windows;
@@ -274,6 +275,7 @@ static class Tests
 
     public static async Task<int> Run(Engine live)
     {
+        Lang.It = true; // the checks read Italian
         Command? P(string s) => Parser.Parse(s, out _);
         Check("press id", P("press #12") is { Verb: "press", Id: 12 });
         Check("press key alias", P("press ctrl+s") is { Verb: "key", Keys.Count: 2 });
@@ -346,6 +348,33 @@ static class Tests
             Check("a topic cannot leave the folder", System.IO.File.Exists(System.IO.Path.Combine(Notes.Folder, "fuori.txt")));
         }
         finally { if (System.IO.Directory.Exists(Notes.Folder)) System.IO.Directory.Delete(Notes.Folder, true); Notes.Folder = kept; }
+        string tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "opusdive-test-" + Guid.NewGuid().ToString("N")), list = Blocked.FilePath, saved = Routines.Folder;
+        System.IO.Directory.CreateDirectory(tmp);
+        Blocked.FilePath = System.IO.Path.Combine(tmp, "blocked.txt"); Routines.Folder = System.IO.Path.Combine(tmp, "routines");
+        try
+        {
+            Check("password managers are blocked from the start", Blocked.Is("Bitwarden", "x") && Blocked.Is("chrome", "Accedi - Internet Banking - Chrome") && !Blocked.Is("chrome", "Notizie"));
+            Blocked.Add("MiaBanca.exe"); Blocked.Add("miabanca.exe");
+            Check("block adds once", Blocked.Is("miabanca", "") && Blocked.Is("firefox", "MiaBanca: conto") && !Blocked.Is("firefox", "MiaBancarella") && Blocked.Names.Count(n => n.Contains("MiaBanca")) == 1, string.Join(",", Blocked.Names));
+            Check("gate blocked app", G("press #1", E("Ok"), proc: "MiaBanca") == Verdict.Deny && G("open \"MiaBanca\"") == Verdict.Deny && G("open \"Notepad\"", proc: "MiaBanca") == Verdict.Allow
+                && G("type \"x\"", title: "blocked.txt - Blocco note") == Verdict.Deny && G("url \"https://www.miabanca.it/\"") == Verdict.Deny);
+            Check("unblock", Blocked.Remove("miabanca") && !Blocked.Is("MiaBanca", ""));
+
+            byte[] white = [.. Enumerable.Repeat((byte)255, 40 * 40 * 4)];
+            Screen.Cover(white, 40, 40, new Native.RECT { R = 40, B = 40 }, [new Native.RECT { L = 10, T = 10, R = 20, B = 20 }], null);
+            int Px(int x, int y) => white[(y * 40 + x) * 4];
+            Check("covers only the blocked window", Px(15, 15) == 0 && Px(10, 10) == 0 && Px(30, 30) == 255 && Px(5, 5) == 255);
+
+            Check("save words", Routines.SaveAs("Salva questo come lavoro.") == "lavoro" && Routines.SaveAs("salvalo come routine Buongiorno") == "Buongiorno" && Routines.SaveAs("save this as morning") == "morning"
+                && Routines.SaveAs("salva come PDF") == null && Routines.SaveAs("salva questo come relazione.docx") == null && Routines.SaveAs("salva") == null, $"{Routines.SaveAs("salvalo come routine Buongiorno")}");
+            Routines.Save("Il lavoro", "apri Spotify e premi play", ["open \"Spotify\"", "press \"Play\""]);
+            Check("run words", Routines.Find("fai il lavoro") != null && Routines.Find("fai lavoro") != null && Routines.Find("Il lavoro!")?.Request == "apri Spotify e premi play" && Routines.Find("esegui la routine il lavoro")?.Steps.Contains("Play") == true && Routines.Find("fai la spesa") == null);
+            Check("list and delete", Routines.Manage("quali routine ho?")?.Contains("lavoro") == true && Routines.Manage("elimina la routine il lavoro") != null && Routines.Find("il lavoro") == null && Routines.Manage("apri spotify") == null);
+            Lang.It = false;
+            Check("english", Plain.Describe(P("press #3")!, _ => "Play") == "Press «Play»" && Gate.Check(P("key shift+delete")!, null, "app", "t", false).Reason.Contains("recycle bin"));
+            Lang.It = true;
+        }
+        finally { Blocked.FilePath = list; Routines.Folder = saved; System.IO.Directory.Delete(tmp, true); }
         Check("route game", M("gioca a 2048") == "Sonnet" && Route.IsGame("prova a giocare a scacchi") && !Route.IsGame("apri il gioco"));
         Check("route forced", Route.Pick("/opus apri spotify") is { Tier.Name: "Opus", Request: "apri spotify", Forced: true });
 
@@ -441,6 +470,40 @@ static class Tests
                 await agent.Run("ora chiudilo");
                 Check("the next request knows the last one", !heard[0].Contains("Earlier requests") && heard[1].Contains("mostra il cliente") && heard[1].Contains("aperto Rossi"), heard[^1][..Math.Min(300, heard[^1].Length)]);
             }
+            // Routines, and an app on the list, with the real window.
+            tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "opusdive-test-" + Guid.NewGuid().ToString("N"));
+            Routines.Folder = tmp; Blocked.FilePath = System.IO.Path.Combine(tmp, "blocked.txt");
+            System.IO.Directory.CreateDirectory(tmp);
+            try
+            {
+                heard.Clear();
+                await using (var agent = new Agent(engine, (_, _) => new ScriptBrain(5, m => { heard.Add(m); return $"press #{add}\ndone \"ok\""; })))
+                {
+                    Check("nothing to save yet", !(await agent.Run("salva questo come prova uno")).Done);
+                    Fixture.Front(); await agent.Run("premi il pulsante");
+                    Check("routine saved", (await agent.Run("salva questo come prova uno")).Done && Routines.Find("prova uno") is { Request: "premi il pulsante" } f && f.Steps == "press \"Add one\"", Routines.Find("prova uno")?.Steps ?? "none");
+                    Fixture.Front(); var a = await agent.Run("fai prova uno");
+                    Check("routine runs with its steps", a.Done && heard.Count == 2 && heard[1].Contains("User request: premi il pulsante") && heard[1].Contains("press \"Add one\""), heard[^1][..Math.Min(400, heard[^1].Length)]);
+                }
+                Blocked.Add(Fixture.Title);
+                r = T("look");
+                Check("a blocked window is not read", r.Contains("blocked this app") && !r.Contains("Add one") && !r.Contains(Fixture.Title), r);
+                r = T("key a");
+                Check("a blocked window gets no keys", r.Contains("refused"), r);
+                Fixture.Front();
+                var dark = engine.Screenshot();
+                Native.GetWindowRect(Native.GetForegroundWindow(), out var where);
+                using var ms = new System.IO.MemoryStream(dark.Jpeg);
+                var pic = new System.Windows.Media.Imaging.FormatConvertedBitmap(System.Windows.Media.Imaging.BitmapFrame.Create(ms, System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad), System.Windows.Media.PixelFormats.Bgr32, null, 0);
+                var px = new byte[dark.Width * dark.Height * 4]; pic.CopyPixels(px, dark.Width * 4, 0);
+                int bright = 0;
+                for (int y = where.T + 12; y < where.B - 12; y += 6)
+                    for (int x = where.L + 12; x < where.R - 12; x += 6)
+                        if (px[((y - dark.Area.T) * dark.Height / dark.Area.H * dark.Width + (x - dark.Area.L) * dark.Width / dark.Area.W) * 4 + 1] > 30) bright++;
+                Check("a blocked window is black in screenshots", bright == 0, $"{bright} bright points");
+            }
+            finally { Blocked.FilePath = list; Routines.Folder = saved; System.IO.Directory.Delete(tmp, true); engine.Ui.Forget(); }
+            Fixture.Front(); engine.Read();
             // The user talks while Claude works.
             int Count() { Fixture.Front(); engine.Read(); return int.Parse(engine.Ui.Last!.Elements.First(e => e.Name.StartsWith("Count: ")).Name[7..]); }
             string four = string.Concat(Enumerable.Repeat($"press #{add}\n", 4)) + "done \"finito\"";
@@ -508,6 +571,8 @@ static class Tests
             Check("a failed move empties the queue", bad.R.Summary == "ripreso" && bad.R.Steps == 2 && bad.B.Got[^1].Contains("failed: press #9999"), $"{bad.R} {string.Join(" / ", bad.B.Got.Select(g => g[..Math.Min(80, g.Length)]))}");
             var chat = await Play(true, "The tree is 100 px away.\n<invoke name=\"x\">\nhold shift 300", "done \"ok\"");
             Check("a thought between moves does not stop them in a game", chat.R.Summary == "ok" && chat.R.Steps == 1 && !chat.B.Got.Any(g => g.Contains("rejected")), chat.R.ToString());
+            var dull = await Play(true, "hold f9 4000\nhold shift 500", "hold f9 1500", "done \"ok\"");
+            Check("a move without effect ends early and empties the queue", dull.R.Summary == "ok" && dull.B.Got[1].Contains("nothing on the screen changed") && dull.R.Ms < 6500, $"{dull.R} {dull.B.Got[1]}");
             var blind = await Play(true, "hold shift 900", "look", "done \"ok\"");
             Check("look waits for the running move", blind.R.Summary == "ok" && blind.R.Steps == 1, blind.R.ToString());
             used.Clear();
@@ -560,6 +625,42 @@ static class Bench
             Row("instant command match", Time(200, () => Instant.Match("scorri giù")));
         }
         finally { try { app.Kill(); } catch (InvalidOperationException) { } }
+        return 0;
+    }
+}
+
+/// <summary>Asks the real models for the next game move on pictures with a known answer, once per setting.</summary>
+static class Speed
+{
+    public static async Task<int> Run(string folder, Func<Tier, string, IBrain> make)
+    {
+        var sonnet = Tier.All[1] with { Effort = "low" };
+        foreach (var (tier, edge) in new[] { (sonnet, 1280), (sonnet, 960), (sonnet, 640), (sonnet with { Think = false }, 1280), (sonnet with { Think = false }, 960), (Tier.All[0], 1280), (Tier.All[0], 960) })
+        {
+            var first = new List<double>(); var all = new List<double>(); int good = 0, n = 0;
+            await using var brain = make(tier, Agent.Prompt);
+            string log = "";
+            foreach (string file in System.IO.Directory.EnumerateFiles(folder, "*.jpg").Order())
+            {
+                using var ms = new System.IO.MemoryStream();
+                var src = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri(System.IO.Path.GetFullPath(file)));
+                double scale = edge / (double)src.PixelWidth;
+                var enc = new System.Windows.Media.Imaging.JpegBitmapEncoder { QualityLevel = 70 };
+                enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(new System.Windows.Media.Imaging.TransformedBitmap(src, new System.Windows.Media.ScaleTransform(scale, scale))));
+                enc.Save(ms);
+                string ask = (n == 0 ? "User request: gioca a Legnaia. You are the red player. hold d 1000 moves you 120 pixels (of a 1280 pixel wide picture) to the right. A tree falls after hold space 3000 when you stand at its trunk.\n\n" : "ok\n")
+                    + $"Screenshot attached: {edge}x{(int)(src.PixelHeight * scale)} pixels. Write the two lines for the nearest tree on your right.\n";
+                var sw = Stopwatch.StartNew(); double? at = null; var sb = new StringBuilder();
+                await foreach (string chunk in brain.Ask(ask, ms.ToArray(), default)) { sb.Append(chunk); if (sb.ToString().Contains('\n')) at ??= sw.Elapsed.TotalMilliseconds; }
+                if (n++ > 0) { first.Add(at ?? sw.Elapsed.TotalMilliseconds); all.Add(sw.Elapsed.TotalMilliseconds); }
+                double want = int.Parse(System.IO.Path.GetFileNameWithoutExtension(file)) / 120.0 * 1000;
+                int walk = sb.ToString().Split('\n').Select(l => Parser.Parse(l, out _)).Where(c => c is { Verb: "key", Text: "d" }).Sum(c => c!.Count);
+                if (Math.Abs(walk - want) <= 330) good++;
+                log += $" {walk - want:+0;-0}";
+            }
+            first.Sort(); all.Sort();
+            Console.WriteLine($"{tier.Name,-7} {tier.Effort,-6} think={(tier.Think ? "yes" : "no "),-3} {edge,5}px  first line p50 {first[first.Count / 2],5:0} ms  whole p50 {all[all.Count / 2],5:0} ms  max {all[^1],5:0}  hits {good}/{n}  error ms:{log}");
+        }
         return 0;
     }
 }

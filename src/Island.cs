@@ -23,11 +23,12 @@ sealed class Island
 {
     public enum View { Hidden, Listen, Transcribe, Type, Work, Result, Ask }
 
+    static string T(string it, string en) => Lang.T(it, en);
     static Brush Solid(byte r, byte g, byte b, byte a = 255) { var x = new SolidColorBrush(Color.FromArgb(a, r, g, b)); x.Freeze(); return x; }
     static readonly Brush Ink = Solid(0xF4, 0xF1, 0xEA), Soft = Solid(0xB4, 0xAF, 0xA4), Paper = Solid(0x1B, 0x1A, 0x18), Edge = Solid(0x45, 0x42, 0x3C),
         Clay = Solid(0xD9, 0x77, 0x57), Good = Solid(0x8F, 0xC2, 0x7A), Bad = Solid(0xF0, 0x8F, 0x7E), Hover = Solid(0xFF, 0xFF, 0xFF, 0x1C);
     static readonly FontFamily Face = new("Segoe UI Variable Text, Segoe UI"), Icons = new("Segoe Fluent Icons, Segoe MDL2 Assets");
-    const string MicIcon = "\uE720", StopIcon = "\uE71A", CloseIcon = "\uE711", PowerIcon = "\uE7E8", OkIcon = "\uE73E";
+    const string MicIcon = "\uE720", StopIcon = "\uE71A", CloseIcon = "\uE711", PowerIcon = "\uE7E8", OkIcon = "\uE73E", CopyIcon = "\uE8C8";
 
     readonly Border _shell;
     readonly Grid _slot = new();
@@ -35,8 +36,8 @@ sealed class Island
     readonly DispatcherTimer _hide = new();
     readonly ScaleTransform[] _wave = new ScaleTransform[5];
     readonly RotateTransform _spin = new();
-    readonly TextBlock _hint, _title, _said, _step, _model, _tier, _last, _mark, _summary, _foot, _action, _reason;
-    readonly Button _halt, _allow;
+    readonly TextBlock _hint, _title, _said, _step, _model, _tier, _last, _mark, _summary, _foot, _action, _reason, _asks;
+    readonly Button _halt, _allow, _copy;
     Action<bool>? _answer;
     long _armedAt;
     float _level;
@@ -63,10 +64,10 @@ sealed class Island
             bars.Children.Add(new Rectangle { Width = 3, Height = 20, RadiusX = 1.5, RadiusY = 1.5, Fill = Clay, Margin = new Thickness(0, 0, 3, 0), RenderTransform = _wave[i], RenderTransformOrigin = new Point(0.5, 0.5) });
         }
         _hint = Text(12, Soft);
-        Add(View.Listen, 270, Row(bars, Text(14, Ink, "Ti ascolto"), Right(_hint)), () => ListenStop?.Invoke());
+        Add(View.Listen, 270, Row(bars, Text(14, Ink, T("Ti ascolto", "Listening")), Right(_hint)), () => ListenStop?.Invoke());
 
         // Transcribe
-        Add(View.Transcribe, 140, Row(Spinner(), Text(14, Ink, "Trascrivo…")));
+        Add(View.Transcribe, 140, Row(Spinner(), Text(14, Ink, T("Trascrivo…", "Transcribing…"))));
 
         // Type
         Box = new TextBox
@@ -74,14 +75,14 @@ sealed class Island
             FontSize = 15, FontFamily = Face, Background = Brushes.Transparent, Foreground = Ink, CaretBrush = Clay, SelectionBrush = Clay, BorderThickness = new Thickness(0),
             VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(0), MinHeight = 28,
         };
-        AutomationProperties.SetName(Box, "Richiesta per Claude");
-        var ghost = Text(15, Soft, "Scrivi, o tieni premuto Ctrl+Spazio");
+        AutomationProperties.SetName(Box, T("Richiesta per Claude", "Request for Claude"));
+        var ghost = Text(15, Soft, T("Scrivi, o tieni premuto Ctrl+Spazio", "Type, or hold Ctrl+Space"));
         ghost.IsHitTestVisible = false; ghost.Margin = new Thickness(3, 0, 0, 0);
         _tier = Text(12, Soft); _tier.Margin = new Thickness(10, 0, 4, 0);
         Box.TextChanged += (_, _) =>
         {
             ghost.Visibility = Box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            _tier.Text = Box.Text.Trim().Length == 0 ? "" : Instant.Match(Box.Text) != null ? "Subito" : Route.Pick(Box.Text).Tier.Name;
+            _tier.Text = Box.Text.Trim().Length == 0 ? "" : Instant.Match(Box.Text) != null ? T("Subito", "Instant") : Route.Pick(Box.Text).Tier.Name;
         };
         Box.KeyDown += (_, e) =>
         {
@@ -91,8 +92,8 @@ sealed class Island
         _last = Text(13, Soft); _last.TextWrapping = TextWrapping.Wrap;
         Add(View.Type, 460, Column(
             Row(new Grid { Children = { ghost, Box } }, Right(Line(_tier,
-                Icon(MicIcon, "Parla. L'audio resta sul PC.", () => MicClicked?.Invoke()),
-                Icon(PowerIcon, "Esci da OpusDive", () => Quit?.Invoke())))),
+                Icon(MicIcon, T("Parla. L'audio resta sul PC.", "Talk. The audio stays on this PC."), () => MicClicked?.Invoke()),
+                Icon(PowerIcon, T("Esci da OpusDive", "Quit OpusDive"), () => Quit?.Invoke())))),
             Scroll(_last, 160, new Thickness(3, 2, 8, 9))));
 
         // Work
@@ -101,7 +102,7 @@ sealed class Island
         _step = Text(13, Soft); _step.TextTrimming = TextTrimming.CharacterEllipsis;
         _model = Text(12, Soft); _model.Margin = new Thickness(10, 0, 0, 0);
         // The host sees real clicks on this button through its mouse hook; the shape itself lets clicks through here.
-        _halt = Icon(StopIcon, "Ferma (Esc)", () => { });
+        _halt = Icon(StopIcon, T("Ferma (Esc)", "Stop (Esc)"), () => { });
         _halt.Margin = new Thickness(8, 0, 0, 0);
         var work = Column(_title, Scroll(_said, 160), Row(Spinner(), _step, Right(_model))); work.Margin = new Thickness(0, 6, 0, 7);
         Add(View.Work, 400, Row(work, Right(_halt)));
@@ -110,19 +111,21 @@ sealed class Island
         _mark = Text(15, Good); _mark.FontFamily = Icons; _mark.Margin = new Thickness(0, 9, 10, 0); _mark.VerticalAlignment = VerticalAlignment.Top;
         _summary = Text(14, Ink); _summary.TextWrapping = TextWrapping.Wrap; _summary.LineHeight = 20;
         _foot = Text(12, Soft); _foot.Margin = new Thickness(0, 4, 0, 0);
-        var shut = Icon(CloseIcon, "Chiudi", () => Cancel?.Invoke()); shut.VerticalAlignment = VerticalAlignment.Top;
+        var shut = Icon(CloseIcon, T("Chiudi", "Close"), () => Cancel?.Invoke()); shut.VerticalAlignment = VerticalAlignment.Top;
         var told = Column(Scroll(_summary, 300), _foot); told.Margin = new Thickness(0, 6, 8, 4);
-        Add(View.Result, 420, Row(_mark, told, Right(shut)));
+        _copy = Icon(CopyIcon, T("Copia", "Copy"), Copy); _copy.VerticalAlignment = VerticalAlignment.Top;
+        var tools = Line(_copy, shut); tools.VerticalAlignment = VerticalAlignment.Top;
+        Add(View.Result, 440, Row(_mark, told, Right(tools)));
 
         // Ask
         _action = Text(13, Ink); _action.TextWrapping = TextWrapping.Wrap; _action.FontFamily = new FontFamily("Cascadia Mono, Consolas"); _action.Margin = new Thickness(0, 8, 0, 6);
         _reason = Text(13, Bad); _reason.TextWrapping = TextWrapping.Wrap;
-        var deny = Pill("Annulla", Hover, Ink); deny.Click += (_, _) => Answer(false);
-        _allow = Pill("Consenti", Clay, Paper); _allow.Margin = new Thickness(8, 0, 0, 0);
+        var deny = Pill(T("Annulla", "Cancel"), Hover, Ink); deny.Click += (_, _) => Answer(false);
+        _allow = Pill(T("Consenti", "Allow"), Clay, Paper); _allow.Margin = new Thickness(8, 0, 0, 0);
         _allow.Click += (_, _) => { if (Environment.TickCount64 >= _armedAt && RealClick()) Answer(true); };
-        var ask = Text(14, Ink, "Claude vuole eseguire"); ask.FontWeight = FontWeights.SemiBold;
+        _asks = Text(14, Ink); _asks.FontWeight = FontWeights.SemiBold;
         var choice = Line(deny, _allow); choice.HorizontalAlignment = HorizontalAlignment.Right; choice.Margin = new Thickness(0, 12, 0, 0);
-        var question = Column(ask, Scroll(_action, 180), _reason, choice); question.Margin = new Thickness(0, 6, 6, 6);
+        var question = Column(_asks, Scroll(_action, 180), _reason, choice); question.Margin = new Thickness(0, 6, 6, 6);
         Add(View.Ask, 420, question);
 
         _shell = new Border
@@ -149,7 +152,7 @@ sealed class Island
     /// <summary>`fix`: Claude is working and waits for a correction.</summary>
     public void Listen(bool byKey, bool fix = false)
     {
-        _hint.Text = !byKey ? (fix ? "Esc ferma" : "Esc annulla") : fix ? "Rilascia per correggere" : "Rilascia per inviare";
+        _hint.Text = !byKey ? (fix ? T("Esc ferma", "Esc stops") : T("Esc annulla", "Esc cancels")) : fix ? T("Rilascia per correggere", "Release to correct") : T("Rilascia per inviare", "Release to send");
         _views[View.Listen].Width = !byKey ? 226 : fix ? 292 : 270;
         _level = 0; Level(0);
         Show(View.Listen);
@@ -178,7 +181,7 @@ sealed class Island
     /// <summary>Begin a task: title on top, steps below.</summary>
     public void Begin(string request)
     {
-        _title.Text = request; _said.Text = ""; _model.Text = ""; _step.Text = "Penso…";
+        _title.Text = request; _said.Text = ""; _model.Text = ""; _step.Text = T("Penso…", "Thinking…");
         Show(View.Work);
     }
 
@@ -194,7 +197,7 @@ sealed class Island
     /// <summary>Back to the task after the user talked, or to the question that was open. With `now`, that is the task from here on.</summary>
     public void Back(string? now = null)
     {
-        if (now != null) { _title.Text = now; _step.Text = "Penso…"; }
+        if (now != null) { _title.Text = now; _step.Text = T("Penso…", "Thinking…"); }
         Show(_answer != null ? View.Ask : View.Work);
     }
 
@@ -211,8 +214,8 @@ sealed class Island
     public void Result(bool ok, string summary, string foot)
     {
         _mark.Text = ok ? OkIcon : CloseIcon; _mark.Foreground = ok ? Good : Bad;
-        AutomationProperties.SetName(_mark, ok ? "Fatto" : "Non riuscito");
-        _summary.Text = _last.Text = summary; _foot.Text = foot;
+        AutomationProperties.SetName(_mark, ok ? T("Fatto", "Done") : T("Non riuscito", "Failed"));
+        _summary.Text = _last.Text = summary; _foot.Text = foot; _copy.Content = CopyIcon; _copy.Foreground = Ink;
         _title.Text = _said.Text = "";
         Show(View.Result);
         // Time to read it: the pointer on the island stops the clock.
@@ -220,10 +223,19 @@ sealed class Island
         _hide.Start();
     }
 
+    /// <summary>Put the result on the clipboard.</summary>
+    void Copy()
+    {
+        try { Clipboard.SetDataObject(_summary.Text, true); _copy.Content = OkIcon; _copy.Foreground = Good; }
+        catch (System.Runtime.InteropServices.COMException) { } // another app holds the clipboard: the icon stays, press again
+    }
+    public void ClickCopy() => Copy();
+
     /// <summary>Ask for a yes. `answer` runs once; the task view comes back afterwards.</summary>
-    public void Ask(string action, string reason, Action<bool> answer)
+    public void Ask(string action, string reason, Action<bool> answer, string? title = null)
     {
         Answer(false);
+        _asks.Text = title ?? T("Claude vuole eseguire", "Claude wants to run");
         _action.Text = action.Length > 600 ? action[..600] + "…" : action;
         _reason.Text = reason;
         _answer = answer;
@@ -275,9 +287,22 @@ sealed class Island
             _views[view].BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, Ms(fresh ? 0 : 160)));
             Spin(view is View.Work or View.Transcribe);
         }
+        if (fresh) Place();
         if (!Window.IsVisible) Window.Show();
         Fit(fresh);
         if (fresh) _shell.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, Ms(110)));
+    }
+
+    /// <summary>Top centre of the monitor in use, in real pixels: monitors can differ in scale.</summary>
+    void Place()
+    {
+        nint front = Native.GetForegroundWindow();
+        if (front == Handle) return;
+        const uint keep = 0x1 | 0x4 | 0x10; // size, order and focus stay
+        var m = Native.MonitorOf(front);
+        Native.SetWindowPos(Handle, 0, m.L + m.W / 4, m.T, 0, 0, keep); // first onto that monitor: its scale can change the size
+        Native.GetWindowRect(Handle, out var r);
+        Native.SetWindowPos(Handle, 0, m.L + (m.W - r.W) / 2, m.T + 8 * r.W / 520, 0, 0, keep);
     }
 
     double _w, _h;

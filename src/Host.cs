@@ -15,6 +15,7 @@ namespace OpusDive;
 /// </summary>
 sealed class Host : IHuman
 {
+    static string T(string it, string en) => Lang.T(it, en);
     static readonly Brush Accent = new SolidColorBrush(Color.FromRgb(0xD9, 0x77, 0x57));
 
     readonly Application _app;
@@ -100,7 +101,7 @@ sealed class Host : IHuman
             // Bit 0x10 marks injected keys: only a real key press may stop or take over.
             if ((k.flags & 0x10) == 0 && k.vk == 0x1B)
             {
-                _engine?.Stop("fermato dall'utente (Esc)");
+                _engine?.Stop(T("fermato dall'utente (Esc)", "stopped by the user (Esc)"));
                 if (OnEscape?.Invoke() == true) return 1;
             }
         }
@@ -119,7 +120,7 @@ sealed class Host : IHuman
                 if (_engine?.Acting == true && !_asking)
                 {
                     _moved += Math.Abs(m.pt.X - _last.X) + Math.Abs(m.pt.Y - _last.Y);
-                    if (_moved > 120) _engine.Stop("l'utente ha preso il mouse");
+                    if (_moved > 120) _engine.Stop(T("l'utente ha preso il mouse", "the user took the mouse"));
                 }
                 else _moved = 0;
             }
@@ -135,7 +136,7 @@ sealed class Host : IHuman
                 if (w == 0x201)
                 {
                     _realDown = Environment.TickCount64;
-                    if (_island.OnStop(m.pt.X, m.pt.Y)) { _engine?.Stop("fermato dall'utente"); _eatUp = true; return 1; }
+                    if (_island.OnStop(m.pt.X, m.pt.Y)) { _engine?.Stop(T("fermato dall'utente", "stopped by the user")); _eatUp = true; return 1; }
                 }
             }
         }
@@ -190,7 +191,7 @@ sealed class Host : IHuman
         Mic? mic = null;
         var pressed = new System.Diagnostics.Stopwatch();
         Task.Run(() => agent.Warm(Tier.All[0]));
-        Task.Run(async () => { try { Mic.Choose(); await voice.Warm(); } catch (Exception e) { Ui(() => Fail("Voce non disponibile: " + e.Message)); } });
+        Task.Run(async () => { try { Mic.Choose(); await voice.Warm(); } catch (Exception e) { Ui(() => Fail(T("Voce non disponibile: ", "Voice not available: ") + e.Message)); } });
 
         string? next = null; // said while the last task was closing
 
@@ -207,7 +208,7 @@ sealed class Host : IHuman
         // The user has finished talking or typing while Claude worked.
         void Amend(string said)
         {
-            if (Instant.IsStop(said)) { engine.Stop("fermato dall'utente"); _island.Back(); }
+            if (Instant.IsStop(said)) { engine.Stop(T("fermato dall'utente", "stopped by the user")); _island.Back(); }
             else
             {
                 if (!agent.Correct(said)) next = said;
@@ -263,28 +264,55 @@ sealed class Host : IHuman
             {
                 // The device went silent or the default changed: look for one that works.
                 string now = await Task.Run(Mic.Choose);
-                Fail(now.Length > 0 ? $"Il microfono era muto. Ora uso: {now}. Ripeti." : "Nessun microfono dà segnale. Controlla che non sia disattivato.");
+                Fail(now.Length > 0 ? T($"Il microfono era muto. Ora uso: {now}. Ripeti.", $"The microphone was silent. Now using: {now}. Say it again.") : T("Nessun microfono dà segnale. Controlla che non sia disattivato.", "No microphone delivers sound. Check that it is not muted."));
                 return;
             }
-            if (!Voice.HasSpeech(audio)) { Fail($"Non ho sentito una voce. Microfono: {(Mic.Chosen.Length > 0 ? Mic.Chosen : "predefinito di Windows")}."); return; }
+            if (!Voice.HasSpeech(audio)) { Fail(T("Non ho sentito una voce. Microfono: ", "I heard no voice. Microphone: ") + (Mic.Chosen.Length > 0 ? Mic.Chosen : T("predefinito di Windows", "Windows default")) + "."); return; }
             try
             {
                 string text = await Task.Run(() => voice.Transcribe(audio));
-                if (text.Length == 0) Fail("Non ho capito, ripeti."); else Go(text);
+                if (text.Length == 0) Fail(T("Non ho capito, ripeti.", "I did not get that, say it again.")); else Go(text);
             }
-            catch (Exception e) { Fail("Voce non disponibile: " + e.Message); }
+            catch (Exception e) { Fail(T("Voce non disponibile: ", "Voice not available: ") + e.Message); }
+        }
+
+        // The speech model is large, so it is fetched only after a yes.
+        void OfferVoice()
+        {
+            if (busy) { Fail(T("Manca il modello vocale. Scrivi la correzione, oppure riprova quando ho finito.", "The speech model is missing. Type the correction, or try again when I am done.")); return; }
+            pressed.Reset();
+            _island.Ask($"{Voice.Size / 1000000} MB · huggingface.co", T("Serve per parlare. Il riconoscimento avviene tutto su questo PC.", "Needed for talking. Speech is recognized on this PC only."),
+                yes => { if (yes) _ = FetchVoice(); else _island.Close(); }, T("Scaricare il modello vocale?", "Download the speech model?"));
+        }
+
+        async Task FetchVoice()
+        {
+            busy = true;
+            engine.Reset();
+            _island.Begin(T("Scarico il modello vocale", "Downloading the speech model"));
+            string? why = null;
+            try
+            {
+                await Task.Run(() => Voice.Download(p => Ui(() => { if (busy) _island.Step($"{p}%"); }), engine.Token));
+                await Task.Run(async () => { Mic.Choose(); await voice.Warm(); });
+            }
+            catch (OperationCanceledException) { why = T("Download annullato.", "Download cancelled."); }
+            catch (Exception e) { why = T("Download non riuscito: ", "Download failed: ") + e.Message; }
+            busy = false;
+            _island.Result(why == null, why ?? T("Voce pronta. Tieni premuto Ctrl+Spazio e parla.", "Voice is ready. Hold Ctrl+Space and talk."), "");
+            if (next is { } more) { next = null; Go(more); }
         }
 
         bool Listen()
         {
             if (mic != null || _island.Now == Island.View.Transcribe) return false;
-            if (!Voice.Installed) { Fail("Manca il modello vocale nella cartella models."); return false; }
+            if (!Voice.Installed) { OfferVoice(); return false; }
             try { mic = new Mic(); return true; } catch (InvalidOperationException e) { Fail(e.Message); return false; }
         }
 
         _island.Submit += Go;
         _island.Cancel += Leave;
-        _island.Quit += () => { engine.Stop("chiuso"); Drop(); quit(); };
+        _island.Quit += () => { engine.Stop(T("chiuso", "closed")); Drop(); quit(); };
         _island.ListenStop += async () => { if (!pressed.IsRunning) await Hear(); };
         // Start the likely model while the user is still typing.
         int warmed = 0;
@@ -322,7 +350,7 @@ sealed class Host : IHuman
             Drop();
             if (_island.Now == Island.View.Transcribe) return;
             if (_island.Now == Island.View.Type && _island.Window.IsActive) Leave();
-            else { Remember(); _island.Type(busy ? "Claude è in pausa. Invio corregge, Esc ferma tutto." : null); }
+            else { Remember(); _island.Type(busy ? T("Claude è in pausa. Invio corregge, Esc ferma tutto.", "Claude is paused. Enter corrects, Esc stops everything.") : null); }
         });
 
         async void Hold()
@@ -349,7 +377,7 @@ sealed class Host : IHuman
         const int id = 1;
         nint handle = _island.Handle;
         string? note = null;
-        if (!Native.RegisterHotKey(handle, id, 0x2 | 0x4000, 0x20)) { note = "Ctrl+Spazio è già usato da un'altra app: tieni aperta l'isola."; _island.Pinned = true; }
+        if (!Native.RegisterHotKey(handle, id, 0x2 | 0x4000, 0x20)) { note = T("Ctrl+Spazio è già usato da un'altra app: tieni aperta l'isola.", "Ctrl+Space is taken by another app: keep the island open."); _island.Pinned = true; }
         HwndSource.FromHwnd(handle)!.AddHook((nint h, int msg, nint w, nint l, ref bool handled) =>
         {
             if (msg == 0x0312 && w == id) { Hold(); handled = true; }
@@ -358,6 +386,13 @@ sealed class Host : IHuman
         _app.Exit += (_, _) => Native.UnregisterHotKey(handle, id);
         Remember();
         if (!quiet || note != null) _island.Type(note);
+        // A first start without Claude Code would fail at the first request: say it now.
+        Task.Run(() =>
+        {
+            string? lacks = ClaudeCli.FindExe() == null ? T("Manca Claude Code. Installalo da claude.com/claude-code, poi esegui `claude auth login`.", "Claude Code is missing. Install it from claude.com/claude-code, then run `claude auth login`.")
+                : !ClaudeCli.SignedIn() ? T("Claude non ha l'accesso. Esegui `claude auth login` in un terminale.", "Claude is not signed in. Run `claude auth login` in a terminal.") : null;
+            if (lacks != null) Ui(() => { if (!busy) _island.Result(false, lacks, ""); });
+        });
     }
 
     public void OnUi(Action a) => _app.Dispatcher.Invoke(a);

@@ -21,7 +21,7 @@ sealed record Element(int Id, string Role, string Name, string Value, bool Enabl
     }
 }
 
-sealed record Snapshot(nint Window, string Title, string Process, List<Element> Elements, bool Truncated, bool TimedOut, double Ms);
+sealed record Snapshot(nint Window, string Title, string Process, List<Element> Elements, bool Truncated, bool TimedOut, double Ms, bool Private = false);
 
 /// <summary>
 /// Reads the front window as numbered text elements. One cached UI Automation query fetches every
@@ -115,6 +115,16 @@ sealed class Ui
         }
     }
 
+    /// <summary>A window of a blocked app: nothing of it is read, not even its title.</summary>
+    public Snapshot Hide(nint window)
+    {
+        lock (_lock)
+        {
+            if (window != _window) { _window = window; _ids.Clear(); _next = 1; _shown = []; }
+            return Last = new Snapshot(window, "private", "blocked", [], false, false, 0, Private: true);
+        }
+    }
+
     Element? Convert(AutomationElement node, Native.RECT frame)
     {
         object Get(AutomationProperty p) => node.GetCachedPropertyValue(p, true);
@@ -171,7 +181,8 @@ sealed class Ui
                 foreach (var kv in fresh) sb.Append(_shown.ContainsKey(kv.Key) ? "~ " : "+ ").Append(kv.Value).Append('\n');
                 if (gone.Count > 0) sb.Append("- gone: ").Append(string.Join(' ', gone.Select(g => "#" + g))).Append('\n');
             }
-            if (s.TimedOut) sb.Append("(this app did not answer UI Automation; write `see` for a screenshot)\n");
+            if (s.Private) sb.Append("(the user blocked this app: you can neither see nor use it. Go on in another window with open or focus, or end the task and say so)\n");
+            else if (s.TimedOut) sb.Append("(this app did not answer UI Automation; write `see` for a screenshot)\n");
             else if (s.Elements.Count < 4) sb.Append("(few elements here; write `see` for a screenshot)\n");
             if (s.Truncated) sb.Append("(list cut; scroll or `see` for more)\n");
             _shown = now;

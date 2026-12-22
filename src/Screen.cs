@@ -35,15 +35,40 @@ static unsafe class Screen
 
     public static Shot Capture(Native.RECT area, int maxEdge = 1280, int quality = 70)
     {
+        var before = Blocked.Areas();
         double s = Math.Min(1.0, maxEdge / (double)Math.Max(area.W, area.H));
         int w = Math.Max(1, (int)(area.W * s)), h = Math.Max(1, (int)(area.H * s));
         byte[] px = Grab(area, w, h, smooth: true);
+        // Looked up before and after the picture: a blocked window that opens or moves in between is covered in both places.
+        var after = Blocked.Areas();
+        foreach (var (hide, keep) in new[] { before, after }) Cover(px, w, h, area, hide, before.Hide.Count > 0 && after.Hide.Count > 0 && !Same(before.Keep, after.Keep) ? null : keep);
         var src = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, px, w * 4);
         var enc = new JpegBitmapEncoder { QualityLevel = quality };
         enc.Frames.Add(BitmapFrame.Create(src));
         using var ms = new MemoryStream();
         enc.Save(ms);
         return new Shot(ms.ToArray(), w, h, area);
+    }
+
+    static bool Same(Native.RECT? a, Native.RECT? b) => a is { } x && b is { } y ? (x.L, x.T, x.R, x.B) == (y.L, y.T, y.R, y.B) : a == null && b == null;
+
+    /// <summary>Paint the given screen areas black, except for the part inside `keep`.</summary>
+    public static void Cover(byte[] px, int w, int h, Native.RECT area, List<Native.RECT> hide, Native.RECT? keep)
+    {
+        foreach (var r in hide)
+            for (int y = 0; y < h; y++)
+            {
+                double sy = area.T + (y + 0.5) * area.H / h, pad = (double)area.H / h + 1, rim = pad + 8; // scaling mixes neighbours; windows have an invisible rim of 7 pixels
+                if (sy < r.T - pad || sy > r.B + pad) continue;
+                for (int x = 0; x < w; x++)
+                {
+                    double sx = area.L + (x + 0.5) * area.W / w;
+                    if (sx < r.L - pad || sx > r.R + pad) continue;
+                    if (keep is { } k && sx > k.L + rim && sx < k.R - rim && sy > k.T + rim && sy < k.B - rim) continue;
+                    int at = (y * w + x) * 4;
+                    px[at] = px[at + 1] = px[at + 2] = 0;
+                }
+            }
     }
 }
 

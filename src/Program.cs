@@ -22,6 +22,8 @@ static class Program
                     await using var agent = new Agent(engine, Claude);
                     agent.Ahead = Environment.GetEnvironmentVariable("OPUSDIVE_AHEAD") != "0"; // to compare
                     if (Environment.GetEnvironmentVariable("OPUSDIVE_TRACE") == "1") agent.Trace = Console.Error.WriteLine;
+                    if (Environment.GetEnvironmentVariable("OPUSDIVE_GAME") is { Length: > 0 } set)
+                        agent.Try = t => (set.Contains("haiku") ? Tier.All[0] : t) with { Think = set.Contains("think") };
                     // Several quoted requests run one after the other and share the session memory.
                     AgentResult r = null!;
                     foreach (string request in args.Skip(1))
@@ -39,7 +41,7 @@ static class Program
                 Console.WriteLine($"Claude Code CLI: {ClaudeCli.FindExe() ?? "missing"}");
                 Console.WriteLine(ClaudeCli.SignedIn() ? "Claude login: ok" : "Claude login: missing, run `claude auth login`");
                 Console.WriteLine($"Models: {string.Join(", ", Tier.All.Select(t => t.Label))}");
-                Console.WriteLine($"Local voice: {(Voice.Installed ? "ok" : "model missing")}");
+                Console.WriteLine($"Local voice: {(Voice.Installed ? "ok" : "model missing, run `opusdive voice`")}");
                 Console.WriteLine($"Apps found: {(Apps.Match("notepad") != null ? "ok" : "none")}");
                 return 0;
             case "transcribe" when args.Length > 1:
@@ -72,7 +74,19 @@ static class Program
                     Console.WriteLine($"correction {(taken ? "taken" : "too late")}; {(r.Done ? "ok" : "ERR")}: {r.Summary}  [{r.Model}, {r.Turns} turns, {r.Steps} steps, total {r.Ms:0} ms]");
                     return r.Done ? 0 : 1;
                 });
+            // Development: how fast and how well each setting answers test pictures. Folder with <pixels to the tree>.jpg files.
+            case "speed" when args.Length > 1: return Speed.Run(args[1], Claude).GetAwaiter().GetResult();
             case "test" when args.Length > 1: return Host.Run((host, engine) => Tests.Talk(host, engine, args[1]));
+            case "voice":
+                if (!Voice.Installed) Voice.Download(p => Console.Write($"\r{p}%"), default).GetAwaiter().GetResult();
+                Console.WriteLine("\rLocal voice: ok");
+                return 0;
+            case "block" or "unblock":
+                foreach (string name in args.Skip(1))
+                    if (args[0] == "block") Blocked.Add(name); else if (!Blocked.Remove(name)) Console.WriteLine($"not on the list: {name}");
+                Console.WriteLine($"Claude cannot see or use: {string.Join(", ", Blocked.Names)}\n{Blocked.FilePath}");
+                return 0;
+            case "make-quiet": Autostart.MakeQuiet(); return 0; // for the release package
             case "autostart":
                 if (args.Contains("on")) Autostart.On(); else if (args.Contains("off")) Autostart.Off();
                 Console.WriteLine($"Starts with Windows: {Autostart.Current ?? "no"}");
@@ -98,7 +112,7 @@ static class Program
                     bool mine = alone.WaitOne(0);
                     if (!mine) { leave.Set(); mine = alone.WaitOne(5000); }
                     leave.Reset();
-                    var wait = ThreadPool.RegisterWaitForSingleObject(leave, (_, _) => { engine.Stop("sostituito"); quit.TrySetResult(0); }, null, -1, true);
+                    var wait = ThreadPool.RegisterWaitForSingleObject(leave, (_, _) => { engine.Stop(Lang.T("sostituito", "replaced")); quit.TrySetResult(0); }, null, -1, true);
                     await using var agent = new Agent(engine, Claude);
                     host.OnUi(() => host.ShowPanel(agent, engine, args.Contains("quiet"), () => quit.TrySetResult(0)));
                     await quit.Task;
@@ -107,7 +121,7 @@ static class Program
                     return 0;
                 });
             default:
-                Console.Error.WriteLine("opusdive [panel] | run \"request\" | mcp | look | act \"line\" ... | doctor | mic | autostart on|off | bench | test");
+                Console.Error.WriteLine("opusdive [panel] | run \"request\" | mcp | look | act \"line\" ... | doctor | mic | voice | block [name] | unblock name | autostart on|off | bench | test");
                 return 2;
         }
     }

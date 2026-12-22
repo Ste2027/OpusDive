@@ -26,7 +26,7 @@ static class Autostart
     }
 
     /// <summary>A copy of the starter marked as a window program, so no console flashes at sign-in (like python.exe and pythonw.exe).</summary>
-    static void MakeQuiet()
+    public static void MakeQuiet()
     {
         byte[] exe = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "opusdive.exe"));
         int pe = BitConverter.ToInt32(exe, 0x3C);

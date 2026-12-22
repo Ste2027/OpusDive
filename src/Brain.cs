@@ -68,7 +68,7 @@ sealed class ClaudeCli : IBrain
         var info = Info(_dir, "-p", "--verbose", "--include-partial-messages", "--input-format", "stream-json",
             "--output-format", "stream-json", "--tools", "", "--strict-mcp-config", "--disable-slash-commands",
             "--no-session-persistence", "--setting-sources", "", "--model", tier.Model, "--effort", tier.Effort, "--system-prompt", system);
-        if (tier.Level == 0) info.Environment["MAX_THINKING_TOKENS"] = "0"; // speed tier: act, do not ponder
+        if (!tier.Think) info.Environment["MAX_THINKING_TOKENS"] = "0"; // speed tier: act, do not ponder
         _p = Process.Start(info)!;
         _p.ErrorDataReceived += (_, _) => { };
         _p.BeginErrorReadLine();

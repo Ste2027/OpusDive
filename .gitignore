@@ -13,3 +13,8 @@ logs/
 *.wav
 .vs/
 .vscode/
+# personal: saved requests and blocked apps
+routines/
+blocked.txt
+# release packages
+dist/

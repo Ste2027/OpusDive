@@ -59,6 +59,8 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
 
     /// <summary>In games, plan the next moves while the current ones still run.</summary>
     public bool Ahead { get; set; } = true;
+    /// <summary>Development: another setting for games, to compare.</summary>
+    public Func<Tier, Tier>? Try { get; set; }
     /// <summary>Development: gets a line for every question and reply.</summary>
     public Action<string>? Trace { get; set; }
 
@@ -107,14 +109,33 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
     public async Task<AgentResult> Run(string request, int maxTurns = 0)
     {
         AgentResult r;
+        if (Routines.Manage(request) is { } told) return new(true, told, 0, 0, 0, null);
+        if (Routines.SaveAs(request) is { } name)
+        {
+            if (_lastDone is not { } last) return new(false, Lang.T("Non c'è ancora una richiesta riuscita da salvare.", "There is no finished request to save yet."), 0, 0, 0, null);
+            Routines.Save(name, last.Request, last.Steps);
+            return new(true, Lang.T($"Routine «{name}» salvata. Per ripeterla di': «fai {name}».", $"Saved as routine \"{name}\". To repeat it, say: \"do {name}\"."), 0, 0, 0, null);
+        }
+        _routine = "";
+        if (Routines.Find(request) is { } saved)
+        {
+            request = saved.Request;
+            if (saved.Steps.Length > 0) _routine = $"The user saved this request as a routine. Steps that worked last time; names replace element numbers, positions may have changed. Repeat them in as few replies as you can:\n{saved.Steps}\n\n";
+        }
+        _steps.Clear();
         try { r = await Work(request, maxTurns); }
         finally { lock (_talk) { _open = false; _turn = null; _fixes.Clear(); } }
         request = _asked;
+        if (r.Done && _steps.Count > 0) _lastDone = (request, [.. _steps.TakeLast(40)]);
         static string Cut(string s, int n) { s = s.ReplaceLineEndings(" "); return s.Length > n ? s[..n] + "…" : s; }
-        _past.Add((DateTime.Now, Cut(request, 300), $"{(r.Done ? "done" : "not done")}: {Cut(r.Summary, 500)} (window: {Cut(Native.Title(Native.GetForegroundWindow()), 80)})"));
+        _past.Add((DateTime.Now, Cut(request, 300), $"{(r.Done ? "done" : "not done")}: {Cut(r.Summary, 500)} (window: {Cut(Blocked.TitleOf(Native.GetForegroundWindow()), 80)})"));
         if (_past.Count > 6) _past.RemoveAt(0);
         return r;
     }
+
+    string _routine = "";
+    readonly List<string> _steps = []; // what worked in this request, with names in place of element numbers
+    (string Request, List<string> Steps)? _lastDone;
 
     string _asked = ""; // the request with its corrections
 
@@ -128,7 +149,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
     async Task<AgentResult> Work(string request, int maxTurns)
     {
         _asked = request;
-        string front = Native.Title(Native.GetForegroundWindow());
+        string front = Blocked.TitleOf(Native.GetForegroundWindow());
         bool game = Route.IsGame(request) || front.StartsWith("Minecraft", StringComparison.OrdinalIgnoreCase);
         if (maxTurns == 0) maxTurns = game ? 400 : 60;
         engine.Game = game;
@@ -142,11 +163,13 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             var c = Parser.Parse(quick, out _)!;
             engine.Human.Status(Plain.Describe(c));
             var r = engine.Run(c);
-            return new(r.Ok, r.Ok ? Plain.Describe(c) : r.Note, 0, 1, sw.Elapsed.TotalMilliseconds, sw.Elapsed.TotalMilliseconds, "istantaneo");
+            if (r.Ok) _steps.Add(c.Raw);
+            return new(r.Ok, r.Ok ? Plain.Describe(c) : r.Note, 0, 1, sw.Elapsed.TotalMilliseconds, sw.Elapsed.TotalMilliseconds, Lang.T("istantaneo", "instant"));
         }
 
         (var tier, request, bool forced) = Route.Pick(request, game);
-        string known = Past() + Notes.For(request, front);
+        if (game && Try != null) tier = Try(tier);
+        string known = Past() + Notes.For(request, front) + _routine;
         var brain = Take(tier);
         var history = new List<string>(); // what already ran, for a model that takes over
         int trouble = 0, since = 0;
@@ -162,7 +185,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             engine.WaitGo();
             if (engine.Token.IsCancellationRequested) return Stopped(turn - 1);
             engine.Human.Model(tier.Name);
-            engine.Human.Status("Penso…");
+            engine.Human.Status(Lang.T("Penso…", "Thinking…"));
             since++;
             feedback.Append(engine.Ui.Describe(engine.Read(), full: since == 1));
             if (game || since > 1 && engine.Ui.Last!.Elements.Count < 5) see = true; // nothing to read: a picture saves a turn
@@ -202,12 +225,14 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                     if (game && (c.Verb is "see" or "look")) continue; // games always get a picture
                     if (c.Verb is "see" or "look") { see |= c.Verb == "see"; continue; }
                     if (c.Verb == "done" && ahead) { early = true; continue; } // written before the result was on screen
-                    if (c.Verb == "done") { done = c.Text.Length > 0 ? c.Text : "fatto"; continue; }
-                    if (c.Verb == "hard") { hard = c.Text.Length > 0 ? c.Text : "serve un modello più forte"; continue; }
-                    engine.Human.Status(Plain.Describe(c, id => engine.Ui.Find(id)?.Name) + (game && waiting > 0 ? $" · {waiting} in coda" : ""));
+                    if (c.Verb == "done") { done = c.Text.Length > 0 ? c.Text : Lang.T("fatto", "done"); continue; }
+                    if (c.Verb == "hard") { hard = c.Text.Length > 0 ? c.Text : Lang.T("serve un modello più forte", "a stronger model is needed"); continue; }
+                    engine.Human.Status(Plain.Describe(c, id => engine.Ui.Find(id)?.Name) + (game && waiting > 0 ? Lang.T($" · {waiting} in coda", $" · {waiting} queued") : ""));
                     if (acted && c.Id is int id && (engine.Ui.Find(id) == null || Native.GetForegroundWindow() != engine.Ui.Last?.Window)) { engine.Settle(); engine.Read(); }
+                    string? on = c.Id is int target ? engine.Ui.Find(target)?.Name : null;
                     var r = engine.Run(c);
                     steps++;
+                    if (r.Ok && c.Mutates && c.Raw.Length <= 400) _steps.Add(c.Id is int n ? c.Raw.Replace("#" + n, $"\"{on}\"") : c.Raw);
                     history.Add($"{(r.Ok ? "ok" : "failed")}: {(c.Raw.Length > 160 && c.Verb != "say" ? c.Raw[..160] + "…" : c.Raw)}");
                     if (r.Ok && c.Mutates) { acted = true; first ??= sw.Elapsed.TotalMilliseconds; }
                     if (!r.Ok) Fail($"failed: {c.Raw} ({r.Note}). Later lines did not run.\n");
@@ -263,7 +288,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             }
             if (done != null && !failed) return new(true, done, turn, steps, sw.Elapsed.TotalMilliseconds, first, tier.Label);
             trouble = failed ? trouble + 1 : 0;
-            if (!forced && tier.Level < 2 && (hard != null || trouble >= 2 || !game && since >= (tier.Level == 0 ? 7 : 12)))
+            if (!forced && tier.Level < 2 && (hard != null || trouble >= (game ? 5 : 2) || !game && since >= (tier.Level == 0 ? 7 : 12)))
             {
                 await brain.DisposeAsync();
                 tier = Tier.All[tier.Level + 1];
@@ -325,11 +350,11 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             bool Over() => failed || early || see || done != null || hard != null || turnStop.IsCancellationRequested;
             void Fail(string why) { lock (queue) { failed = true; feedback.Append(why); } }
         }
-        return new(false, $"non finito dopo {maxTurns} turni", maxTurns, steps, sw.Elapsed.TotalMilliseconds, first, tier.Label);
+        return new(false, Lang.T($"non finito dopo {maxTurns} turni", $"not finished after {maxTurns} turns"), maxTurns, steps, sw.Elapsed.TotalMilliseconds, first, tier.Label);
         }
         finally { await brain.DisposeAsync(); }
 
-        AgentResult Stopped(int turns) => new(false, engine.StopReason ?? "fermato", turns, steps, sw.Elapsed.TotalMilliseconds, first);
+        AgentResult Stopped(int turns) => new(false, engine.StopReason ?? Lang.T("fermato", "stopped"), turns, steps, sw.Elapsed.TotalMilliseconds, first);
     }
 
     public async ValueTask DisposeAsync()

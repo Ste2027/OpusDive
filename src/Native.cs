@@ -168,15 +168,28 @@ static unsafe class Native
     public static string Title(nint h) { char* b = stackalloc char[512]; int n = GetWindowTextW(h, b, 512); return new string(b, 0, n); }
     public static string Class(nint h) { char* b = stackalloc char[256]; int n = GetClassNameW(h, b, 256); return new string(b, 0, n); }
 
-    static Tuple<nint, uint, string>? _lastProcess;
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<(nint, uint), string> Processes = new();
 
     public static string ProcessName(nint h)
     {
         GetWindowThreadProcessId(h, out uint pid);
-        if (_lastProcess is { } c && c.Item1 == h && c.Item2 == pid) return c.Item3;
+        if (Processes.TryGetValue((h, pid), out string? known)) return known;
         string name = ReadProcessName(h);
-        _lastProcess = Tuple.Create(h, pid, name);
+        if (Processes.Count > 500) Processes.Clear();
+        if (name.Length > 0) Processes[(h, pid)] = name;
         return name;
+    }
+
+    /// <summary>Every window that can show something on the screen, with or without a title.</summary>
+    public static List<nint> Visible()
+    {
+        var found = new List<nint>();
+        EnumWindows((h, _) =>
+        {
+            if (IsWindowVisible(h) && !IsIconic(h) && !(DwmGetWindowAttribute(h, 14, out int cloaked, 4) == 0 && cloaked != 0)) found.Add(h);
+            return true;
+        }, 0);
+        return found;
     }
 
     static string ReadProcessName(nint h)

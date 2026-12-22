@@ -70,7 +70,7 @@ sealed class Engine(IHuman human)
     public Snapshot Read()
     {
         nint w = Native.GetForegroundWindow();
-        return Ui.Read(w);
+        return Blocked.Is(w) ? Ui.Hide(w) : Ui.Read(w);
     }
 
     public Shot Screenshot()
@@ -151,6 +151,13 @@ sealed class Engine(IHuman human)
 
             if (c.Mutates) Mark();
             _acting = c.Mutates && c.Verb is not ("open" or "url"); // waiting for an app is no reason to stop when the mouse moves
+            if (Game && c.Verb == "key" && c.Count > IdleMs && c.Keys.Any(k => k is not (0xA0 or 0xA2 or 0xA4)) && c.Raw != _idle)
+            {
+                if (HoldWatched(c)) { _idle = ""; return End(true, Cut(true)); }
+                _idle = c.Raw; // asked for once more, it runs in full: some games show nothing while a key is held
+                return End(false, $"nothing on the screen changed, so it was let go after {IdleMs} ms: wrong place, wrong direction or blocked");
+            }
+            _idle = "";
             string note = Do(c, target);
             _launched = c.Verb is "open" or "url";
             return End(true, note);
@@ -239,7 +246,8 @@ sealed class Engine(IHuman human)
             case "url": return Launch(() => Apps.Browse(c.Text), "browser");
             case "focus":
                 var w = Native.Windows().FirstOrDefault(v => v.Title.Contains(c.Text, StringComparison.CurrentCultureIgnoreCase));
-                if (w.Handle == 0) throw new InvalidOperationException("no window with that title. Open: " + string.Join(" | ", Native.Windows().Take(12).Select(v => v.Title)));
+                if (w.Handle == 0) throw new InvalidOperationException("no window with that title. Open: " + string.Join(" | ", Native.Windows().Where(v => !Blocked.Is(v.Handle)).Take(12).Select(v => v.Title)));
+                if (Blocked.Is(w.Handle)) throw new InvalidOperationException("refused: the user blocked this app");
                 return Native.Activate(w.Handle) ? "" : throw new InvalidOperationException("Windows kept another window in front");
             case "wait":
                 if (c.Text.Length == 0) { Brief.WaitHandle.WaitOne(c.Count); return Cut(true); }
@@ -263,6 +271,31 @@ sealed class Engine(IHuman human)
         if (_shot == null) throw new InvalidOperationException("take a screenshot with `see` before using X Y");
         if (x < 0 || y < 0 || x >= _shot.Width || y >= _shot.Height) throw new InvalidOperationException($"outside the {_shot.Width}x{_shot.Height} screenshot");
         return _shot.ToScreen(x, y);
+    }
+
+    const int IdleMs = 900;
+    string _idle = "";
+
+    /// <summary>Hold keys and watch the game: a move without any effect is given up early instead of wasting its whole time. False when nothing moved.</summary>
+    bool HoldWatched(Command c)
+    {
+        const int w = 192, h = 108;
+        var area = Native.FrontArea();
+        byte[] before = Screen.Grab(area, w, h, smooth: true);
+        using var give = CancellationTokenSource.CreateLinkedTokenSource(Brief);
+        var hold = Task.Run(() => Native.Hold(c.Keys, c.Count, give.Token));
+        bool moved = false;
+        for (var sw = Stopwatch.StartNew(); !moved && sw.ElapsedMilliseconds < IdleMs && !hold.IsCompleted; hold.Wait(40)) moved = Moved(before, Screen.Grab(area, w, h, smooth: true));
+        if (!moved && !Brief.IsCancellationRequested) give.Cancel();
+        hold.Wait();
+        return moved || Brief.IsCancellationRequested;
+    }
+
+    static bool Moved(byte[] a, byte[] b)
+    {
+        int n = 0;
+        for (int i = 0; i < a.Length; i++) if ((i & 3) != 3 && Math.Abs(a[i] - b[i]) > 14 && ++n > 3) return true;
+        return false;
     }
 
     static (int, int) WindowCenter()

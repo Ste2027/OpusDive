@@ -29,24 +29,25 @@ static class Plain
         string on = c.Id is int id && name?.Invoke(id) is { Length: > 0 } n ? $" «{Cut(n)}»" : "";
         return c.Verb switch
         {
-            "press" => on.Length > 0 ? "Premo" + on : "Premo un elemento",
-            "click" => (c.Button == "right" ? "Clic destro" : c.Count > 1 ? "Doppio clic" : "Clic") + (on.Length > 0 ? " su" + on : ""),
-            "type" => "Scrivo il testo" + (on.Length > 0 ? " in" + on : ""),
-            "set" => on.Length > 0 ? "Compilo" + on : "Compilo un campo",
-            "key" => (c.Count > 1 ? "Tengo premuto " : "Tasti ") + c.Text,
-            "scroll" => c.Count > 0 ? "Scorro in alto" : "Scorro in basso",
-            "drag" => "Trascino",
-            "turn" => "Mi guardo intorno",
-            "open" => $"Apro {Cut(c.Text)}",
-            "url" => $"Apro {(Uri.TryCreate(c.Text, UriKind.Absolute, out var u) ? u.Host : Cut(c.Text))}",
-            "focus" => $"Passo a «{Cut(c.Text)}»",
-            "wait" => "Aspetto",
-            "say" => "Rispondo",
-            "note" => $"Prendo appunti su {Cut(c.Topic)}",
+            "press" => on.Length > 0 ? T("Premo", "Press") + on : T("Premo un elemento", "Press an element"),
+            "click" => (c.Button == "right" ? T("Clic destro", "Right click") : c.Count > 1 ? T("Doppio clic", "Double click") : T("Clic", "Click")) + (on.Length > 0 ? T(" su", " on") + on : ""),
+            "type" => T("Scrivo il testo", "Type text") + (on.Length > 0 ? T(" in", " in") + on : ""),
+            "set" => on.Length > 0 ? T("Compilo", "Fill in") + on : T("Compilo un campo", "Fill in a field"),
+            "key" => (c.Count > 1 ? T("Tengo premuto ", "Hold ") : T("Tasti ", "Keys ")) + c.Text,
+            "scroll" => c.Count > 0 ? T("Scorro in alto", "Scroll up") : T("Scorro in basso", "Scroll down"),
+            "drag" => T("Trascino", "Drag"),
+            "turn" => T("Mi guardo intorno", "Look around"),
+            "open" => T("Apro ", "Open ") + Cut(c.Text),
+            "url" => T("Apro ", "Open ") + (Uri.TryCreate(c.Text, UriKind.Absolute, out var u) ? u.Host : Cut(c.Text)),
+            "focus" => T("Passo a", "Switch to") + $" «{Cut(c.Text)}»",
+            "wait" => T("Aspetto", "Wait"),
+            "say" => T("Rispondo", "Answer"),
+            "note" => T("Prendo appunti su ", "Take notes on ") + Cut(c.Topic),
             _ => Cut(c.Raw),
         };
     }
 
+    static string T(string it, string en) => Lang.T(it, en);
     static string Cut(string s) { s = s.ReplaceLineEndings(" ").Trim(); return s.Length > 40 ? s[..40] + "…" : s; }
 }
 

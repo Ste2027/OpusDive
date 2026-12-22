@@ -26,6 +26,9 @@ static partial class Gate
     public static (Verdict Verdict, string Reason) Check(Command c, Element? target, string process, string title, bool secretFocus)
     {
         if (!c.Mutates) return (Verdict.Allow, "");
+        // Apps the user put on the list. Leaving them is allowed.
+        if (c.Verb is "open" or "url" or "focus" ? Blocked.Named(c.Text) : Blocked.Is(process, title))
+            return (Verdict.Deny, "the user blocked this app; do not try another way in");
         // Never touch the app that shows Claude's own permission prompts.
         if (process.Equals("claude", StringComparison.OrdinalIgnoreCase) && c.Verb is not ("open" or "url" or "focus"))
             return (Verdict.Deny, "the Claude app is off limits; focus another window first");
@@ -34,16 +37,16 @@ static partial class Gate
         if (target?.Secret == true) return (Verdict.Allow, "");
 
         if ((c.Verb is "press" or "click" || c.Verb == "key" && (c.Keys.Count == 1 && c.Keys[0] is (0x0D or 0x20) || c.Keys.Any(k => k is 1 or 2))) && target != null && Risky().IsMatch(target.Name))
-            return (Verdict.Confirm, $"Il pulsante «{target.Name}» può avere effetti che non si annullano.");
+            return (Verdict.Confirm, Lang.T($"Il pulsante «{target.Name}» può avere effetti che non si annullano.", $"The button \"{target.Name}\" may do something that cannot be undone."));
 
         bool enter = c.Verb == "key" && c.Keys.Contains((ushort)0x0D) || c.Verb is "type" or "set" && c.Text.Contains('\n');
-        if (Terminals.Contains(process) && (enter || c.Verb == "set")) return (Verdict.Confirm, "Esegue un comando nel terminale.");
-        if (enter && !(target != null && Search().IsMatch(target.Name)) && (Chats.Contains(process) || ChatTitle().IsMatch(title))) return (Verdict.Confirm, "Invio qui può mandare un messaggio ad altre persone.");
-        if (enter && title is "Run" or "Esegui") return (Verdict.Confirm, "Esegue un comando.");
+        if (Terminals.Contains(process) && (enter || c.Verb == "set")) return (Verdict.Confirm, Lang.T("Esegue un comando nel terminale.", "Runs a command in the terminal."));
+        if (enter && !(target != null && Search().IsMatch(target.Name)) && (Chats.Contains(process) || ChatTitle().IsMatch(title))) return (Verdict.Confirm, Lang.T("Invio qui può mandare un messaggio ad altre persone.", "Enter here may send a message to other people."));
+        if (enter && title is "Run" or "Esegui") return (Verdict.Confirm, Lang.T("Esegue un comando.", "Runs a command."));
         if (c.Verb == "key")
         {
             // Delete alone goes to the recycle bin: no question.
-            if (c.Keys.Contains((ushort)0x2E) && c.Keys.Contains((ushort)0xA0)) return (Verdict.Confirm, "Shift+Canc elimina senza passare dal cestino.");
+            if (c.Keys.Contains((ushort)0x2E) && c.Keys.Contains((ushort)0xA0)) return (Verdict.Confirm, Lang.T("Shift+Canc elimina senza passare dal cestino.", "Shift+Delete skips the recycle bin."));
         }
         return (Verdict.Allow, "");
     }
