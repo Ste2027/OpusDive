@@ -88,12 +88,23 @@ static unsafe class Native
         Send(CollectionsMarshal.AsSpan(list));
     }
 
-    public static void Drag(int x1, int y1, int x2, int y2)
+    /// <summary>Drag through all points. The button is released even when a stop comes in between.</summary>
+    public static void Drag(IReadOnlyList<(int X, int Y)> p, CancellationToken ct)
     {
-        Send([MoveTo(x1, y1), Mouse(0x2)]);
+        Send([MoveTo(p[0].X, p[0].Y), Mouse(0x2)]);
         try
         {
-            for (int i = 1; i <= 8; i++) { Thread.Sleep(8); Send([MoveTo(x1 + (x2 - x1) * i / 8, y1 + (y2 - y1) * i / 8)]); }
+            for (int i = 1; i < p.Count; i++)
+            {
+                // Two points only: a few steps on the way, or apps do not notice that it is a drag.
+                int steps = p.Count == 2 ? 8 : 1;
+                for (int k = 1; k <= steps && !ct.IsCancellationRequested; k++)
+                {
+                    Thread.Sleep(steps > 1 ? 8 : 3);
+                    Send([MoveTo(p[i - 1].X + (p[i].X - p[i - 1].X) * k / steps, p[i - 1].Y + (p[i].Y - p[i - 1].Y) * k / steps)]);
+                }
+            }
+            if (p.Count > 2) Thread.Sleep(15);
         }
         finally { Send([Mouse(0x4)]); }
     }

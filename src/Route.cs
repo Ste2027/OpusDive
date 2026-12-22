@@ -24,9 +24,9 @@ static partial class Route
 {
     [GeneratedRegex(@"^\s*/(haiku|sonnet|opus)\b\s*", RegexOptions.IgnoreCase)]
     private static partial Regex Forced();
-    [GeneratedRegex(@"\b(confront\w*|analizz\w*|riassum\w*|organizz\w*|riordin\w*|ricerc\w*|corregg\w*|traduc\w*|tabell\w*|excel|foglio di calcolo|formul\w*|compil\w*|modific\w*|prenot\w*|mail|email|relazione|tema|articolo|compare|analy[sz]e|summari[sz]e|organi[sz]e|research|translate|spreadsheet|fill in)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b(confront\w*|analizz\w*|riassum\w*|organizz\w*|riordin\w*|ricerc\w*|corregg\w*|traduc\w*|tabell\w*|excel|foglio di calcolo|formul\w*|compil\w*|modific\w*|prenot\w*|disegn\w*|dipin\w*|colora\w*|draw\w*|paint|sketch|mail|email|relazione|tema|articolo|compare|analy[sz]e|summari[sz]e|organi[sz]e|research|translate|spreadsheet|fill in)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Medium();
-    [GeneratedRegex(@"\b(progett\w*|svilupp\w*|programm(a|are) (un|una|in)|debug\w*|codice|refactor\w*|approfondit\w*|strategi\w*|pianific\w*|ragion\w*|risolvi|dimostra|crea (un|una) (sito|gioco|programma|app|presentazione)|design|develop|write code|plan|solve)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b(progett\w*|svilupp\w*|programm(a|are) (un|una|in)|debug\w*|codice|refactor\w*|approfondit\w*|strategi\w*|pianific\w*|ragion\w*|risolvi|dimostra|crea (un|una) (sito|gioco|programma|app|presentazione)|design|develop|write code|plan|solve|(disegn|dipin|draw|paint|sketch)\w*\b.*\b(3d|tridimensional\w*|realistic\w*|dettagliat\w*|detailed|ombre|shad(ed|ing)))\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Hard();
     [GeneratedRegex(@"\b(gioca\w*|(fai|facciamo|vinci) una partita|play (chess|against|a game|the game)|minecraft|snake|tetris|scacchi|solitario)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Game();

@@ -232,9 +232,10 @@ sealed class Engine(IHuman human)
                 Native.Click(x, y, c.Button, c.Count);
                 return "";
             case "drag":
-                var a = Point(c.X, c.Y); var b = Point(c.X2, c.Y2);
-                human.Pointer(b.X, b.Y);
-                Native.Drag(a.X, a.Y, b.X, b.Y);
+                var way = new List<(int X, int Y)>();
+                for (int i = 0; i + 1 < c.Points.Count; i += 2) way.Add(Point(c.Points[i], c.Points[i + 1]));
+                human.Pointer(way[^1].X, way[^1].Y);
+                Native.Drag(c.Kind switch { "smooth" => Curve(way), "oval" => Oval(way[0], way[1]), _ => way }, Token);
                 return "";
             case "type":
                 if (t != null) { human.Pointer(t.Center.X, t.Center.Y); FocusOn(t); }
@@ -280,6 +281,35 @@ sealed class Engine(IHuman human)
         if (_shot == null) throw new InvalidOperationException("take a screenshot with `see` before using X Y");
         if (x < 0 || y < 0 || x >= _shot.Width || y >= _shot.Height) throw new InvalidOperationException($"outside the {_shot.Width}x{_shot.Height} screenshot");
         return _shot.ToScreen(x, y);
+    }
+
+    static List<(int X, int Y)> Oval((int X, int Y) a, (int X, int Y) b)
+    {
+        double cx = (a.X + b.X) / 2.0, cy = (a.Y + b.Y) / 2.0, rx = Math.Abs(b.X - a.X) / 2.0, ry = Math.Abs(b.Y - a.Y) / 2.0;
+        int n = Math.Clamp((int)(rx + ry) / 3, 16, 160);
+        // A little more than one turn, so that a fill finds no gap.
+        return [.. Enumerable.Range(0, n + 2).Select(i => ((int)Math.Round(cx + rx * Math.Cos(i * Math.Tau / n)), (int)Math.Round(cy + ry * Math.Sin(i * Math.Tau / n))))];
+    }
+
+    /// <summary>A soft curve through the points (Catmull-Rom). When the last point equals the first, the curve closes without a corner.</summary>
+    static List<(int X, int Y)> Curve(List<(int X, int Y)> p)
+    {
+        if (p.Count < 3) return p;
+        bool ring = p[0] == p[^1];
+        var q = new List<(int X, int Y)> { p[0] };
+        (int X, int Y) At(int i) => i < 0 ? ring ? p[^2] : p[0] : i >= p.Count ? ring ? p[1] : p[^1] : p[i];
+        for (int i = 0; i + 1 < p.Count; i++)
+        {
+            var (a, b, c, d) = (At(i - 1), At(i), At(i + 1), At(i + 2));
+            int n = Math.Clamp((int)Math.Sqrt(Math.Pow(c.X - b.X, 2) + Math.Pow(c.Y - b.Y, 2)) / 6, 1, 60);
+            for (int k = 1; k <= n; k++)
+            {
+                double t = (double)k / n;
+                double One(double w, double x, double y, double z) => 0.5 * (2 * x + (y - w) * t + (2 * w - 5 * x + 4 * y - z) * t * t + (3 * x - w - 3 * y + z) * t * t * t);
+                q.Add(((int)Math.Round(One(a.X, b.X, c.X, d.X)), (int)Math.Round(One(a.Y, b.Y, c.Y, d.Y))));
+            }
+        }
+        return q;
     }
 
     /// <summary>A drawing in screen pixels. For an element, an arrow comes from the side that has room.</summary>
@@ -395,6 +425,12 @@ sealed class Engine(IHuman human)
     {
         human.Pointer(t.Center.X, t.Center.Y);
         // Web pages listen for key events, so setting the value behind their back can be ignored: type there instead.
+        if (t.Node.TryGetCurrentPattern(RangeValuePattern.Pattern, out var slide) && slide is RangeValuePattern { Current: { IsReadOnly: false } } range
+            && double.TryParse(text.Trim().TrimEnd('%'), System.Globalization.CultureInfo.InvariantCulture, out double wanted))
+        {
+            range.SetValue(Math.Clamp(wanted, range.Current.Minimum, range.Current.Maximum));
+            return $"now {range.Current.Value:0.##} of {range.Current.Minimum:0.##} to {range.Current.Maximum:0.##}";
+        }
         string framework = "";
         try { framework = t.Node.Current.FrameworkId ?? ""; } catch (ElementNotAvailableException) { }
         if (framework is not ("Chrome" or "Gecko") && t.Node.TryGetCurrentPattern(ValuePattern.Pattern, out var p) && !((ValuePattern)p).Current.IsReadOnly)

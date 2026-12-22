@@ -67,13 +67,14 @@ static class Parser
         click #N | click X Y  mouse click; add right, middle or double
         type "text"           type at the keyboard focus
         type #N "text"        focus element N, then type
-        set #N "text"         replace the whole content of a field
+        set #N "text"         replace the whole content of a field, or move a slider: set #N "25"
         key ctrl+s            press a key or a chord
         hold w 800            keep a key or chord down for that many milliseconds (games)
         turn 300 -50          games only: turn the camera, right 300 and up 50 (mouse movement)
         hold w+lmb 1500       lmb and rmb are the mouse buttons where the pointer is (games only)
         scroll down 5         scroll up/down by notches; add #N or X Y to aim
-        drag X1 Y1 X2 Y2      drag with the left button
+        drag X1 Y1 X2 Y2      drag with the left button; more points make a path, add smooth for a curve through them.
+                              With oval it traces the ellipse that fits the corners. Both draw with the brush in use
         open "App name"       start or switch to an app
         url "https://..."     open a web address in the default browser
         focus "title part"    bring a window to the front
@@ -88,6 +89,7 @@ static class Parser
         """;
 
     static readonly HashSet<string> Verbs = ["press", "click", "type", "set", "key", "hold", "turn", "scroll", "drag", "open", "url", "focus", "wait", "see", "look", "say", "note", "done", "hard", "snake", "draw"];
+    static readonly HashSet<string> Extras = ["left", "right", "middle", "double", "triple", "smooth", "oval"];
     static readonly HashSet<string> Colors = ["red", "green", "blue", "yellow", "white", "black", "orange"];
 
     /// <summary>True when the line does not even start like a command: a thought the model wrote down.</summary>
@@ -135,6 +137,9 @@ static class Parser
         var nums = new List<int>();
         foreach (var w in words) if (int.TryParse(w, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int n)) nums.Add(n);
         var c = new Command(verb, raw) { Id = id, Text = text ?? "" };
+        // "click #1 is not needed" is a thought, not a click.
+        if (verb is "press" && id != null || verb is "click" or "type" or "set" or "drag")
+            if (words.FirstOrDefault(w => !int.TryParse(w, out _) && !Extras.Contains(w)) is { } odd) { error = $"unexpected word {odd}"; return null; }
 
         switch (verb)
         {
@@ -164,8 +169,8 @@ static class Parser
                 int notches = Math.Clamp(nums.Count is 1 or 3 ? nums[0] : 5, 1, 50);
                 bool aimed = nums.Count >= 2;
                 return c with { Count = words.Contains("up") ? notches : -notches, HasPoint = aimed, X = aimed ? nums[^2] : 0, Y = aimed ? nums[^1] : 0 };
-            case "drag" when nums.Count == 4:
-                return c with { X = nums[0], Y = nums[1], X2 = nums[2], Y2 = nums[3], HasPoint = true };
+            case "drag" when nums.Count >= 4 && nums.Count % 2 == 0 && nums.Count <= 400:
+                return c with { X = nums[0], Y = nums[1], X2 = nums[^2], Y2 = nums[^1], HasPoint = true, Points = nums, Kind = words.Contains("oval") && nums.Count == 4 ? "oval" : words.Contains("smooth") ? "smooth" : "" };
             case "snake" when nums.Count is 4 or 6 && nums[2] > nums[0] && nums[3] > nums[1]:
                 return c with { X = nums[0], Y = nums[1], X2 = nums[2], Y2 = nums[3], HasPoint = true, Cols = nums.Count == 6 ? Math.Clamp(nums[4], 0, 120) : 0, Rows = nums.Count == 6 ? Math.Clamp(nums[5], 0, 120) : 0 };
             case "open" or "focus" when text is { Length: > 0 and <= 120 }: return c;

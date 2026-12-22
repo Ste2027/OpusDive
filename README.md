@@ -52,6 +52,7 @@ For voice, hold `Ctrl+Space`: the first time it asks to download the speech mode
 - **Reads windows as text** through UI Automation, and sends a screenshot only when needed.
 - **Acts while you talk:** a clause counts when two transcripts in a row agree on it and the next clause has begun, or when you pause. In a 6.5 s recording the first action came after about 3 s.
 - **Plays games:** held keys, mouse look, and a queue. While a long move runs, Claude already plans the next one from the current picture. A move that changes nothing on the screen is given up after 0.9 s.
+- **Draws in paint programs:** curves and ovals with the brush, fills, shading, and a look at the result before it says done. Opus takes over for 3D or realistic pictures (a donut in Paint took 44 seconds).
 - **Plays Snake by reflex:** Claude finds the board, then this PC steers by itself, without waiting for the model.
 - **Remembers:** the last 6 requests for 30 minutes, in memory only. What it learns about apps and games goes to plain text files in `notes`, which stay on your PC and out of git.
 

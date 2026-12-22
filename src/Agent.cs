@@ -54,6 +54,13 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         - The user asks where something is, how it works, or wants to be shown or taught: do not do it for them. Point with draw, a few marks at a time,
           short labels in their language, "1", "2", "3" for steps in order, then done with one sentence. Prefer #N to X Y. Draw as well when a mark
           helps your answer. Drawings are not in your screenshots; they go away by themselves when the window scrolls, moves or changes.
+        - Drawing in a paint program: first take a screenshot, find the canvas and use most of it. Plan the picture in your head: outline, main colour,
+          a darker tone where the light does not reach, a light highlight, details, shadow on the ground. Draw large things first, then what lies in front.
+          Use the brush with drag ... oval and drag ... smooth (8 points or more for a round form). Avoid the shape tools: a new shape stays selected,
+          the next drag only moves it and esc deletes it; if you need one, click an empty spot after it. Fill needs a closed outline of one brush size.
+          For a tone inside a form, trace the edge of the tone with a brush of that same colour and then fill it. Thick strokes shade faster than fills: move the
+          brush size slider with set. Never undo or paint over what was on the canvas before you came, unless asked.
+          Before done, always write see and look: does it look like the thing asked for? Put right what is wrong, up to three times.
         - End with done "short result" once the result is visible or certain. Answer questions in done.
         - The user can correct you in the middle of a task. The newest correction wins over the request: go on from the current state, do not start over,
           and put back only what goes against it.

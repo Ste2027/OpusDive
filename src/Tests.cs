@@ -39,6 +39,9 @@ static class Fixture
             panel.Children.Add(new CheckBox { Content = "Option", Margin = new Thickness(6) });
             panel.Children.Add(box);
             panel.Children.Add(secret);
+            var slider = new Slider { Minimum = 1, Maximum = 50, Margin = new Thickness(6) };
+            System.Windows.Automation.AutomationProperties.SetName(slider, "Size");
+            panel.Children.Add(slider);
             var w = new Window { Title = Title, Width = 420, Height = 640, Content = panel, WindowStartupLocation = WindowStartupLocation.CenterScreen, Topmost = true };
             w.Loaded += (_, _) => { w.Activate(); box.Focus(); };
             new Application().Run(w);
@@ -279,6 +282,12 @@ static class Tests
         Check("draw at an element", P("draw circle #4 \"qui\" red") is { Verb: "draw", Kind: "circle", Id: 4, Text: "qui", Color: "red", Mutates: false });
         Check("draw at points", P("draw arrow 10 20 300 40") is { Kind: "arrow", Points.Count: 4 } && P("draw path 1 2 3 4 5 6") is { Points.Count: 6 } && P("draw text 5 6 \"ciao\"") is { Kind: "text" });
         Check("draw rejects nonsense", P("draw circle 10 20") == null && P("draw text #3") == null && P("draw path 1 2 3") == null && P("draw") == null && P("draw house #2") == null);
+
+        Check("a comment is not a click", P("click #1 is not needed; key sequence for 12x34:") == null && P("press #3 now") == null && P("click #1 double") is { Count: 2 } && P("click 10 20 right") != null);
+        Check("drag along a path", P("drag 1 2 3 4 5 6 smooth") is { Kind: "smooth", Points.Count: 6, X2: 5, Y2: 6 } && P("drag 1 2 3 4 oval") is { Kind: "oval" } && P("drag 1 2 3 4") is { Kind: "" } && P("drag 1 2 3 4 5") == null);
+        Check("drawing gets a model that can plan", Route.Pick("disegna una casa in Paint").Tier.Level == 1 && Route.Pick("disegna una ciambella 3D").Tier.Level == 2);
+        var moved = live.Run(P($"set #{live.Ui.Find("Size")!.Id} \"25\"")!);
+        Check("a slider moves", moved is { Ok: true, Note: "now 25 of 1 to 50" }, moved.Note);
 
         void S(string before, string now, int quiet, string? want) { string? got = Phrase.Settled(before, now, quiet); Check($"clause: {now}", got == want, got ?? "null"); }
         S("Apri Chrome e cerca", "Apri Chrome e cerca gatti", 0, "Apri Chrome");

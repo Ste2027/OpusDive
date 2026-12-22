@@ -50,6 +50,7 @@ Altri comandi: `voice`, `block`, `unblock`, `doctor`, `mic`, `look`, `act "riga"
 - Mentre Claude lavora, tieni premuto `Ctrl+Spazio` e correggilo ("no, l'altra finestra"). Si mette in pausa, poi riprende da dove è con la correzione. Con un tocco breve la scrivi. "Fermati" o "basta" chiudono il compito.
 - Il modello vocale sta in `models/ggml-large-v3-turbo-q5_0.bin` (Hugging Face, `ggerganov/whisper.cpp`).
 - Modello scelto dalla richiesta: Haiku (low) per azioni semplici, Sonnet (medium) per testi, giochi e compiti lunghi, Opus (high) per codice e progetti. Se il modello si blocca, passa al successivo.
+- Disegni in Paint e simili: curve e ovali con il pennello, riempimenti, ombre, e un controllo del risultato prima di finire. Per i disegni 3D o realistici usa Opus (una ciambella in Paint: 44 secondi).
 - Per scegliere a mano: inizia con `/haiku`, `/sonnet` o `/opus`.
 
 ## Memoria e appunti
