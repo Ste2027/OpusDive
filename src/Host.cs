@@ -507,14 +507,16 @@ sealed class Host : IHuman
         const int id = 1;
         nint handle = _island.Handle;
         string? note = null;
-        if (!Native.RegisterHotKey(handle, id, 0x2 | 0x4000, 0x20)) { note = T("Ctrl+Spazio è già usato da un'altra app: tieni aperta l'isola.", "Ctrl+Space is taken by another app: keep the island open."); _island.Pinned = true; }
+        // An island that this one replaces may still hold the keys for a moment.
+        bool Grab(int n, uint mods, uint key, int tries) { for (int i = 0; ; i++) { if (Native.RegisterHotKey(handle, n, mods | 0x4000, key)) return true; if (i == tries) return false; Thread.Sleep(100); } }
+        if (!Grab(id, 0x2, 0x20, 30)) { note = T("Ctrl+Spazio è già usato da un'altra app: tieni aperta l'isola.", "Ctrl+Space is taken by another app: keep the island open."); _island.Pinned = true; }
         HwndSource.FromHwnd(handle)!.AddHook((nint h, int msg, nint w, nint l, ref bool handled) =>
         {
             if (msg == 0x0312 && w == id) { Hold(); handled = true; }
             if (msg == 0x0312 && w == id + 1) { Remember(); SwitchOpen(); handled = true; }
             return 0;
         });
-        Native.RegisterHotKey(handle, id + 1, 0x1 | 0x2 | 0x4000, 0x56); // Ctrl+Alt+V; if another app has it, the island has a button
+        Grab(id + 1, 0x1 | 0x2, 0x56, 3); // Ctrl+Alt+V; if another app has it, the island has a button
         _app.Exit += (_, _) => { Native.UnregisterHotKey(handle, id); Native.UnregisterHotKey(handle, id + 1); };
         Remember();
         if (!quiet || note != null) _island.Type(note);
