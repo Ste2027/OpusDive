@@ -130,7 +130,7 @@ sealed class Engine(IHuman human)
             }
 
             bool buttons = c.Verb == "key" && c.Keys.Any(k => k is 1 or 2);
-            if ((buttons || c.Verb == "turn") && !Game) return End(false, "only for games; use click");
+            if ((buttons || c.Verb is "turn" or "snake") && !Game) return End(false, "only for games; use click");
             // Name what a bare click or Enter would hit, so the safety rules see it too.
             if (target == null && c.Verb == "click") { var (hx, hy) = Point(c.X, c.Y); target = Probe(() => AutomationElement.FromPoint(new System.Windows.Point(hx, hy))); }
             Element? judged = target ?? (c.Verb == "key" && c.Keys.Count == 1 && c.Keys[0] is (0x0D or 0x20) ? Probe(() => AutomationElement.FocusedElement) : null);
@@ -234,9 +234,12 @@ sealed class Engine(IHuman human)
             case "type":
                 if (t != null) { human.Pointer(t.Center.X, t.Center.Y); FocusOn(t); }
                 Native.Type(c.Text);
-                return "";
+                return Game ? "" : Misread(c.Text);
             case "set": return Set(t!, c.Text);
             case "key": if (c.Count > 1 || Game) Native.Hold(c.Keys, Math.Max(c.Count, 40), Brief); else Native.Chord(c.Keys); return Cut(c.Count > 1);
+            case "snake":
+                var (p1, p2) = (Point(c.X, c.Y), Point(c.X2, c.Y2));
+                return Snake.Play(new Native.RECT { L = p1.X, T = p1.Y, R = p2.X, B = p2.Y }, c.Cols, c.Rows, Brief);
             case "turn": Native.Turn(c.X, c.Y, Brief); return Cut(true);
             case "scroll":
                 var (sx, sy) = t != null ? t.Center : c.HasPoint ? Point(c.X, c.Y) : WindowCenter();
@@ -279,13 +282,14 @@ sealed class Engine(IHuman human)
     /// <summary>Hold keys and watch the game: a move without any effect is given up early instead of wasting its whole time. False when nothing moved.</summary>
     bool HoldWatched(Command c)
     {
-        const int w = 192, h = 108;
+        // Real pixels: in a scaled picture a thin moving line disappears, and a walk over an empty field would look like standing still.
         var area = Native.FrontArea();
-        byte[] before = Screen.Grab(area, w, h, smooth: true);
+        int w = area.W, h = area.H;
+        byte[] before = Screen.Grab(area, w, h, smooth: false);
         using var give = CancellationTokenSource.CreateLinkedTokenSource(Brief);
         var hold = Task.Run(() => Native.Hold(c.Keys, c.Count, give.Token));
         bool moved = false;
-        for (var sw = Stopwatch.StartNew(); !moved && sw.ElapsedMilliseconds < IdleMs && !hold.IsCompleted; hold.Wait(40)) moved = Moved(before, Screen.Grab(area, w, h, smooth: true));
+        for (var sw = Stopwatch.StartNew(); !moved && sw.ElapsedMilliseconds < IdleMs && !hold.IsCompleted; hold.Wait(60)) moved = Moved(before, Screen.Grab(area, w, h, smooth: false));
         if (!moved && !Brief.IsCancellationRequested) give.Cancel();
         hold.Wait();
         return moved || Brief.IsCancellationRequested;
@@ -294,8 +298,31 @@ sealed class Engine(IHuman human)
     static bool Moved(byte[] a, byte[] b)
     {
         int n = 0;
-        for (int i = 0; i < a.Length; i++) if ((i & 3) != 3 && Math.Abs(a[i] - b[i]) > 14 && ++n > 3) return true;
+        for (int i = 0; i < a.Length; i++) if ((i & 3) != 3 && Math.Abs(a[i] - b[i]) > 8 && ++n > 30) return true;
         return false;
+    }
+
+    /// <summary>Read a long typed text back. A key of the user, or an app that swallows input, can spoil it unseen. Empty when it is right or cannot be read.</summary>
+    static string Misread(string text)
+    {
+        static string Flat(string s) => string.Concat(s.Where(ch => !char.IsWhiteSpace(ch)));
+        string want = Flat(text), have = "";
+        if (want.Length < 8) return "";
+        for (int i = 0; i < 6; i++)
+        {
+            try
+            {
+                if (AutomationElement.FocusedElement is not { } f || f.Current.IsPassword || !f.TryGetCurrentPattern(ValuePattern.Pattern, out object p)) return "";
+                have = Flat(((ValuePattern)p).Current.Value ?? "");
+            }
+            catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException or TimeoutException) { return ""; }
+            if (have.Contains(want, StringComparison.Ordinal)) return "";
+            Thread.Sleep(50); // the app may still be working through the keys
+        }
+        // Fields that show something quite different (formatting, completion) are not typing errors.
+        if (have.Length < want.Length / 2) return "";
+        int at = 0; while (at < have.Length && at < want.Length && have[at] == want[at]) at++;
+        return at == 0 ? "" : $"check the field: from character {at + 1} on (spaces not counted) it does not hold what you typed";
     }
 
     static (int, int) WindowCenter()

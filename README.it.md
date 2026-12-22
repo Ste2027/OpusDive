@@ -6,7 +6,7 @@ Claude controlla il tuo PC Windows: parli o scrivi, lui usa mouse e tastiera. Sa
 
 > Progetto non ufficiale. Non è affiliato ad Anthropic né a OpenAI, e nessuna delle due lo approva. Claude e Opus sono nomi di Anthropic.
 
-**Stato:** versione iniziale, provata su un solo PC (Windows 11). L'isola è solo in italiano.
+**Stato:** versione iniziale, provata su un solo PC (Windows 11). L'isola è in italiano su Windows italiano, altrimenti in inglese (`OPUSDIVE_LANG=it` o `en` per scegliere).
 
 ## Installazione
 
@@ -16,12 +16,9 @@ Servono Windows 10 2004 o successivo, [.NET 10 SDK](https://dotnet.microsoft.com
 dotnet build src/opusdive.csproj -c Release -o build
 ```
 
-Per la voce scarica il modello (574 MB):
+`release.ps1` crea uno zip che funziona senza .NET: si estrae e si avvia `opusdivew.exe`.
 
-```powershell
-mkdir models
-curl.exe -L -o models\ggml-large-v3-turbo-q5_0.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin
-```
+Per la voce tieni premuto `Ctrl+Spazio`: la prima volta chiede di scaricare il modello (574 MB, controllato con uno SHA-256 fisso). `opusdive.exe voice` fa lo stesso dal terminale. Serve anche [Microsoft Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe), quasi sempre già presente.
 
 `build\opusdive.exe doctor` controlla che ci sia tutto. Le richieste consumano i limiti del tuo piano Claude.
 
@@ -37,7 +34,7 @@ Con `run`, metti ogni richiesta tra virgolette: più richieste vanno in sequenza
 
 Avvio con Windows: `opusdive.exe autostart on`, `off` per toglierlo, `status` per vederlo.
 
-Altri comandi: `doctor`, `mic`, `look`, `act "riga" ...`, `bench`, `test`.
+Altri comandi: `voice`, `block`, `unblock`, `doctor`, `mic`, `look`, `act "riga" ...`, `bench`, `test`.
 
 ## Voce e modelli
 
@@ -52,12 +49,18 @@ Altri comandi: `doctor`, `mic`, `look`, `act "riga" ...`, `bench`, `test`.
 - Claude ricorda le ultime 6 richieste per 30 minuti ("ora chiudilo"). Restano solo in memoria.
 - Quello che impara su giochi e app va in `notes\<argomento>.txt`. Puoi leggere, correggere o cancellare i file.
 
+## Routine
+
+- "Salva questo come *lavoro*" conserva l'ultima richiesta riuscita. "Fai *lavoro*" la ripete.
+- "Quali routine ho?" le elenca, "elimina la routine *lavoro*" la toglie. Sono file di testo in `routines`.
+
 ## Giochi
 
 - Se Claude non conosce il gioco, prima cerca guide e legge le trascrizioni dei video, poi gioca.
 - Comandi `hold w 800` (tasto tenuto premuto), `hold lmb 1500` (tasto del mouse) e `turn 300 -50` (visuale): i due per il mouse valgono solo nei giochi. Fino a 400 turni per partita, `Esc` ferma.
-- Coda: mentre una mossa lunga è in corso, Claude guarda lo schermo e scrive già la prossima. L'isola mostra quante mosse sono in coda. Se una mossa fallisce, la coda si svuota.
-- Adatto a giochi a turni o lenti. Ogni decisione richiede circa 3 secondi: i giochi di riflessi restano troppo veloci.
+- Coda: mentre una mossa lunga è in corso, Claude guarda lo schermo e scrive già la prossima. L'isola mostra quante mosse sono in coda. Se una mossa fallisce, la coda si svuota. Una mossa che non cambia nulla sullo schermo viene lasciata dopo 0,9 s.
+- Snake: Claude trova il campo, poi guida il PC da solo, senza aspettare il modello.
+- Adatto a giochi a turni o lenti. Ogni decisione richiede circa 2,5 secondi: i giochi di riflessi restano troppo veloci, tranne Snake.
 
 ## Perché è veloce
 
@@ -67,12 +70,17 @@ Altri comandi: `doctor`, `mic`, `look`, `act "riga" ...`, `bench`, `test`.
 - Il processo Claude è già avviato quando arriva la richiesta.
 - Comandi semplici (scorri, apri app, nuova scheda, volume) senza modello.
 
+## Confronto
+
+Un solo giro, quindi solo un'indicazione: modulo web 5,5 s contro 19,2 s di Open Skydive 0.1.5 (`claudecode:haiku`), compito con la Calcolatrice 4,8 s contro 31,2 s. Stesso PC, stesso piano Claude, quattro risultati corretti su quattro. Nessun confronto con Skydive stesso.
+
 ## Sicurezza
 
 - `Esc` ferma tutto. Muovere il mouse durante un'azione la interrompe.
 - Chiede "Consenti" solo per: pagamenti, eliminazioni e disinstallazioni, messaggi e pubblicazioni, permessi ad app, comandi in un terminale. Vale solo un clic vero del mouse.
+- App vietate (gestori di password e home banking già in elenco, più le tue con `opusdive.exe block "La mia banca"`): non vengono lette, sono nere negli screenshot e non si possono aprire né usare. Il controllo guarda nome del programma e titolo della finestra: un sito che non si nomina nel titolo può sfuggire.
 - Campi password rifiutati. L'app Claude non è controllabile, quindi non può approvare i propri permessi.
-- Registro in `build\logs` (del testo digitato resta solo la lunghezza).
+- Registro in `build\logs` (del testo digitato resta solo la lunghezza). `logs\slow.txt` annota le risposte molto lente, solo i tempi.
 - Le regole guardano nomi e tasti: riducono il rischio, non lo azzerano.
 - Il testo delle finestre lette viene inviato a Claude; gli screenshot solo quando servono.
 
@@ -85,6 +93,16 @@ build\opusdive.exe test <voce.wav>    (isola, voce e correzione; WAV 16 kHz)
 build\opusdive.exe gui <cartella>
 node tests\mcp-smoke.mjs build\opusdive.exe
 ```
+
+## Prossimi passi
+
+Per arrivare alle funzioni di [Skydive](https://learn.chatgpt.com/docs/features/skydive), una alla volta:
+
+- istruzioni fisse tue, scorciatoia e velocità del mouse
+- disegni e note sullo schermo, per indicare le cose
+- ripresa da solo dopo che hai preso il mouse per un momento
+- ascolto continuo, senza tenere premuto un tasto
+- azioni che partono mentre stai ancora parlando
 
 ## Crediti e licenza
 

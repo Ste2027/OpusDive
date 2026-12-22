@@ -273,6 +273,70 @@ static class Tests
     static int Id(string text, string name) =>
         int.Parse(text.Split('\n').First(l => l.Contains($"\"{name}\"")).TrimStart('+', '~', ' ').Split(' ')[0][1..]);
 
+    /// <summary>Snake drawn into memory, in several looks. Returns what was eaten before the game ended or `steps` ran out.</summary>
+    static (int Score, string Seen) SnakeGame(int cols, int rows, int cell, int gap, uint[] ground, uint skin, uint food, int seed, int steps, int framesPerStep = 5, int margin = 37)
+    {
+        int bw = cols * cell, bh = rows * cell, w = bw + margin * 2, h = bh + margin * 2;
+        var px = new byte[w * h * 4];
+        void Fill(int x0, int y0, int fw, int fh, uint c) { for (int y = y0; y < y0 + fh; y++) for (int x = x0; x < x0 + fw; x++) { int i = (y * w + x) * 4; px[i] = (byte)c; px[i + 1] = (byte)(c >> 8); px[i + 2] = (byte)(c >> 16); } }
+        var rnd = new Random(seed);
+        var body = new LinkedList<int>([rows / 2 * cols + 5, rows / 2 * cols + 4, rows / 2 * cols + 3]);
+        int dir = -1, want = -1, apple = rows / 2 * cols + cols - 4, score = 0;
+        void Draw()
+        {
+            Fill(0, 0, w, h, 0x808890);
+            for (int i = 0; i < cols * rows; i++) Fill(margin + i % cols * cell, margin + i / cols * cell, cell, cell, ground[(i % cols + i / cols) % ground.Length]);
+            foreach (int i in body) Fill(margin + i % cols * cell + gap, margin + i / cols * cell + gap, cell - gap * 2, cell - gap * 2, skin);
+            Fill(margin + apple % cols * cell + gap, margin + apple / cols * cell + gap, cell - gap * 2, cell - gap * 2, food);
+        }
+        Draw();
+        var board = Snake.Find(px, w, h, new Native.RECT { L = margin - 9, T = margin + 8, R = w - margin + 7, B = h - margin - 6 });
+        if (board is not { } b) return (-1, "no board");
+        string seen = $"{b.Cols}x{b.Rows} at {b.Area.L},{b.Area.T} {b.Area.W}x{b.Area.H}";
+        if ((b.Cols, b.Rows) != (cols, rows)) return (-1, seen);
+        var snake = new Snake(cols, rows);
+        uint[] Eye()
+        {
+            var part = new byte[b.Area.W * b.Area.H * 4];
+            for (int y = 0; y < b.Area.H; y++) Array.Copy(px, ((b.Area.T + y) * w + b.Area.L) * 4, part, y * b.Area.W * 4, b.Area.W * 4);
+            return Snake.Cells(part, b.Area.W, b.Area.H, cols, rows);
+        }
+        snake.Look(Eye());
+        want = 0;
+        for (int s = 0; s < steps; s++)
+        {
+            if (want >= 0 && (dir < 0 || want != (dir + 2) % 4)) dir = want;
+            int hx = body.First!.Value % cols + (dir == 0 ? 1 : dir == 2 ? -1 : 0), hy = body.First.Value / cols + (dir == 1 ? 1 : dir == 3 ? -1 : 0), to = hy * cols + hx;
+            bool eat = to == apple;
+            if (!eat) body.RemoveLast();
+            if (hx < 0 || hy < 0 || hx >= cols || hy >= rows || body.Contains(to)) return (score, seen + $" died after {s} steps");
+            body.AddFirst(to);
+            if (eat) { score++; var free = Enumerable.Range(0, cols * rows).Where(i => !body.Contains(i)).ToList(); apple = free[rnd.Next(free.Count)]; }
+            Draw();
+            for (int f = 0; f < framesPerStep; f++) if (snake.Look(Eye()) is var d and >= 0) want = d;
+        }
+        return (score, seen + $" alive, counted {snake.Eaten}");
+    }
+
+    public static int PlaySnake(bool show)
+    {
+        (string, Func<int, (int, string)>)[] looks =
+        [
+            ("black, green, red", s => SnakeGame(20, 20, 20, 1, [0x000000], 0x00FF00, 0xFF0000, s, 700)),
+            ("chequered lawn, blue", s => SnakeGame(17, 15, 32, 2, [0xAAD751, 0xA2D149], 0x4674E9, 0xE7471D, s, 700)),
+            ("one colour only", s => SnakeGame(24, 16, 18, 0, [0x9BBA5A], 0x272F17, 0x272F17, s, 700)),
+            ("small, dark", s => SnakeGame(12, 12, 25, 3, [0x1E1E2E], 0xA6E3A1, 0xF38BA8, s, 500)),
+        ];
+        foreach (var (name, play) in looks)
+        {
+            var got = Enumerable.Range(1, 5).Select(play).ToList();
+            var points = got.Select(g => g.Item1).Order().ToList();
+            Check("snake: " + name, points[0] >= 8 && points[2] >= 20, string.Join("; ", got));
+            if (show) Console.WriteLine($"{name}: {string.Join("; ", got)}");
+        }
+        return _fail;
+    }
+
     public static async Task<int> Run(Engine live)
     {
         Lang.It = true; // the checks read Italian
@@ -375,6 +439,8 @@ static class Tests
             Lang.It = true;
         }
         finally { Blocked.FilePath = list; Routines.Folder = saved; System.IO.Directory.Delete(tmp, true); }
+        PlaySnake(false);
+        Check("snake parses", P("snake 100 80 500 480 20 20") is { Cols: 20, Rows: 20, X2: 500 } && P("snake 100 80 500 480") is { Cols: 0 } && P("snake 5 5 1 1") == null);
         Check("route game", M("gioca a 2048") == "Sonnet" && Route.IsGame("prova a giocare a scacchi") && !Route.IsGame("apri il gioco"));
         Check("route forced", Route.Pick("/opus apri spotify") is { Tier.Name: "Opus", Request: "apri spotify", Forced: true });
 
@@ -400,6 +466,8 @@ static class Tests
             r = T($"set #{notes} \"\"", $"type #{notes} \"" + string.Concat(Enumerable.Repeat("abcdefghij", 20)) + "\"");
             string typed = ((System.Windows.Automation.ValuePattern)engine.Ui.Find(notes)!.Node.GetCurrentPattern(System.Windows.Automation.ValuePattern.Pattern)).Current.Value;
             Check("types 200 characters without loss", typed == string.Concat(Enumerable.Repeat("abcdefghij", 20)), typed);
+            r = T($"set #{notes} \"abcXdefgh\"", $"press #{notes}", "key end", "type \"ijklmnopq\"");
+            Check("a right text raises no alarm", !r.Contains("check the field"), r);
             r = T($"press #{Id(full, "Locked")}");
             Check("disabled element fails", r.Contains("ERR"), r);
             r = T($"press #{Id(full, "Invia")}");
@@ -525,6 +593,15 @@ static class Tests
                 Check("the task goes on with the correction", a.Summary == "corretto" && Count() == held, $"{a} {one.Got[^1][..Math.Min(400, one.Got[^1].Length)]}");
                 Check("no correction after the end", !agent.Correct("tardi"));
             }
+            var fresh = new ScriptBrain(5, _ => "done \"ripreso\"");
+            int born = 0;
+            await using (var agent = new Agent(engine, (_, _) => born++ == 0 ? new ScriptBrain(5, _ => $"press #{add}", _ => throw new StalledException("stuck")) : fresh))
+            {
+                var a = await agent.Run("premi il pulsante e poi basta");
+                Check("a stuck Claude is replaced and the task goes on", a.Summary == "ripreso" && fresh.Got[0].Contains($"ok: press #{add}") && fresh.Got[0].Contains("premi il pulsante"), $"{a}");
+            }
+            await using (var agent = new Agent(engine, (_, _) => new ScriptBrain(5, _ => throw new StalledException("stuck"))))
+                Check("but not for ever", (await agent.Run("premi il pulsante")).Summary == "stuck");
             had = Count();
             await using (var agent = new Agent(engine, (_, _) => new ScriptBrain(50, _ => four)))
             {
@@ -632,6 +709,33 @@ static class Bench
 /// <summary>Asks the real models for the next game move on pictures with a known answer, once per setting.</summary>
 static class Speed
 {
+    /// <summary>Break off replies after different times and measure how long the next answer takes.</summary>
+    public static async Task<int> Cut(string picture, Func<Tier, string, IBrain> make)
+    {
+        byte[] jpeg = System.IO.File.ReadAllBytes(picture);
+        foreach (var tier in Tier.All)
+        {
+            await using var brain = make(tier, Agent.Prompt);
+            async Task<double> Time(string ask, int cutAfter)
+            {
+                using var cut = new CancellationTokenSource();
+                if (cutAfter >= 0) cut.CancelAfter(cutAfter);
+                var sw = Stopwatch.StartNew(); double at = -1;
+                try { await foreach (string _ in brain.Ask(ask, jpeg, cut.Token)) if (at < 0) at = sw.Elapsed.TotalMilliseconds; }
+                catch (OperationCanceledException) { }
+                return at;
+            }
+            string line = $"{tier.Name} {tier.Effort}: plain {await Time("User request: say hello. Answer only: done \"hello\"", -1):0} ms;";
+            foreach (int ms in new[] { 0, 60, 300, 800, 1500, 2500, 4000, 60, 800, 2500 })
+            {
+                await Time("User request: describe every tree in the picture in a long text of 400 words inside done.", ms);
+                line += $" after {ms}: {await Time("Correction from the user: stop that. Answer only: done \"hello\"", -1):0};";
+            }
+            Console.WriteLine(line);
+        }
+        return 0;
+    }
+
     public static async Task<int> Run(string folder, Func<Tier, string, IBrain> make)
     {
         var sonnet = Tier.All[1] with { Effort = "low" };

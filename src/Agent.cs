@@ -44,6 +44,8 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
           Put long moves (digging, walking) last in a reply: they give you the time to plan.
           Example, two trees in view: hold w 900, hold lmb 3000. Asked again while lmb is held: turn 90 0, hold w 700, hold lmb 3000 for the second tree.
           No comments: a line that is not a command only costs time.
+        - Snake is too fast for you, so this PC plays it: write snake X1 Y1 X2 Y2 with the corners of the playing field in the screenshot (add COLS ROWS
+          if you can count the cells). Start the game first if it has a start button. The command ends when the snake stops. Never steer it yourself.
         - Pause a real-time game only when you must study or are in danger. Never write long waits: the player dies meanwhile.
         - Minecraft Java: key f3+esc pauses without a menu, key esc resumes. Walk with hold w 1500 (hold ctrl+w to run, w+space to jump up),
           look with turn (about 600 is a quarter turn at normal sensitivity: check it once), dig with hold lmb 1500, place or use with key rmb,
@@ -179,7 +181,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         {
         engine.Ui.Forget();
         var feedback = new StringBuilder($"{known}User request: {request}\n\n");
-        bool see = false;
+        bool see = false; int stalls = 0;
         for (int turn = 1; turn <= maxTurns; turn++)
         {
             engine.WaitGo();
@@ -264,7 +266,20 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                 }
             }
             catch (OperationCanceledException) { }
-            catch (Exception e) when (e is InvalidOperationException or System.IO.IOException)
+            catch (StalledException) when (stalls++ < 2)
+            {
+                lines.Writer.TryComplete();
+                await work;
+                lock (_talk) _turn = null;
+                await brain.DisposeAsync();
+                brain = Take(tier);
+                engine.Ui.Forget();
+                feedback.Clear();
+                feedback.Append($"{known}User request: {request}\n\nAn earlier session of yours broke off. Already run:\n{Log()}\n\n");
+                (since, see) = (0, true);
+                continue;
+            }
+            catch (Exception e) when (e is StalledException or InvalidOperationException or System.IO.IOException)
             {
                 lock (_talk) _turn = null;
                 lines.Writer.TryComplete();
@@ -295,7 +310,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                 brain = Take(tier);
                 engine.Ui.Forget();
                 feedback.Clear();
-                feedback.Append($"{known}User request: {request}\n\nA faster model started this task and handed it to you ({hard ?? "it was stuck"}). Already run:\n{string.Join('\n', history.Where((h, i) => i >= history.Count - 40 || h.StartsWith("ok: say")))}\n\n");
+                feedback.Append($"{known}User request: {request}\n\nA faster model started this task and handed it to you ({hard ?? "it was stuck"}). Already run:\n{Log()}\n\n");
                 (since, trouble, see) = (0, 0, true);
                 continue;
             }
@@ -321,12 +336,13 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                 double at = sw.Elapsed.TotalSeconds, left = Left();
                 using var drop = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 var asked = Stopwatch.StartNew();
-                bool any = false;
+                bool any = false; double firstAt = -1;
                 StringBuilder buf = new(), whole = new();
                 try
                 {
                     await foreach (string chunk in brain.Ask(text, picture, drop.Token))
                     {
+                        if (firstAt < 0) firstAt = asked.Elapsed.TotalMilliseconds;
                         whole.Append(chunk);
                         if (ahead && Over()) drop.Cancel();
                         buf.Append(chunk);
@@ -335,7 +351,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                     Take(buf.ToString());
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return false; }
-                finally { Trace?.Invoke($"{at,6:0.0}s {(ahead ? $"ahead ({left / 1000:0.0} s left)" : "look")} +{asked.Elapsed.TotalSeconds:0.0} s: {whole.ToString().Trim().ReplaceLineEndings(" | ")}"); }
+                finally { if (firstAt > 6000) Slow(firstAt, tier.Label, brain.Delays); Trace?.Invoke($"{at,6:0.0}s {(ahead ? $"ahead ({left / 1000:0.0} s left)" : "look")} +{asked.Elapsed.TotalSeconds:0.0} s: {whole.ToString().Trim().ReplaceLineEndings(" | ")}"); }
                 return any;
 
                 void Take(string line)
@@ -346,6 +362,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                 }
             }
 
+            string Log() => string.Join('\n', history.Where((h, i) => i >= history.Count - 40 || h.StartsWith("ok: say")));
             double Left() { lock (queue) return Math.Max(0, runsUntil - Environment.TickCount64) + queue.Sum(q => q.Ms); }
             bool Over() => failed || early || see || done != null || hard != null || turnStop.IsCancellationRequested;
             void Fail(string why) { lock (queue) { failed = true; feedback.Append(why); } }
@@ -355,6 +372,18 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         finally { await brain.DisposeAsync(); }
 
         AgentResult Stopped(int turns) => new(false, engine.StopReason ?? Lang.T("fermato", "stopped"), turns, steps, sw.Elapsed.TotalMilliseconds, first);
+    }
+
+    /// <summary>One line per slow answer, so that a rare pause can be explained later. Times only, nothing about the task.</summary>
+    static void Slow(double ms, string label, string delays)
+    {
+        try
+        {
+            string dir = System.IO.Path.Combine(Home.Folder, "logs");
+            System.IO.Directory.CreateDirectory(dir);
+            System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "slow.txt"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {label}: first word after {ms:0} ms; {delays}\n");
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { }
     }
 
     public async ValueTask DisposeAsync()

@@ -11,6 +11,8 @@ sealed record Command(string Verb, string Raw)
     public int Y { get; init; }
     public int X2 { get; init; }
     public int Y2 { get; init; }
+    public int Cols { get; init; }
+    public int Rows { get; init; }
     public bool HasPoint { get; init; }
     public string Text { get; init; } = "";
     /// <summary>Topic of a note.</summary>
@@ -40,6 +42,7 @@ static class Plain
             "open" => T("Apro ", "Open ") + Cut(c.Text),
             "url" => T("Apro ", "Open ") + (Uri.TryCreate(c.Text, UriKind.Absolute, out var u) ? u.Host : Cut(c.Text)),
             "focus" => T("Passo a", "Switch to") + $" «{Cut(c.Text)}»",
+            "snake" => T("Gioco a Snake", "Play Snake"),
             "wait" => T("Aspetto", "Wait"),
             "say" => T("Rispondo", "Answer"),
             "note" => T("Prendo appunti su ", "Take notes on ") + Cut(c.Topic),
@@ -75,7 +78,7 @@ static class Parser
         done "summary"        the task is complete
         """;
 
-    static readonly HashSet<string> Verbs = ["press", "click", "type", "set", "key", "hold", "turn", "scroll", "drag", "open", "url", "focus", "wait", "see", "look", "say", "note", "done", "hard"];
+    static readonly HashSet<string> Verbs = ["press", "click", "type", "set", "key", "hold", "turn", "scroll", "drag", "open", "url", "focus", "wait", "see", "look", "say", "note", "done", "hard", "snake"];
 
     /// <summary>True when the line does not even start like a command: a thought the model wrote down.</summary>
     public static bool IsProse(string line) => !Verbs.Contains(line.Trim().Trim('`').Split(' ', 2)[0].ToLowerInvariant());
@@ -151,6 +154,8 @@ static class Parser
                 return c with { Count = words.Contains("up") ? notches : -notches, HasPoint = aimed, X = aimed ? nums[^2] : 0, Y = aimed ? nums[^1] : 0 };
             case "drag" when nums.Count == 4:
                 return c with { X = nums[0], Y = nums[1], X2 = nums[2], Y2 = nums[3], HasPoint = true };
+            case "snake" when nums.Count is 4 or 6 && nums[2] > nums[0] && nums[3] > nums[1]:
+                return c with { X = nums[0], Y = nums[1], X2 = nums[2], Y2 = nums[3], HasPoint = true, Cols = nums.Count == 6 ? Math.Clamp(nums[4], 0, 120) : 0, Rows = nums.Count == 6 ? Math.Clamp(nums[5], 0, 120) : 0 };
             case "open" or "focus" when text is { Length: > 0 and <= 120 }: return c;
             case "url" when text != null:
                 if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) { error = "url needs http or https"; return null; }

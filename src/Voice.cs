@@ -154,6 +154,8 @@ sealed partial class Voice
     readonly SemaphoreSlim _one = new(1, 1);
 
     public static bool Installed => File.Exists(Model);
+    /// <summary>The speech engine is C++ and needs Microsoft's runtime, which a fresh Windows does not have.</summary>
+    public static bool Runtime { get; } = new[] { "msvcp140.dll", "vcruntime140_1.dll", "vcomp140.dll" }.All(f => File.Exists(Path.Combine(Environment.SystemDirectory, f)));
 
     /// <summary>Fetch the speech model. It takes its place only when every byte is right, so a broken download is never loaded.</summary>
     public static async Task Download(Action<int> percent, CancellationToken ct, string? to = null)
@@ -202,6 +204,7 @@ sealed partial class Voice
     public async Task<string> Transcribe(float[] audio)
     {
         if (!Installed) throw new InvalidOperationException(Lang.T("Manca il modello vocale.", "The speech model is missing."));
+        if (!Runtime) throw new InvalidOperationException(Lang.T("Manca Microsoft Visual C++ Redistributable x64. Scaricalo da aka.ms/vs/17/release/vc_redist.x64.exe", "Microsoft Visual C++ Redistributable x64 is missing. Get it from aka.ms/vs/17/release/vc_redist.x64.exe"));
         var factory = await _factory.Value;
         await _one.WaitAsync();
         try

@@ -41,7 +41,7 @@ static class Program
                 Console.WriteLine($"Claude Code CLI: {ClaudeCli.FindExe() ?? "missing"}");
                 Console.WriteLine(ClaudeCli.SignedIn() ? "Claude login: ok" : "Claude login: missing, run `claude auth login`");
                 Console.WriteLine($"Models: {string.Join(", ", Tier.All.Select(t => t.Label))}");
-                Console.WriteLine($"Local voice: {(Voice.Installed ? "ok" : "model missing, run `opusdive voice`")}");
+                Console.WriteLine($"Local voice: {(!Voice.Runtime ? "needs Microsoft Visual C++ Redistributable x64 (aka.ms/vs/17/release/vc_redist.x64.exe)" : Voice.Installed ? "ok" : "model missing, run `opusdive voice`")}");
                 Console.WriteLine($"Apps found: {(Apps.Match("notepad") != null ? "ok" : "none")}");
                 return 0;
             case "transcribe" when args.Length > 1:
@@ -76,7 +76,9 @@ static class Program
                 });
             // Development: how fast and how well each setting answers test pictures. Folder with <pixels to the tree>.jpg files.
             case "speed" when args.Length > 1: return Speed.Run(args[1], Claude).GetAwaiter().GetResult();
+            case "cut" when args.Length > 1: return Speed.Cut(args[1], Claude).GetAwaiter().GetResult(); // development: how long a broken-off reply takes to end
             case "test" when args.Length > 1: return Host.Run((host, engine) => Tests.Talk(host, engine, args[1]));
+            case "snake": return Tests.PlaySnake(args.Contains("show"));
             case "voice":
                 if (!Voice.Installed) Voice.Download(p => Console.Write($"\r{p}%"), default).GetAwaiter().GetResult();
                 Console.WriteLine("\rLocal voice: ok");

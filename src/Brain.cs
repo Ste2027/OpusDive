@@ -8,8 +8,14 @@ using System.Text.Json.Nodes;
 
 namespace OpusDive;
 
+/// <summary>This Claude process is of no use any more, but the task can go on with a fresh one.</summary>
+sealed class StalledException(string message) : Exception(message);
+
 interface IBrain : IAsyncDisposable
 {
+    /// <summary>What held up the last answer, for the log of slow answers. Never contains text of the task.</summary>
+    string Delays => "";
+
     /// <summary>False when a process that waited for work has ended meanwhile.</summary>
     bool Alive => true;
 
@@ -81,7 +87,12 @@ sealed class ClaudeCli : IBrain
         if (jpeg != null)
             content.Add(new JsonObject { ["type"] = "image", ["source"] = new JsonObject { ["type"] = "base64", ["media_type"] = "image/jpeg", ["data"] = System.Convert.ToBase64String(jpeg) } });
         var msg = new JsonObject { ["type"] = "user", ["message"] = new JsonObject { ["role"] = "user", ["content"] = content } };
-        if (_owed) await Finish();
+        (_retries, _finishMs) = (0, 0);
+        if (_owed)
+        {
+            var sw = Stopwatch.StartNew();
+            try { await Finish(); } finally { _finishMs = sw.ElapsedMilliseconds; }
+        }
         // Never cancel a write: half a line would break every message after it.
         await _p.StandardInput.WriteLineAsync(msg.ToJsonString());
         await _p.StandardInput.FlushAsync(CancellationToken.None);
@@ -95,6 +106,7 @@ sealed class ClaudeCli : IBrain
                     JsonNode? e;
                     try { e = JsonNode.Parse(line); } catch (JsonException) { continue; }
                     string? type = (string?)e?["type"];
+                    if (type == "system" && (string?)e!["subtype"] == "api_retry") _retries++;
                     if (type == "stream_event" && (string?)e!["event"]?["delta"]?["type"] == "text_delta")
                         yield return (string?)e["event"]!["delta"]!["text"] ?? "";
                     else if (type == "result")
@@ -111,12 +123,14 @@ sealed class ClaudeCli : IBrain
                     }
                 }
             _owed = false;
-            throw new InvalidOperationException("the Claude CLI closed unexpectedly");
+            throw new StalledException("the Claude CLI closed unexpectedly");
         }
         finally { if (_owed) Interrupt(); }
     }
 
     readonly Channel<string> _out = Channel.CreateUnbounded<string>();
+    int _retries; long _finishMs;
+    public string Delays => $"end of the broken-off reply {_finishMs} ms, retries by the service {_retries}";
     bool _owed; // a reply was broken off: its end is still to come
 
     /// <summary>One reader for the whole life of the process, so breaking off a reply cannot lose half a line.</summary>
@@ -140,7 +154,7 @@ sealed class ClaudeCli : IBrain
     /// <summary>Skip what is left of a reply that was broken off.</summary>
     async Task Finish()
     {
-        using var limit = new CancellationTokenSource(15000);
+        using var limit = new CancellationTokenSource(3000);
         try
         {
             while (await _out.Reader.WaitToReadAsync(limit.Token))
@@ -148,7 +162,7 @@ sealed class ClaudeCli : IBrain
                     if (line.Contains("\"type\":\"result\"")) { _owed = false; return; }
         }
         catch (OperationCanceledException) { }
-        throw new InvalidOperationException("Claude did not take the correction");
+        throw new StalledException("Claude did not take the correction");
     }
 
     public ValueTask DisposeAsync()
