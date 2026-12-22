@@ -14,13 +14,20 @@ Claude controlla il tuo PC Windows: parli o scrivi, lui usa mouse e tastiera. Sa
 
 ## Installazione
 
-Servono Windows 10 2004 o successivo, [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) e [Claude Code](https://code.claude.com/docs) con l'accesso fatto (`claude auth login`).
+Servono Windows 10 2004 o successivo (x64) e [Claude Code](https://code.claude.com/docs) con l'accesso fatto (`claude auth login`).
+
+1. Scarica lo zip dall'[ultima versione](https://github.com/Ste2027/OpusDive/releases/latest) ed estrailo.
+2. Avvia `opusdivew.exe`. Il programma non è firmato, quindi SmartScreen può avvisare: "Ulteriori informazioni", poi "Esegui comunque".
+
+Oppure compilalo con [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). I comandi più sotto usano `build\`, dove finisce il programma:
 
 ```powershell
+git clone https://github.com/Ste2027/OpusDive
+cd OpusDive
 dotnet build src/opusdive.csproj -c Release -o build
 ```
 
-`release.ps1` crea uno zip che funziona senza .NET: si estrae e si avvia `opusdivew.exe`.
+`release.ps1` crea lo zip della versione, che funziona senza .NET.
 
 Per la voce tieni premuto `Ctrl+Spazio`: la prima volta chiede di scaricare il modello (574 MB, controllato con uno SHA-256 fisso). `opusdive.exe voice` fa lo stesso dal terminale. Serve anche [Microsoft Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe), quasi sempre già presente.
 

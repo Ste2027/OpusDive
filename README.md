@@ -14,13 +14,20 @@ Claude drives your Windows PC: you talk or type, it uses the mouse and keyboard.
 
 ## Install
 
-You need Windows 10 2004 or later, the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and [Claude Code](https://code.claude.com/docs), signed in (`claude auth login`).
+You need Windows 10 2004 or later (x64) and [Claude Code](https://code.claude.com/docs), signed in (`claude auth login`).
+
+1. Download the zip from the [latest release](https://github.com/Ste2027/OpusDive/releases/latest) and unpack it.
+2. Start `opusdivew.exe`. The program is not signed, so Windows SmartScreen may warn: "More info", then "Run anyway".
+
+Or build it yourself with the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). The commands below use `build\`, where this puts it:
 
 ```powershell
+git clone https://github.com/Ste2027/OpusDive
+cd OpusDive
 dotnet build src/opusdive.csproj -c Release -o build
 ```
 
-`release.ps1` makes a zip that runs without .NET: unpack it and start `opusdivew.exe`.
+`release.ps1` makes the release zip, which runs without .NET.
 
 For voice, hold `Ctrl+Space`: the first time it asks to download the speech model (574 MB, checked against a fixed SHA-256). `opusdive.exe voice` does the same in a terminal. Voice also needs the [Microsoft Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe), which most PCs already have.
 
