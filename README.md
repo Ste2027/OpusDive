@@ -6,6 +6,8 @@ Claude drives your Windows PC: you talk or type, it uses the mouse and keyboard.
 
 > Unofficial project. Not affiliated with or endorsed by Anthropic or OpenAI. Claude and Opus are names used by Anthropic.
 
+<img src="docs/island.png" alt="The island: text box, work in progress, request for permission, result" width="560">
+
 **Status:** early version, tested on one PC (Windows 11). The on-screen island speaks Italian on an Italian Windows and English elsewhere (`OPUSDIVE_LANG=en` or `it` overrides it).
 
 ## Install
@@ -46,11 +48,38 @@ For voice, hold `Ctrl+Space`: the first time it asks to download the speech mode
 - **Plays Snake by reflex:** Claude finds the board, then this PC steers by itself, without waiting for the model.
 - **Remembers:** the last 6 requests for 30 minutes, in memory only. What it learns about apps and games goes to plain text files in `notes`, which stay on your PC and out of git.
 
+## Benchmark
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/benchmark-dark.svg">
+  <img src="docs/benchmark-light.svg" alt="Median seconds per task. Web form: OpusDive 10.1, Open Skydive with Sonnet 43.6. Table: 16.8 and 54.6. Calculator: 9.4 and 27.8." width="880">
+</picture>
+
+Against [Open Skydive](https://github.com/Anil-matcha/open-skydive) 0.1.5, the one alternative found that also runs on a Claude plan without an API key. Three rounds on one PC, run by the author of OpusDive, so treat it as an indication. Every run, the exact tasks and the rules are in [docs/benchmark.json](docs/benchmark.json). OpenAI's Skydive was not tested.
+
+## Compared with others
+
+Taken from each project's own page on 22 December 2026. A dash means the page does not mention it.
+
+| | OpusDive | [Skydive](https://learn.chatgpt.com/docs/features/skydive) | [Freefall](https://github.com/walidboulanouar/freefall) | [Opensky](https://github.com/saadkamal/opensky) | [WINDOLIVE](https://github.com/mustafabushra/WINDOLIVE) | [Open Skydive](https://github.com/Anil-matcha/open-skydive) |
+|---|---|---|---|---|---|---|
+| Runs on a Claude plan, no API key | yes | no | – | – | – | yes |
+| Games: held keys, move queue, local Snake | yes | – | – | – | – | – |
+| Break in by voice while it works | yes | yes | yes | – | yes | – |
+| Speech recognized on your PC | always | – | option | default | option | option |
+| Saved routines | yes | – | – | – | yes | – |
+| List of blocked apps | yes | – | hides apps (Mac) | – | one-app mode | one-app mode (Mac) |
+| Live two-way voice | **no** | yes | yes | yes | yes | – |
+| Acts while you are still talking | **no** | yes | yes | – | yes | – |
+| Draws and points on the screen | **no** | yes | yes | yes | yes | yes |
+| Models | Claude only | OpenAI only | any | many | any | any |
+| Systems | Windows | Mac, Windows | Mac, Windows, Linux | Mac, Windows, Linux | Windows | Mac, Windows, Linux |
+
 ## Limits
 
 - A decision in a game takes about 2.5 seconds. Reflex games are too fast for it, except Snake.
 - Apps without UI Automation work from screenshots only, which is slower.
-- Compared with one other agent so far, in a single round, so take it as a hint only: filling a web form took 5.5 s against 19.2 s for Open Skydive 0.1.5 (`claudecode:haiku`), a Calculator task 4.8 s against 31.2 s. Same PC, same Claude plan, all four results correct. Not compared with Skydive itself.
+- You talk, it writes: there is no spoken answer and no live conversation yet.
 
 ## Safety
 

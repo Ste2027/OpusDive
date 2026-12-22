@@ -251,10 +251,10 @@ static class Tests
         await Shot("2-trascrivo", island.Transcribe);
         await Shot("3-scrivi", () => island.Type());
         await Shot("4-scritto", () => island.Box.Text = "Riassumi questa pagina e scrivi il riassunto nel blocco note");
-        await Shot("5-lavoro", () => { island.Begin("Apri Spotify e premi play"); island.Model("Haiku"); island.Step("Premo «Play»"); });
+        await Shot("5-lavoro", () => { island.Begin(Lang.T("Apri Spotify e premi play", "Open Spotify and press play")); island.Model("Haiku"); island.Step(Lang.T("Premo «Play»", "Press «Play»")); });
         await Shot("6-risposta", () => island.Say("La pagina ha tre sezioni, comincio dalla prima."));
-        await Shot("7-conferma", () => island.Ask("press \"Invia\"", "Invia un messaggio ad altre persone.", _ => { }));
-        await Shot("8-fatto", () => { island.Answer(false); island.Result(true, "Spotify in riproduzione", "Haiku · low · 3.2 s"); });
+        await Shot("7-conferma", () => island.Ask(Lang.T("press \"Invia\"", "press \"Send\""), Lang.T("Invia un messaggio ad altre persone.", "Sends a message to other people."), _ => { }));
+        await Shot("8-fatto", () => { island.Answer(false); island.Result(true, Lang.T("Spotify in riproduzione", "Spotify is playing"), "Haiku · low · 3.2 s"); });
         await Shot("9-lungo", () => island.Result(true, string.Concat(Enumerable.Repeat("Il riassunto spiega come funziona la pagina e che cosa conviene leggere per primo. ", 14)), "Sonnet · medium · 8.4 s"));
         await Shot("10-errore", () => island.Result(false, "Nessun microfono trovato.", ""));
         await Shot("12-correggi-scrivendo", () => { island.Box.Text = ""; island.Type("Claude è in pausa. Invio corregge, Esc ferma tutto."); });

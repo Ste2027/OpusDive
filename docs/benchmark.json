@@ -1,0 +1,174 @@
+{
+ "date": "2026-12-22",
+ "pc": "Windows 11 Pro, one PC",
+ "opponent": "Anil-matcha/open-skydive 0.1.5 (commit ccca466), Windows command line, --live --max-turns 20",
+ "rules": [
+  "same PC, same signed-in Claude plan, three rounds, agents taking turns",
+  "the clock runs from starting the program until it exits, limit 120 s",
+  "both agents start without memory of earlier runs",
+  "forms are checked by the web server, the calculator by reading its window, the table by the answer",
+  "runs disturbed by the real mouse or keyboard were repeated; two that hit the time limit after such a disturbance were left out",
+  "the test was written and run by the author of OpusDive"
+ ],
+ "tasks": {
+  "form": "Open <page>, enter the name Ada Rossi and the city Torino, choose size Large, tick Gift wrap and press Save order.",
+  "table": "Open <page> and tell me which city has the most visitors, and how many.",
+  "calc": "Open the Calculator app and compute 347 times 29."
+ },
+ "runs": [
+  {
+   "agent": "opusdive",
+   "task": "form",
+   "seconds": 5.1,
+   "ok": true
+  },
+  {
+   "agent": "opusdive",
+   "task": "form",
+   "seconds": 10.1,
+   "ok": true
+  },
+  {
+   "agent": "opusdive",
+   "task": "form",
+   "seconds": 12.1,
+   "ok": true
+  },
+  {
+   "agent": "opusdive",
+   "task": "table",
+   "seconds": 10.9,
+   "ok": true
+  },
+  {
+   "agent": "opusdive",
+   "task": "table",
+   "seconds": 20.2,
+   "ok": true
+  },
+  {
+   "agent": "opusdive",
+   "task": "table",
+   "seconds": 16.8,
+   "ok": true
+  },
+  {
+   "agent": "opusdive",
+   "task": "calc",
+   "seconds": 5.4,
+   "ok": true
+  },
+  {
+   "agent": "opusdive",
+   "task": "calc",
+   "seconds": 9.5,
+   "ok": true
+  },
+  {
+   "agent": "opusdive",
+   "task": "calc",
+   "seconds": 9.4,
+   "ok": true
+  },
+  {
+   "agent": "claudecode:haiku",
+   "task": "form",
+   "seconds": 18.6,
+   "ok": false,
+   "why": "saved an empty form"
+  },
+  {
+   "agent": "claudecode:haiku",
+   "task": "form",
+   "seconds": 120,
+   "ok": false,
+   "why": "time limit"
+  },
+  {
+   "agent": "claudecode:haiku",
+   "task": "form",
+   "seconds": 18.5,
+   "ok": true
+  },
+  {
+   "agent": "claudecode:haiku",
+   "task": "table",
+   "seconds": 120,
+   "ok": false,
+   "why": "time limit"
+  },
+  {
+   "agent": "claudecode:haiku",
+   "task": "table",
+   "seconds": 6.3,
+   "ok": false,
+   "why": "stopped to ask which browser to use"
+  },
+  {
+   "agent": "claudecode:haiku",
+   "task": "calc",
+   "seconds": 43.4,
+   "ok": true
+  },
+  {
+   "agent": "claudecode:haiku",
+   "task": "calc",
+   "seconds": 26.3,
+   "ok": true
+  },
+  {
+   "agent": "claudecode:haiku",
+   "task": "calc",
+   "seconds": 26.9,
+   "ok": true
+  },
+  {
+   "agent": "claudecode:sonnet",
+   "task": "form",
+   "seconds": 43.6,
+   "ok": true
+  },
+  {
+   "agent": "claudecode:sonnet",
+   "task": "form",
+   "seconds": 37.9,
+   "ok": true
+  },
+  {
+   "agent": "claudecode:sonnet",
+   "task": "form",
+   "seconds": 47.3,
+   "ok": true
+  },
+  {
+   "agent": "claudecode:sonnet",
+   "task": "table",
+   "seconds": 58.5,
+   "ok": true
+  },
+  {
+   "agent": "claudecode:sonnet",
+   "task": "table",
+   "seconds": 50.8,
+   "ok": true
+  },
+  {
+   "agent": "claudecode:sonnet",
+   "task": "calc",
+   "seconds": 27.9,
+   "ok": true
+  },
+  {
+   "agent": "claudecode:sonnet",
+   "task": "calc",
+   "seconds": 27.4,
+   "ok": true
+  },
+  {
+   "agent": "claudecode:sonnet",
+   "task": "calc",
+   "seconds": 27.8,
+   "ok": true
+  }
+ ]
+}

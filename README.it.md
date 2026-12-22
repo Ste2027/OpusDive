@@ -6,6 +6,8 @@ Claude controlla il tuo PC Windows: parli o scrivi, lui usa mouse e tastiera. Sa
 
 > Progetto non ufficiale. Non è affiliato ad Anthropic né a OpenAI, e nessuna delle due lo approva. Claude e Opus sono nomi di Anthropic.
 
+<img src="docs/island.png" alt="L'isola: campo di testo, lavoro in corso, richiesta di permesso, risultato" width="560">
+
 **Stato:** versione iniziale, provata su un solo PC (Windows 11). L'isola è in italiano su Windows italiano, altrimenti in inglese (`OPUSDIVE_LANG=it` o `en` per scegliere).
 
 ## Installazione
@@ -72,7 +74,12 @@ Altri comandi: `voice`, `block`, `unblock`, `doctor`, `mic`, `look`, `act "riga"
 
 ## Confronto
 
-Un solo giro, quindi solo un'indicazione: modulo web 5,5 s contro 19,2 s di Open Skydive 0.1.5 (`claudecode:haiku`), compito con la Calcolatrice 4,8 s contro 31,2 s. Stesso PC, stesso piano Claude, quattro risultati corretti su quattro. Nessun confronto con Skydive stesso.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/benchmark-dark.svg">
+  <img src="docs/benchmark-light.svg" alt="Secondi per compito, mediana. Modulo web: OpusDive 10,1, Open Skydive con Sonnet 43,6. Tabella: 16,8 e 54,6. Calcolatrice: 9,4 e 27,8." width="880">
+</picture>
+
+Contro [Open Skydive](https://github.com/Anil-matcha/open-skydive) 0.1.5, l'unica alternativa trovata che usa anche lei un piano Claude senza chiave API. Tre giri su un solo PC, fatti dall'autore di OpusDive: è un'indicazione. Prove, compiti e regole sono in [docs/benchmark.json](docs/benchmark.json). Skydive di OpenAI non è stato provato. La tabella delle funzioni è nel [README inglese](README.md#compared-with-others).
 
 ## Sicurezza
 

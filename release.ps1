@@ -9,7 +9,8 @@ if ($LASTEXITCODE) { throw 'publish failed' }
 & "$out\opusdive.exe" make-quiet
 if ($LASTEXITCODE) { throw 'opusdivew.exe was not made' }
 Get-ChildItem $out -Filter *.pdb | Remove-Item
-Get-ChildItem "$out\runtimes" -Directory -Recurse | Where-Object Name -match "^win-(arm64|x86)$" | Remove-Item -Recurse -Force
+# only Windows x64 can use this package
+Get-ChildItem "$out\runtimes" -Directory -Recurse | Where-Object Name -match "^(win-(arm64|x86)|linux-.*|macos-.*)$" | Remove-Item -Recurse -Force
 Copy-Item README.md, README.it.md, LICENSE $out
 $zip = "dist\OpusDive-$version-win-x64.zip"
 if (Test-Path $zip) { Remove-Item $zip }
