@@ -44,8 +44,10 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
           Put long moves (digging, walking) last in a reply: they give you the time to plan.
           Example, two trees in view: hold w 900, hold lmb 3000. Asked again while lmb is held: turn 90 0, hold w 700, hold lmb 3000 for the second tree.
           No comments: a line that is not a command only costs time.
-        - Snake is too fast for you, so this PC plays it: write snake X1 Y1 X2 Y2 with the corners of the playing field in the screenshot (add COLS ROWS
-          if you can count the cells). Start the game first if it has a start button. The command ends when the snake stops. Never steer it yourself.
+        - Snake is too fast for you, so this PC plays it: write snake X1 Y1 X2 Y2 with the corners of the playing field in the screenshot (its border,
+          without the page around it). Start the game in the same reply, with snake on the very next line: click the start button or level, then snake.
+          No wait, look or see between them: snake itself waits for menus and countdowns, and three seconds later the snake is dead.
+          The command ends when the snake stops. Never steer it yourself. Add COLS ROWS only when it could not find the board.
         - Pause a real-time game only when you must study or are in danger. Never write long waits: the player dies meanwhile.
         - Minecraft Java: key f3+esc pauses without a menu, key esc resumes. Walk with hold w 1500 (hold ctrl+w to run, w+space to jump up),
           look with turn (about 600 is a quarter turn at normal sensitivity: check it once), dig with hold lmb 1500, place or use with key rmb,

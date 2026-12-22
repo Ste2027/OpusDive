@@ -8,9 +8,10 @@ namespace OpusDive;
 /// </summary>
 sealed class Snake
 {
-    public readonly record struct Board(Native.RECT Area, int Cols, int Rows);
+    /// <summary>`Shade`: how far the ground differs from its main colour near the edges, for boards with a shadow around the border.</summary>
+    public readonly record struct Board(Native.RECT Area, int Cols, int Rows, int Shade = 0);
 
-    readonly int _cols, _rows;
+    readonly int _cols, _rows, _solid;
     readonly List<uint> _ground = [];
     bool[] _was = [];
     int _head = -1;
@@ -24,7 +25,7 @@ sealed class Snake
     /// <summary>Right, down, left, up: the arrow keys in the order of the directions used here.</summary>
     public static readonly ushort[] Arrows = [0x27, 0x28, 0x25, 0x26];
 
-    public Snake(int cols, int rows) => (_cols, _rows) = (cols, rows);
+    public Snake(int cols, int rows, int shade = 0) => (_cols, _rows, _solid) = (cols, rows, Math.Max(60, shade + 30));
 
     static int Far(uint a, uint b) => Math.Abs((int)(a >> 16 & 255) - (int)(b >> 16 & 255)) + Math.Abs((int)(a >> 8 & 255) - (int)(b >> 8 & 255)) + Math.Abs((int)(a & 255) - (int)(b & 255));
 
@@ -56,17 +57,18 @@ sealed class Snake
         for (int y = rough.T + rough.H / 8; y < rough.B - rough.H / 8; y += Math.Max(1, rough.H / 60))
             for (int x = rough.L + rough.W / 8; x < rough.R - rough.W / 8; x += Math.Max(1, rough.W / 60)) sample.Add(At(x, y));
         var ground = Ground(sample);
-        bool Bare(int x, int y) { uint c = At(x, y); return ground.Any(g => Far(g, c) < 30); }
-
-        // Walk from the middle outwards while at least half of the line is ground. Thin grid lines are stepped over.
-        int Edge(int from, int step, int limit, Func<int, double> bare)
+        // Walk from the middle outwards while at least half of the line is ground. Ground may darken slowly towards the edge: then it is close
+        // to the line before. Thin grid lines are stepped over, a border is not.
+        int Tint(uint c) => ground.Min(g => Far(g, c));
+        bool Same(uint c, uint before) => Tint(c) is var off && (off < 30 || off < 90 && Far(c, before) <= 12);
+        int Edge(int from, int step, int limit, Func<int, int, double> bare)
         {
             int last = from;
-            for (int at = from; at != limit && Math.Abs(at - last) <= 4; at += step) if (bare(at) >= 0.5) last = at;
+            for (int at = from; at != limit && Math.Abs(at - last) <= 3; at += step) if (bare(at, last) >= 0.5) last = at;
             return last;
         }
-        double Across(int y) { int n = 0, all = 0; for (int x = rough.L + rough.W / 10; x < rough.R - rough.W / 10; x += 3) { all++; if (Bare(x, y)) n++; } return n / (double)all; }
-        double Down(int x) { int n = 0, all = 0; for (int y = rough.T + rough.H / 10; y < rough.B - rough.H / 10; y += 3) { all++; if (Bare(x, y)) n++; } return n / (double)all; }
+        double Across(int y, int before) { int n = 0, all = 0; for (int x = rough.L + rough.W / 10; x < rough.R - rough.W / 10; x += 3) { all++; if (Same(At(x, y), At(x, before))) n++; } return n / (double)all; }
+        double Down(int x, int before) { int n = 0, all = 0; for (int y = rough.T + rough.H / 10; y < rough.B - rough.H / 10; y += 3) { all++; if (Same(At(x, y), At(before, y))) n++; } return n / (double)all; }
         int cx = (rough.L + rough.R) / 2, cy = (rough.T + rough.B) / 2, padX = rough.W / 6, padY = rough.H / 6;
         var b = new Native.RECT
         {
@@ -74,12 +76,17 @@ sealed class Snake
             T = Edge(cy, -1, Math.Max(-1, rough.T - padY), Across), B = Edge(cy, 1, Math.Min(h, rough.B + padY), Across) + 1,
         };
         if (b.W < 60 || b.H < 60) return null;
-        if (cols > 3 && rows > 3) return new(b, cols, rows);
+        int Dim(IEnumerable<uint> line) { var off = line.Select(Tint).Where(o => o < 90).Order().ToList(); return off.Count == 0 ? 0 : off[off.Count / 2]; }
+        var (ys, xs) = (Enumerable.Range(b.T, b.H), Enumerable.Range(b.L, b.W));
+        int shade = new[] { Dim(ys.Select(y => At(b.L, y))), Dim(ys.Select(y => At(b.R - 1, y))), Dim(xs.Select(x => At(x, b.T))), Dim(xs.Select(x => At(x, b.B - 1))) }.Max();
+        if (cols > 3 && rows > 3) return new(b, cols, rows, shade);
+        int solid = Math.Max(30, shade + 30);
+        bool Bare(int x, int y) => Tint(At(x, y)) < solid;
 
         // Things on the ground: the thinnest one tells the size of a cell.
         var seen = new bool[b.W * b.H];
-        int thin = int.MaxValue;
         var things = new List<Native.RECT>();
+        var strips = new List<Native.RECT>(); // long, straight and full: a snake, never food
         var todo = new Stack<(int, int)>();
         for (int y0 = 0; y0 < b.H; y0++)
             for (int x0 = 0; x0 < b.W; x0++)
@@ -95,9 +102,16 @@ sealed class Snake
                         if (nx >= 0 && ny >= 0 && nx < b.W && ny < b.H && !seen[ny * b.W + nx] && !Bare(b.L + nx, b.T + ny)) { seen[ny * b.W + nx] = true; todo.Push((nx, ny)); }
                 }
                 int side = Math.Min(r - l, d - t) + 1;
-                if (side >= 6 && n >= side * side / 2) { thin = Math.Min(thin, side); things.Add(new() { L = l, T = t, R = r + 1, B = d + 1 }); }
+                if (side >= 6 && n >= side * side / 2) 
+                {
+                    var thing = new Native.RECT { L = l, T = t, R = r + 1, B = d + 1 };
+                    things.Add(thing);
+                    if (Math.Max(thing.W, thing.H) >= side * 1.8 && n >= thing.W * thing.H * 0.8) strips.Add(thing);
+                }
             }
-        if (thin == int.MaxValue) return null;
+        if (strips.Count > 0) things = strips; // food may turn, pulse or be smaller than its cell
+        if (things.Count == 0) return null;
+        int thin = things.Min(t => Math.Min(t.W, t.H));
         // Things may be drawn a little smaller than their cell. The right size divides both sides, and leaves the same gap on both sides of every thing.
         static double Off(int from, int to, double cell)
         {
@@ -114,7 +128,7 @@ sealed class Snake
             double miss = Math.Abs(b.H / cell - rr) / rr * 10 + things.Average(t => Off(t.L, t.R, cell) + Off(t.T, t.B, b.H / (double)rr)) + (cell - thin) / thin * 0.02;
             if (miss < best.Miss) best = (miss, c, rr);
         }
-        return best.C == 0 ? null : new(b, best.C, best.R);
+        return best.C == 0 || best.Miss > 0.6 ? null : new(b, best.C, best.R, shade);
     }
 
     /// <summary>Colour in the middle of every cell. Only the middle counts, so gaps, grid lines and small errors do not matter.</summary>
@@ -146,7 +160,7 @@ sealed class Snake
     public int Look(uint[] cells)
     {
         if (_ground.Count == 0) { _ground.AddRange(Ground(cells)); _was = [.. cells.Select(Thing)]; return -1; }
-        bool Thing(uint c) => _ground.All(g => Far(g, c) > 60);
+        bool Thing(uint c) => _ground.All(g => Far(g, c) > _solid);
         var now = Array.ConvertAll(cells, Thing);
         bool moved = false;
         if (_head < 0)
@@ -233,36 +247,89 @@ sealed class Snake
         return safe.OrderByDescending(m => m.Room).ThenBy(m => m.Dir == _dir ? 0 : 1).First().Dir;
     }
 
-    /// <summary>Play until the snake stops moving, the user stops, or another window comes to the front.</summary>
+    /// <summary>
+    /// One game from pictures of the screen: finds the board, then follows the snake. Until the snake has really moved the board is looked for again
+    /// in every picture, because a menu, a countdown or an empty field may still be there.
+    /// </summary>
+    public sealed class Watcher(Native.RECT rough, int cols, int rows)
+    {
+        const int Unproven = 1200;
+        Board? _board, _maybe;
+        long _since;
+        public Snake? Player { get; private set; }
+        public Board? Found => _board;
+        public bool Moving => Player is { _head: >= 0 };
+        bool Proven => Player is { Moves: > 0 };
+        /// <summary>The part of the screen to look at next: all around the board first, then only the board.</summary>
+        public Native.RECT Area => Proven ? _board!.Value.Area : new() { L = rough.L - rough.W / 6, T = rough.T - rough.H / 6, R = rough.R + rough.W / 6, B = rough.B + rough.H / 6 };
+
+        /// <summary>One picture of `area`. Returns the direction to press now, or -1.</summary>
+        public int See(byte[] px, Native.RECT area, long ms)
+        {
+            if (!Proven)
+            {
+                static Native.RECT By(Native.RECT r, int x, int y) => new() { L = r.L + x, T = r.T + y, R = r.R + x, B = r.B + y };
+                if (Find(px, area.W, area.H, By(rough, -area.L, -area.T), cols, rows) is not { } b) return -1;
+                b = b with { Area = By(b.Area, area.L, area.T) };
+                if (!Alike(_board, b))
+                {
+                    if (!Alike(_maybe, b)) { _maybe = b; return -1; } // seen twice in a row before it counts
+                    (_board, Player) = (b, null);
+                }
+                else _maybe = null;
+                // What looked like a move but was never followed by another one was something else, such as a countdown.
+                if (!Moving) _since = ms;
+                if (Player == null || ms - _since > Unproven) (Player, _since) = (new(b.Cols, b.Rows, b.Shade), ms);
+            }
+            var at = _board!.Value;
+            return Player!.Look(Cells(Cut(px, area, at.Area), at.Area.W, at.Area.H, at.Cols, at.Rows));
+        }
+
+        static bool Alike(Board? a, Board b) => a is { } o && (o.Cols, o.Rows) == (b.Cols, b.Rows)
+            && Math.Max(Math.Max(Math.Abs(o.Area.L - b.Area.L), Math.Abs(o.Area.R - b.Area.R)), Math.Max(Math.Abs(o.Area.T - b.Area.T), Math.Abs(o.Area.B - b.Area.B))) <= 2;
+
+        static byte[] Cut(byte[] px, Native.RECT from, Native.RECT part)
+        {
+            if ((from.L, from.T, from.W, from.H) == (part.L, part.T, part.W, part.H)) return px;
+            var cut = new byte[part.W * part.H * 4];
+            for (int y = 0; y < part.H; y++) Buffer.BlockCopy(px, ((part.T - from.T + y) * from.W + part.L - from.L) * 4, cut, y * part.W * 4, part.W * 4);
+            return cut;
+        }
+    }
+
+    /// <summary>Wait for the game to start, then play until the snake stops moving, the user stops, or another window comes to the front.</summary>
     public static string Play(Native.RECT rough, int cols, int rows, CancellationToken ct, int maxMs = 300000)
     {
         nint window = Native.GetForegroundWindow();
         var mon = Native.MonitorOf(window);
-        byte[] all = Screen.Grab(mon, mon.W, mon.H, smooth: false);
-        var inside = new Native.RECT { L = rough.L - mon.L, T = rough.T - mon.T, R = rough.R - mon.L, B = rough.B - mon.T };
-        if (Find(all, mon.W, mon.H, inside, cols, rows) is not { } board)
-            throw new InvalidOperationException("no Snake board there. Give the corners of the playing field, and columns and rows if you can count them");
-        var area = new Native.RECT { L = board.Area.L + mon.L, T = board.Area.T + mon.T, R = board.Area.R + mon.L, B = board.Area.B + mon.T };
-        var snake = new Snake(board.Cols, board.Rows);
+        var game = new Watcher(rough, cols, rows);
         var clock = Stopwatch.StartNew();
-        long lastMove = 0, lastTry = 0;
+        long started = 0, lastMove = 0, lastTry = 0;
         int seen = 0, tries = 0, looks = 0;
         while (clock.ElapsedMilliseconds < maxMs && !ct.IsCancellationRequested && Native.GetForegroundWindow() == window)
         {
-            int go = snake.Look(Cells(Screen.Grab(area, area.W, area.H, smooth: false), area.W, area.H, board.Cols, board.Rows));
-            looks++;
+            var a = game.Area;
+            a = new() { L = Math.Max(a.L, mon.L), T = Math.Max(a.T, mon.T), R = Math.Min(a.R, mon.R), B = Math.Min(a.B, mon.B) };
+            int go = game.See(Screen.Grab(a, a.W, a.H, smooth: false), a, clock.ElapsedMilliseconds);
             long t = clock.ElapsedMilliseconds;
-            if (snake.Moves != seen || snake._head >= 0 && lastMove == 0) { seen = snake.Moves; lastMove = t; }
+            if (game.Moving && started == 0) started = t;
+            if (game.Moving) looks++;
+            int moves = game.Player?.Moves ?? 0;
+            if (moves != seen) { seen = moves; lastMove = t; }
             if (go >= 0) Native.Hold([Arrows[go]], 12, ct);
-            else if (snake._head < 0 && t - lastTry > 450)
+            else if (!game.Moving && t > 10000)
+                throw new InvalidOperationException(game.Found is { } b ? $"the snake does not move. Is the game started? Board seen as {b.Cols}x{b.Rows} cells"
+                    : "no Snake board there. Give the corners of the playing field, and columns and rows if you can count them");
+            else if (!game.Moving && game.Found != null && t - lastTry > 450)
             {
-                if (tries >= 8) throw new InvalidOperationException($"the snake does not move. Is the game started? Board seen as {board.Cols}x{board.Rows} cells");
                 lastTry = t;
                 Native.Hold([Arrows[new[] { 0, 3, 2, 1 }[tries++ % 4]]], 30, ct); // many versions start with the first arrow
             }
             if (lastMove > 0 && t - lastMove > 1500) break;
             ct.WaitHandle.WaitOne(3);
         }
-        return $"ate {snake.Eaten}, length {snake.Length}, {snake.Moves} moves in {clock.Elapsed.TotalSeconds:0} s on {board.Cols}x{board.Rows} cells, {1000.0 * looks / clock.ElapsedMilliseconds:0} looks per second. The snake has stopped: look whether the game is over";
+        if (game.Player is not { } snake || game.Found is not { } board) return "stopped before the game started";
+        long ms = Math.Max(1, clock.ElapsedMilliseconds - started);
+        return $"ate {snake.Eaten}, length {snake.Length}, {snake.Moves} moves in {ms / 1000.0:0} s on {board.Cols}x{board.Rows} cells, {1000.0 * looks / ms:0} looks per second. The snake has stopped: look whether the game is over";
     }
 }

@@ -98,6 +98,7 @@ static class Program
                     return 0;
                 }
             case "test-new": return Host.Run((host, _) => Tests.New(host, args.ElementAtOrDefault(1)));
+            case "snake" when args.Length > 1 && System.IO.Directory.Exists(args[1]): return Tests.WatchSnake(args[1]); // development: recorded frames, named <n>_<ms>.png
             case "snake": return Tests.PlaySnake(args.Contains("show"));
             case "voice":
                 if (!Voice.Installed) Voice.Download(p => Console.Write($"\r{p}%"), default).GetAwaiter().GetResult();

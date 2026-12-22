@@ -475,6 +475,100 @@ static class Tests
         return (score, seen + $" alive, counted {snake.Eaten}");
     }
 
+    static byte[] Crop(byte[] px, int w, Native.RECT a)
+    {
+        var part = new byte[a.W * a.H * 4];
+        for (int y = 0; y < a.H; y++) Buffer.BlockCopy(px, ((a.T + y) * w + a.L) * 4, part, y * a.W * 4, a.W * 4);
+        return part;
+    }
+
+    /// <summary>
+    /// A copy of playsnake.org: countdown, shadow along the edges, turning food with a hole in the snake's colour, and a snake that comes in from the top.
+    /// Time runs as in a browser: a picture is seen `lag` ms after it was drawn and a key counts `lag` ms after it was pressed.
+    /// </summary>
+    static (int Score, string Seen) SnakeSite(int step, int lag, int seed, int steps)
+    {
+        const int cols = 21, rows = 15, cell = 28, L = 104, T = 78, w = cols * cell + 212, h = rows * cell + 160;
+        static uint Mix(uint a, uint b, double k) => (uint)((a & 255) + ((int)(b & 255) - (int)(a & 255)) * k) | (uint)((a >> 8 & 255) + ((int)(b >> 8 & 255) - (int)(a >> 8 & 255)) * k) << 8 | (uint)((a >> 16) + ((int)(b >> 16) - (int)(a >> 16)) * k) << 16;
+        var bare = new byte[w * h * 4];
+        static void Set(byte[] px, int x, int y, uint c) { int i = (y * w + x) * 4; px[i] = (byte)c; px[i + 1] = (byte)(c >> 8); px[i + 2] = (byte)(c >> 16); }
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int dx = Math.Min(x - L, L + cols * cell - 1 - x), dy = Math.Min(y - T, T + rows * cell - 1 - y), d = Math.Min(dx, dy);
+                double Shade(int at) => at >= 30 ? 0 : 0.14 * Math.Pow(1 - Math.Max(at, 0) / 30.0, 1.6);
+                Set(bare, x, y, d < -6 ? 0x9BBA5A : d < -2 ? 0x272F17u : Mix(0xAACC66, 0x305000, Shade(d) + 0.45 * Shade(Math.Max(dx, dy))));
+            }
+        var rnd = new Random(seed);
+        var body = new List<(int X, int Y)> { (10, 2), (10, 1), (10, 0) };
+        (int X, int Y) apple = (-1, -1);
+        long born = 0;
+        const uint ink = 0x2B331B;
+        byte[] Draw(long t, string? digit)
+        {
+            var px = (byte[])bare.Clone();
+            void Box(int x0, int y0, int bw, int bh) { for (int y = y0; y < y0 + bh; y++) for (int x = x0; x < x0 + bw; x++) Set(px, x, y, ink); }
+            if (digit != null) { for (int i = 0; i < digit.Length; i++) if (digit[i] == '#') Box(L + 250 + i % 3 * 27, T + 145 + i / 3 * 26, 27, 26); return px; }
+            foreach (var (x, y) in body) if (y < rows) { Box(L + x * cell, T + y * cell + 5, cell, cell - 10); Box(L + x * cell + 5, T + y * cell, cell - 10, cell); }
+            if (apple.X < 0) return px;
+            double size = Math.Min(1, 0.1 + (t - born) / 200.0), turn = (t - born) / 3500.0 * Math.PI * 2;
+            for (int y = -17; y <= 17; y++)
+                for (int x = -17; x <= 17; x++)
+                {
+                    double u = (x * Math.Cos(turn) + y * Math.Sin(turn)) / size, v = (y * Math.Cos(turn) - x * Math.Sin(turn)) / size, far = Math.Sqrt(u * u + v * v);
+                    if (far > 3.5 && (Math.Abs(u) < 7 && Math.Abs(v) < 14 || Math.Abs(v) < 7 && Math.Abs(u) < 14)) Set(px, L + apple.X * cell + 14 + x, T + apple.Y * cell + 14 + y, ink);
+                }
+            return px;
+        }
+        var watcher = new Snake.Watcher(new Native.RECT { L = L - 7, T = T + 5, R = L + cols * cell + 9, B = T + rows * cell - 4 }, 0, 0);
+        var shown = new Queue<(long Due, byte[] Px)>();
+        var keys = new Queue<(long Due, int Dir)>();
+        byte[]? screen = null;
+        int dir = 1, want = 1, score = 0, done = 0;
+        long next = 2000;
+        for (long t = 0; done < steps; t += 8)
+        {
+            while (keys.TryPeek(out var k) && k.Due <= t) { keys.Dequeue(); if (t >= 2000 && k.Dir != (dir + 2) % 4) want = k.Dir; }
+            if (t >= next)
+            {
+                next = t + step; done++; dir = want;
+                if (apple.X < 0) Feed();
+                var head = (X: body[0].X + (dir == 0 ? 1 : dir == 2 ? -1 : 0), Y: body[0].Y + (dir == 1 ? 1 : dir == 3 ? -1 : 0));
+                var tail = body[^1];
+                body.RemoveAt(body.Count - 1);
+                if (head.X < 0 || head.Y < 0 || head.X >= cols || head.Y >= rows || body.Contains(head))
+                    return (score, $"{watcher.Found?.Cols}x{watcher.Found?.Rows} died after {done} steps, counted {watcher.Player?.Eaten}");
+                body.Insert(0, head);
+                if (head == apple) { score++; body.Add(tail); Feed(); }
+            }
+            shown.Enqueue((t + lag, Draw(t, t < 500 ? "####.####.####" : t < 1000 ? "###..#####..###" : t < 1500 ? ".#.##..#..#.###" : t < 2000 ? "####..#.##.####" : null)));
+            while (shown.TryPeek(out var s) && s.Due <= t) screen = shown.Dequeue().Px;
+            if (screen == null) continue;
+            var a = watcher.Area;
+            a = new() { L = Math.Max(a.L, 0), T = Math.Max(a.T, 0), R = Math.Min(a.R, w), B = Math.Min(a.B, h) };
+            if (watcher.See(Crop(screen, w, a), a, t) is var go and >= 0) keys.Enqueue((t + lag, go));
+        }
+        return (score, $"{watcher.Found?.Cols}x{watcher.Found?.Rows} alive, counted {watcher.Player?.Eaten}");
+        void Feed() { do apple = (rnd.Next(cols), rnd.Next(rows)); while (body.Contains(apple)); born = next - step; }
+    }
+
+    public static int WatchSnake(string folder)
+    {
+        var watcher = new Snake.Watcher(new Native.RECT { L = 660, T = 234, R = 1260, B = 666 }, 0, 0);
+        foreach (string file in System.IO.Directory.GetFiles(folder, "*_*.png").Order())
+        {
+            var image = new System.Windows.Media.Imaging.FormatConvertedBitmap(System.Windows.Media.Imaging.BitmapFrame.Create(new Uri(System.IO.Path.GetFullPath(file))), System.Windows.Media.PixelFormats.Bgr32, null, 0);
+            var px = new byte[image.PixelWidth * image.PixelHeight * 4];
+            image.CopyPixels(px, image.PixelWidth * 4, 0);
+            var b = Snake.Find(px, image.PixelWidth, image.PixelHeight, new Native.RECT { L = 660, T = 234, R = 1260, B = 666 });
+            Console.WriteLine($"{System.IO.Path.GetFileName(file)}: {(b is { } f ? $"{f.Cols}x{f.Rows} at {f.Area.L},{f.Area.T} {f.Area.W}x{f.Area.H}" : "no board")}");
+            var all = new Native.RECT { R = image.PixelWidth, B = image.PixelHeight };
+            int go = watcher.See(watcher.Area.W < 600 ? Crop(px, all.R, watcher.Area) : px, watcher.Area.W < 600 ? watcher.Area : all, long.Parse(System.IO.Path.GetFileNameWithoutExtension(file).Split('_')[1]));
+            Console.WriteLine($"    moving {watcher.Moving}, {watcher.Player?.Moves} moves, press {go}");
+        }
+        return 0;
+    }
+
     public static int PlaySnake(bool show)
     {
         (string, Func<int, (int, string)>)[] looks =
@@ -482,11 +576,14 @@ static class Tests
             ("black, green, red", s => SnakeGame(20, 20, 20, 1, [0x000000], 0x00FF00, 0xFF0000, s, 700)),
             ("chequered lawn, blue", s => SnakeGame(17, 15, 32, 2, [0xAAD751, 0xA2D149], 0x4674E9, 0xE7471D, s, 700)),
             ("one colour only", s => SnakeGame(24, 16, 18, 0, [0x9BBA5A], 0x272F17, 0x272F17, s, 700)),
+            ("site, slow", s => SnakeSite(166, 30, s, 500)),
+            ("site, middle", s => SnakeSite(116, 30, s, 500)),
+            ("site, fast", s => SnakeSite(66, 30, s, 500)),
             ("small, dark", s => SnakeGame(12, 12, 25, 3, [0x1E1E2E], 0xA6E3A1, 0xF38BA8, s, 500)),
         ];
         foreach (var (name, play) in looks)
         {
-            var got = Enumerable.Range(1, 5).Select(play).ToList();
+            var got = Enumerable.Range(1, 5).AsParallel().AsOrdered().Select(play).ToList();
             var points = got.Select(g => g.Item1).Order().ToList();
             Check("snake: " + name, points[0] >= 8 && points[2] >= 20, string.Join("; ", got));
             if (show) Console.WriteLine($"{name}: {string.Join("; ", got)}");
