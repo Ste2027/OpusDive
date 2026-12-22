@@ -1,0 +1,565 @@
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Windows;
+using System.Windows.Controls;
+
+namespace OpusDive;
+
+/// <summary>A harmless window for tests and timings, in its own process like a real app.</summary>
+static class Fixture
+{
+    public const string Title = "OpusDive test window";
+
+    public static int Show()
+    {
+        var t = new Thread(() =>
+        {
+            int count = 0;
+            var label = new TextBlock { Text = "Count: 0", Margin = new Thickness(6) };
+            Button Make(string name, Action? run, bool enabled = true)
+            {
+                var b = new Button { Content = name, Margin = new Thickness(6), Padding = new Thickness(8), IsEnabled = enabled };
+                b.Click += (_, _) => run?.Invoke();
+                return b;
+            }
+            var panel = new StackPanel { Margin = new Thickness(12) };
+            var box = new TextBox { Margin = new Thickness(6), AcceptsReturn = true, Height = 60 };
+            System.Windows.Automation.AutomationProperties.SetName(box, "Notes");
+            var secret = new PasswordBox { Margin = new Thickness(6) };
+            System.Windows.Automation.AutomationProperties.SetName(secret, "Secret");
+            var rename = Make("Alpha", null);
+            panel.Children.Add(label);
+            panel.Children.Add(Make("Add one", () => label.Text = $"Count: {++count}"));
+            panel.Children.Add(Make("Grow", () => panel.Children.Add(Make($"New {panel.Children.Count}", null))));
+            panel.Children.Add(Make("Rename", () => rename.Content = "Omega"));
+            panel.Children.Add(rename);
+            panel.Children.Add(Make("Locked", null, enabled: false));
+            panel.Children.Add(Make("Invia", () => label.Text = "SENT"));
+            panel.Children.Add(new CheckBox { Content = "Option", Margin = new Thickness(6) });
+            panel.Children.Add(box);
+            panel.Children.Add(secret);
+            var w = new Window { Title = Title, Width = 420, Height = 640, Content = panel, WindowStartupLocation = WindowStartupLocation.CenterScreen, Topmost = true };
+            w.Loaded += (_, _) => { w.Activate(); box.Focus(); };
+            new Application().Run(w);
+        });
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start(); t.Join();
+        return 0;
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] struct LastInput { public uint Size, Time; }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput i);
+
+    /// <summary>Checks press keys and take the focus: start only when nobody has touched the PC for a few seconds.</summary>
+    static void WaitForIdle()
+    {
+        var i = new LastInput { Size = 8 };
+        for (int t = 0; GetLastInputInfo(ref i) && unchecked((uint)Environment.TickCount - i.Time) < 4000; t++)
+        {
+            if (t == 0) Console.WriteLine("waiting until the PC is idle for 4 s");
+            if (t > 1200) throw new InvalidOperationException("The PC is in use: nothing was tested.");
+            Thread.Sleep(200);
+        }
+    }
+
+    /// <summary>Bring the test window back before a check, so that no other window is read or typed into.</summary>
+    public static void Front()
+    {
+        var w = Native.Windows().FirstOrDefault(v => v.Title == Title);
+        if (w.Handle == 0 || !Native.Activate(w.Handle)) throw new InvalidOperationException("The test window lost the focus: checks stopped.");
+    }
+
+    public static Process Start(Engine engine)
+    {
+        WaitForIdle();
+        var p = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "fixture") { UseShellExecute = false, CreateNoWindow = true })!;
+        for (int i = 0; i < 400; i++)
+        {
+            var w = Native.Windows().FirstOrDefault(v => v.Title == Title);
+            if (w.Handle != 0 && Native.Activate(w.Handle)) { Thread.Sleep(250); engine.Read(); return p; }
+            Thread.Sleep(20);
+        }
+        p.Kill();
+        throw new InvalidOperationException("the test window did not come to the front");
+    }
+}
+
+sealed class FakeHuman(bool answer) : IHuman
+{
+    public List<string> Asked { get; } = [];
+    public List<string> Said { get; } = [];
+    public bool Confirm(string action, string reason, CancellationToken ct) { Asked.Add(action); return answer; }
+    public void Pointer(int x, int y) { }
+    public void Status(string text) { }
+    public void Say(string text) => Said.Add(text);
+}
+
+/// <summary>Plays fixed replies in small chunks, with a pause after each line like a model that is still writing.</summary>
+sealed class ScriptBrain(int gapMs, params Func<string, string>[] replies) : IBrain
+{
+    int _n;
+    public List<string> Got { get; } = [];
+    public async IAsyncEnumerable<string> Ask(string text, byte[]? jpeg, [EnumeratorCancellation] CancellationToken ct)
+    {
+        Got.Add(text);
+        foreach (string line in replies[Math.Min(_n++, replies.Length - 1)](text).Split('\n'))
+        {
+            yield return line + "\n";
+            await Task.Delay(gapMs, ct);
+        }
+    }
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}
+
+/// <summary>Thinks for a while, then writes a whole reply at once.</summary>
+sealed class SlowBrain(int thinkMs, string[] replies) : IBrain
+{
+    int _n;
+    public List<string> Got { get; } = [];
+    public async IAsyncEnumerable<string> Ask(string text, byte[]? jpeg, [EnumeratorCancellation] CancellationToken ct)
+    {
+        Got.Add(text);
+        string reply = replies[Math.Min(_n++, replies.Length - 1)];
+        await Task.Delay(thinkMs, ct);
+        yield return reply;
+    }
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}
+
+static class Tests
+{
+    /// <summary>The question on the island: only a person can say yes.</summary>
+    static async Task IslandChecks(Host host)
+    {
+        var island = host.Island;
+        T On<T>(Func<T> f) { T v = default!; host.OnUi(() => v = f()); return v; }
+        nint front = Native.GetForegroundWindow();
+        var real = On(() => island.RealClick);
+        try
+        {
+            host.Status("prova");
+            await Task.Delay(300);
+            Check("island shows work and lets clicks through", On(() => island.Now) == Island.View.Work && (Native.GetWindowLongW(island.Handle, -20) & 0x08000020) == 0x08000020);
+            Check("island does not take the keyboard", Native.GetForegroundWindow() != island.Handle, $"{front:x}");
+
+            host.OnUi(() => island.RealClick = () => true);
+            var ask = Task.Run(() => host.Confirm("key enter", "prova", default));
+            await Task.Delay(200);
+            host.OnUi(island.ClickAllow);
+            await Task.Delay(50);
+            Check("a yes in the first half second is ignored", !ask.IsCompleted && (Native.GetWindowLongW(island.Handle, -20) & 0x20) == 0);
+            await Task.Delay(500);
+            host.OnUi(() => { island.RealClick = () => false; island.ClickAllow(); });
+            await Task.Delay(50);
+            Check("a yes from a program is ignored", !ask.IsCompleted);
+            host.OnUi(() => { island.RealClick = () => true; island.ClickAllow(); });
+            Check("a yes from a person counts", await Task.WhenAny(ask, Task.Delay(1000)) == ask && ask.Result);
+
+            using var stop = new CancellationTokenSource(200);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            Check("a stop means no", !host.Confirm("key enter", "prova", stop.Token) && sw.ElapsedMilliseconds < 1000);
+        }
+        finally { host.OnUi(() => island.RealClick = real); host.Status(""); }
+        await Task.Delay(400);
+        Check("island hides when idle", On(() => !island.Window.IsVisible));
+    }
+
+    /// <summary>The whole way through the island: shortcut, recording, speech to text, correction. Only the keys and the voice are played.</summary>
+    public static async Task<int> Talk(Host host, Engine engine, string wav)
+    {
+        using var app = Fixture.Start(engine);
+        try
+        {
+            int add = engine.Ui.Find("Add one")!.Id;
+            var got = new List<string>();
+            string many = string.Concat(Enumerable.Repeat($"press #{add}\n", 30)) + "done \"senza correzione\"";
+            await using var agent = new Agent(engine, (_, _) => new ScriptBrain(250, m => { got.Add(m); return many; }, m => { got.Add(m); return "done \"corretto\""; }));
+            var island = host.Island;
+            Island.View Now() { var v = Island.View.Hidden; host.OnUi(() => v = island.Now); return v; }
+            async Task Until(Func<bool> ok, int ms) { for (int t = 0; t < ms && !ok(); t += 25) await Task.Delay(25); }
+            async Task Begin()
+            {
+                got.Clear();
+                host.OnUi(() => { island.Box.Text = "premi molte volte"; island.Enter(); });
+                Fixture.Front();
+                await Task.Delay(1000);
+            }
+            host.Recording = () => Voice.ReadWav(wav);
+            host.OnUi(() => host.ShowPanel(agent, engine, true, () => { }));
+            await Task.Delay(1500);
+            Fixture.Front();
+
+            // By voice
+            await Begin();
+            Check("works", Now() == Island.View.Work, Now().ToString());
+            host.OnUi(host.TalkDown!);
+            await Task.Delay(600);
+            Check("listens while Claude waits", Now() == Island.View.Listen, Now().ToString());
+            host.Status("un passo");
+            await Task.Delay(50);
+            Check("progress does not take the island away", Now() == Island.View.Listen);
+            await Task.Delay(400);
+            host.OnUi(host.TalkUp!);
+            var clock = Stopwatch.StartNew();
+            await Until(() => got.Count > 1, 20000);
+            Console.WriteLine($"heard and sent {clock.ElapsedMilliseconds} ms after letting go: {got[^1].Split('\n').FirstOrDefault(l => l.StartsWith("The user broke in"))}");
+            await Until(() => Now() == Island.View.Result, 5000);
+            Check("voice correction reaches Claude", got.Count == 2 && got[1].Contains("The user broke in") && Now() == Island.View.Result, $"{got.Count} {Now()}");
+
+            // By typing: a short tap
+            await Begin();
+            host.OnUi(host.TalkDown!); host.OnUi(host.TalkUp!);
+            await Until(() => Now() == Island.View.Type, 2000);
+            Check("a tap opens the text field while Claude waits", Now() == Island.View.Type, Now().ToString());
+            host.OnUi(() => { island.Box.Text = "solo due"; island.Enter(); });
+            await Until(() => Now() == Island.View.Result, 5000);
+            Check("typed correction reaches Claude", got.Count == 2 && got[1].Contains("solo due"), $"{got.Count} {Now()}");
+
+            // Only noise: Claude goes on by itself
+            host.Recording = () => new float[32000];
+            await Begin();
+            host.OnUi(host.TalkDown!); await Task.Delay(500); host.OnUi(host.TalkUp!);
+            await Until(() => Now() == Island.View.Result, 20000);
+            Check("silence changes nothing", got.Count == 1 && Now() == Island.View.Result, $"{got.Count} {Now()}");
+
+            // "Stop"
+            await Begin();
+            host.OnUi(host.TalkDown!); host.OnUi(host.TalkUp!);
+            await Until(() => Now() == Island.View.Type, 2000);
+            host.OnUi(() => { island.Box.Text = "fermati"; island.Enter(); });
+            await Until(() => Now() == Island.View.Result, 3000);
+            Check("a stop word ends the task", got.Count == 1 && Now() == Island.View.Result && engine.StopReason != null, $"{got.Count} {Now()}");
+        }
+        finally { try { app.Kill(); } catch (InvalidOperationException) { } }
+        Console.WriteLine($"{_pass} passed, {_fail} failed");
+        return _fail == 0 ? 0 : 1;
+    }
+
+    /// <summary>Draw every state of the island to PNG files.</summary>
+    public static async Task<int> Draw(Island island, Action<Action> ui, string folder)
+    {
+        System.IO.Directory.CreateDirectory(folder);
+        async Task Shot(string name, Action a)
+        {
+            ui(a);
+            await Task.Delay(450);
+            ui(() => island.Save(System.IO.Path.Combine(folder, name + ".png")));
+        }
+        await Shot("1-ascolto", () => { island.Listen(true); island.Level(0.12f); });
+        await Shot("1-correggi", () => { island.Listen(true, fix: true); island.Level(0.12f); });
+        await Shot("2-trascrivo", island.Transcribe);
+        await Shot("3-scrivi", () => island.Type());
+        await Shot("4-scritto", () => island.Box.Text = "Riassumi questa pagina e scrivi il riassunto nel blocco note");
+        await Shot("5-lavoro", () => { island.Begin("Apri Spotify e premi play"); island.Model("Haiku"); island.Step("Premo «Play»"); });
+        await Shot("6-risposta", () => island.Say("La pagina ha tre sezioni, comincio dalla prima."));
+        await Shot("7-conferma", () => island.Ask("press \"Invia\"", "Invia un messaggio ad altre persone.", _ => { }));
+        await Shot("8-fatto", () => { island.Answer(false); island.Result(true, "Spotify in riproduzione", "Haiku · low · 3.2 s"); });
+        await Shot("9-lungo", () => island.Result(true, string.Concat(Enumerable.Repeat("Il riassunto spiega come funziona la pagina e che cosa conviene leggere per primo. ", 14)), "Sonnet · medium · 8.4 s"));
+        await Shot("10-errore", () => island.Result(false, "Nessun microfono trovato.", ""));
+        await Shot("12-correggi-scrivendo", () => { island.Box.Text = ""; island.Type("Claude è in pausa. Invio corregge, Esc ferma tutto."); });
+        await Shot("11-scrivi-dopo", () => { island.Box.Text = ""; island.Type(); });
+        return 0;
+    }
+
+    static int _pass, _fail;
+
+    static void Check(string what, bool ok, string detail = "")
+    {
+        if (ok) _pass++; else _fail++;
+        if (!ok) Console.WriteLine($"FAIL  {what}  {(detail.Length > 400 ? detail[..400] + "…" : detail)}");
+    }
+
+    static int Id(string text, string name) =>
+        int.Parse(text.Split('\n').First(l => l.Contains($"\"{name}\"")).TrimStart('+', '~', ' ').Split(' ')[0][1..]);
+
+    public static async Task<int> Run(Engine live)
+    {
+        Command? P(string s) => Parser.Parse(s, out _);
+        Check("press id", P("press #12") is { Verb: "press", Id: 12 });
+        Check("press key alias", P("press ctrl+s") is { Verb: "key", Keys.Count: 2 });
+        Check("type escapes", P("type \"a\\n\\\"b\\\"\"")?.Text == "a\n\"b\"");
+        Check("type path keeps backslashes", P(@"type ""C:\\Users""")?.Text == @"C:\Users");
+        Check("click point", P("click 10 20 right") is { HasPoint: true, X: 10, Y: 20, Button: "right" });
+        Check("scroll", P("scroll down 3") is { Count: -3, HasPoint: false });
+        Check("scroll aimed", P("scroll up 4 100 200") is { Count: 4, X: 100, Y: 200, HasPoint: true });
+        foreach (var bad in new[] { "rm -rf /", "url \"file:///c:/x\"", "url \"javascript:alert(1)\"", "type \"open", "key ctrl+banana", "press", "drag 1 2 3", "set \"x\"" })
+            Check("rejects " + bad, P(bad) == null);
+
+        Element E(string name, bool secret = false) => new(1, "button", name, "", true, secret, false, default, null!);
+        Verdict G(string line, Element? e = null, string proc = "app", string title = "t", bool sf = false) => Gate.Check(P(line)!, e, proc, title, sf).Verdict;
+        Check("gate plain", G("press #1", E("Avanti")) == Verdict.Allow);
+        foreach (var n in new[] { "Invia", "Elimina file", "Paga ora", "Send", "Delete", "Buy now", "Disinstalla", "Autorizza app", "Conferma e paga" })
+            Check("gate asks " + n, G("press #1", E(n)) == Verdict.Confirm);
+        foreach (var n in new[] { "Accetta tutto", "Rimuovi filtro", "Ripristina", "Play", "Salva", "Installa", "Nuovo post", "Esci", "Reset zoom" })
+            Check("gate lets through " + n, G("press #1", E(n)) == Verdict.Allow);
+        Check("gate search in a chat app", G("key enter", E("Cerca"), proc: "Discord") == Verdict.Allow && G("key delete", proc: "explorer") == Verdict.Allow);
+        Check("hold", P("hold shift+w 800") is { Verb: "key", Keys.Count: 2, Count: 800 } && P("hold w") == null && P("key w") is { Count: 1 } && G("hold enter 50", proc: "cmd") == Verdict.Confirm);
+        Check("gate enter on send", G("key enter", E("Send")) == Verdict.Confirm);
+        Check("gate password", G("type \"x\"", sf: true) == Verdict.Deny && G("set #1 \"x\"", E("Password", true)) == Verdict.Deny);
+        Check("gate terminal", G("type \"dir\\n\"", proc: "WindowsTerminal") == Verdict.Confirm && G("key enter", proc: "powershell") == Verdict.Confirm);
+        Check("gate chat", G("key enter", proc: "WhatsApp.Root") == Verdict.Confirm && G("key enter", title: "Posta in arrivo - Gmail") == Verdict.Confirm);
+        Check("gate claude app", G("press #1", E("Allow"), proc: "claude") == Verdict.Deny && G("key enter", proc: "Claude") == Verdict.Deny);
+        Check("gate shift delete", G("key shift+delete") == Verdict.Confirm);
+
+        Check("instant it", Instant.Match("Scorri giù.") == "scroll down 5" && Instant.Match("nuova scheda") == "key ctrl+t");
+        Check("instant open", Instant.Match("apri il blocco note")?.StartsWith("open ") == true);
+        Check("words that stop", Instant.IsStop("No, fermati!") && Instant.IsStop("Basta.") && Instant.IsStop("annulla tutto") && !Instant.IsStop("ferma la musica") && !Instant.IsStop("no, l'altra finestra"));
+        Check("instant leaves tasks to the model", Instant.Match("apri chrome e cerca gatti") == null && Instant.Match("scrivi una mail") == null);
+
+        string M(string r) => Route.Pick(r).Tier.Name;
+        Check("route simple", M("apri spotify e premi play") == "Haiku" && M("calcola 12 per 3 nella calcolatrice") == "Haiku");
+        Check("route medium", M("riassumi questa pagina") == "Sonnet" && M("apri il sito, riassumi la pagina in una frase, poi chiudi la scheda") == "Sonnet" && M("apri chrome, vai su youtube, cerca gatti, e poi metti a schermo intero") == "Sonnet");
+        Check("route hard", M("fai il debug di questo codice") == "Opus" && M("progetta una presentazione sulla guerra fredda") == "Opus");
+        // Room noise as measured on a real microphone (0.014), speech above it, then noise again.
+        int Heard(float room, float speech)
+        {
+            var ear = new Ear(); var rnd = new Random(1);
+            float N(float v) => v * (0.9f + 0.2f * rnd.NextSingle());
+            ear.Feed(0.0002f);
+            for (int i = 0; i < 10; i++) ear.Feed(N(room));
+            for (int i = 0; i < 40; i++) ear.Feed(N(i % 5 == 4 ? room : speech));
+            for (int i = 0; i < 20; i++) ear.Feed(N(room));
+            return ear.QuietMs;
+        }
+        Check("speech ends in a noisy room", Heard(0.014f, 0.08f) >= 800 && Heard(0.001f, 0.02f) >= 800, $"{Heard(0.014f, 0.08f)} {Heard(0.001f, 0.02f)}");
+        // Loudness of a real voice on this PC's microphone, in 1/10000, 50 ms per value.
+        int[] voice = [60, 26, 9, 7, 5, 3, 3, 2, 2, 1, 2, 2, 2, 2, 2, 2, 3, 4, 3, 3, 4, 7, 10, 13, 39, 19, 192, 494, 553, 207, 89, 28, 230, 217, 252, 88, 20, 68, 20, 18, 26, 23, 31, 100, 97, 133, 156, 159, 159, 116, 92, 76, 66, 52, 30, 14, 7, 6, 6, 8, 8, 8, 8, 8, 8, 9, 6, 3, 2];
+        int[] dense = [210, 62, 27, 184, 155, 107, 41, 41, 60, 34, 49, 40, 62, 51, 28, 162, 181, 46, 76, 150, 90, 24, 202, 180, 36, 81, 145, 25];
+        bool Hears(int[] levels) { var ear = new Ear(); foreach (int l in levels) ear.Feed(l / 10000f); return ear.QuietMs >= 0; }
+        Check("hears a real voice", Hears(voice) && Hears(dense) && Hears(voice[22..38]));
+        Check("noise alone is not speech", Heard(0.014f, 0.014f) == -1 && Heard(0.00001f, 0.00001f) == -1);
+        Check("game commands", P("turn 300 -50") is { X: 300, Y: -50 } && P("hold w+lmb 1500") is { Keys.Count: 2, Count: 1500 } && P("turn 5") == null
+            && G("key lmb", E("Invia")) == Verdict.Confirm && G("key lmb", proc: "claude") == Verdict.Deny);
+        Check("games think less", Route.Pick("gioca a minecraft").Tier is { Name: "Sonnet", Effort: "low" } && Route.Pick("costruisci una casa su minecraft").Tier.Effort == "low");
+        string kept = Notes.Folder;
+        Notes.Folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "opusdive-notes-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Check("note parses", P("note \"Blocco note\" \"a\\nb\"") is { Verb: "note", Topic: "Blocco note", Text: "a\nb", Mutates: false } && P("note \"solo\"") == null);
+            Notes.Add("Blocco note", "ctrl+n apre\nseconda"); Notes.Add("blocco note", "seconda\nterza");
+            string n = Notes.For("scrivi nel blocco note", "");
+            Check("notes come back once each", n.Contains("ctrl+n apre") && n.Contains("terza") && n.Split("seconda").Length == 2, n);
+            Check("notes match the window title too", Notes.For("vai avanti", "Senza titolo - Blocco note").Length > 0 && Notes.For("apri spotify", "Desktop") == "");
+            Notes.Add("lungo", string.Join('\n', Enumerable.Range(0, 100).Select(i => $"riga {i} " + new string('x', 80))));
+            Check("long notes drop the oldest lines", Notes.For("lungo", "") is { Length: < 3300 } l && l.Contains("riga 99") && !l.Contains("riga 0 "));
+            Notes.Add(@"..\..\fuori", "x");
+            Check("a topic cannot leave the folder", System.IO.File.Exists(System.IO.Path.Combine(Notes.Folder, "fuori.txt")));
+        }
+        finally { if (System.IO.Directory.Exists(Notes.Folder)) System.IO.Directory.Delete(Notes.Folder, true); Notes.Folder = kept; }
+        Check("route game", M("gioca a 2048") == "Sonnet" && Route.IsGame("prova a giocare a scacchi") && !Route.IsGame("apri il gioco"));
+        Check("route forced", Route.Pick("/opus apri spotify") is { Tier.Name: "Opus", Request: "apri spotify", Forced: true });
+
+        Check("plain step names", Plain.Describe(Parser.Parse("press #3", out _)!, _ => "Play") == "Premo «Play»"
+            && Plain.Describe(Parser.Parse("type \"segreto\"", out _)!) == "Scrivo il testo" && Plain.Describe(Parser.Parse("url \"https://example.com/a?b\"", out _)!) == "Apro example.com");
+        if (live.Human is Host host) await IslandChecks(host);
+
+        var human = new FakeHuman(false);
+        var engine = new Engine(human);
+        using var app = Fixture.Start(live);
+        try
+        {
+            string T(params string[] l) { Fixture.Front(); return engine.Batch(l, false).Text; }
+            Fixture.Front();
+            string full = engine.Ui.Describe(engine.Read(), true);
+            Check("reads window", full.Contains("\"Add one\"") && full.Contains("Count: 0"), full);
+            int add = Id(full, "Add one"), notes = Id(full, "Notes");
+            string r = T($"press #{add}", $"press #{add}");
+            Check("press acts and reports the change", r.Contains("Count: 2"), r);
+            Check("reports only the change", !r.Contains("\"Rename\""), r);
+            r = T($"set #{notes} \"ciao\\nmondo è qui\"");
+            Check("set", engine.Ui.Find(notes)?.Value.Contains("mondo è qui") == true, r);
+            r = T($"set #{notes} \"\"", $"type #{notes} \"" + string.Concat(Enumerable.Repeat("abcdefghij", 20)) + "\"");
+            string typed = ((System.Windows.Automation.ValuePattern)engine.Ui.Find(notes)!.Node.GetCurrentPattern(System.Windows.Automation.ValuePattern.Pattern)).Current.Value;
+            Check("types 200 characters without loss", typed == string.Concat(Enumerable.Repeat("abcdefghij", 20)), typed);
+            r = T($"press #{Id(full, "Locked")}");
+            Check("disabled element fails", r.Contains("ERR"), r);
+            r = T($"press #{Id(full, "Invia")}");
+            Check("risky press asks, no means no", human.Asked.Count == 1 && r.Contains("the user said no") && !r.Contains("SENT"), r);
+            r = T($"type #{Id(full, "Secret")} \"x\"");
+            Check("password refused", r.Contains("refused"), r);
+            r = T($"press #{Id(full, "Rename")}", "wait 150", $"press #{Id(full, "Alpha")}");
+            Check("renamed element is not pressed", r.Contains("changed to"), r);
+            r = T("press #9999", $"press #{add}");
+            Check("a failure stops the batch", r.Contains("rest was skipped") && !r.Contains("Count: 3"), r);
+            r = T($"press #{Id(full, "Grow")}");
+            Check("new element is reported", r.Contains("+ #") && r.Contains("\"New "), r);
+            r = T($"press #{Id(full, "Option")}");
+            Check("checkbox state", r.Contains("\"Option\" = \"on\""), r);
+            r = T("turn 10 0") + T("key lmb");
+            Check("game input is off outside games", r.Split("only for games").Length == 3, r);
+            r = T("click 5 5");
+            Check("point needs a screenshot", r.Contains("take a screenshot"), r);
+            Fixture.Front();
+            var shot = engine.Screenshot();
+            Check("screenshot", shot.Jpeg.Length > 5000 && shot.Width <= 1280);
+
+            engine.Game = true;
+            T($"click #{add}");
+            var from = Native.Cursor();
+            r = T("hold lmb 60");
+            Check("mouse button in games", r.Contains("Count: 4"), r);
+            T("turn 120 0");
+            Check("camera turn moves the mouse", Native.Cursor().X - from.X > 40 && Math.Abs(Native.Cursor().Y - from.Y) < 5, $"{from} {Native.Cursor()}");
+            engine.Game = false;
+
+            engine.Stop("fermato");
+            r = T($"press #{add}");
+            Check("stop between calls holds", r.StartsWith("Nothing ran"), r);
+            r = T($"press #{add}");
+            Check("works again afterwards", r.Contains("Count: 5"), r);
+
+            // The first press must land long before the scripted reply is finished.
+            var brain = new ScriptBrain(400, _ => $"press #{add}\npress #{add}\nsay \"quasi\"\ndone \"fatto\"");
+            await using (var agent = new Agent(engine, (_, _) => brain))
+            {
+                Fixture.Front();
+                var a = await agent.Run("premi due volte Add one");
+                Check("agent finishes", a.Done && a.Summary == "fatto" && a.Steps == 3, a.ToString());
+                Check("acts while the reply is still coming", a.FirstActionMs < a.Ms - 900, a.ToString());
+            }
+            engine.Read();
+            Check("agent really pressed", engine.Ui.Last!.Elements.Any(e => e.Name == "Count: 7"));
+
+            var fix = new ScriptBrain(5, _ => "press #9999\ndone \"bugia\"", t => t.Contains("failed: press #9999") ? "done \"corretto\"" : "done \"cieco\"");
+            await using (var agent = new Agent(engine, (_, _) => fix))
+            {
+                Fixture.Front();
+                Check("a failed step cannot end in done", (await agent.Run("prova")).Summary == "corretto");
+            }
+            var used = new List<string>();
+            await using (var agent = new Agent(engine, (t, _) => { used.Add(t.Name); return new ScriptBrain(5, m => t.Level == 0 ? "say \"ci provo\"\nhard \"testo lungo\"" : m.Contains("ok: say") && m.Contains("Add one") ? "done \"preso in mano\"" : "done \"senza contesto\""); }))
+            {
+                Fixture.Front();
+                var a = await agent.Run("prova semplice");
+                Check("hard hands over to the next model with context", a.Summary == "preso in mano" && used.SequenceEqual(["Haiku", "Sonnet"]) && a.Model.StartsWith("Sonnet"), a.ToString());
+            }
+            var heard = new List<string>();
+            await using (var agent = new Agent(engine, (_, _) => new ScriptBrain(5, m => { heard.Add(m); return "done \"aperto Rossi\""; })))
+            {
+                Fixture.Front();
+                await agent.Run("mostra il cliente");
+                await agent.Run("ora chiudilo");
+                Check("the next request knows the last one", !heard[0].Contains("Earlier requests") && heard[1].Contains("mostra il cliente") && heard[1].Contains("aperto Rossi"), heard[^1][..Math.Min(300, heard[^1].Length)]);
+            }
+            // The user talks while Claude works.
+            int Count() { Fixture.Front(); engine.Read(); return int.Parse(engine.Ui.Last!.Elements.First(e => e.Name.StartsWith("Count: ")).Name[7..]); }
+            string four = string.Concat(Enumerable.Repeat($"press #{add}\n", 4)) + "done \"finito\"";
+            int had = Count();
+            var one = new ScriptBrain(300, _ => four, m => m.Contains("solo due") && m.Contains("ok: press") ? "done \"corretto\"" : "done \"perso\"");
+            await using (var agent = new Agent(engine, (_, _) => one))
+            {
+                Check("no task, no correction", !agent.Correct("niente"));
+                var run = Task.Run(() => agent.Run("premi quattro volte"));
+                await Task.Delay(450);
+                engine.Pause();
+                await Task.Delay(100);
+                int held = Count();
+                await Task.Delay(900);
+                Check("nothing runs while the user talks", Count() == held && held < had + 4 && !run.IsCompleted, $"{had} {held} {Count()}");
+                Check("a correction is taken", agent.Correct("anzi, solo due"));
+                engine.Resume();
+                var a = await run;
+                Check("the task goes on with the correction", a.Summary == "corretto" && Count() == held, $"{a} {one.Got[^1][..Math.Min(400, one.Got[^1].Length)]}");
+                Check("no correction after the end", !agent.Correct("tardi"));
+            }
+            had = Count();
+            await using (var agent = new Agent(engine, (_, _) => new ScriptBrain(50, _ => four)))
+            {
+                var run = Task.Run(() => agent.Run("premi quattro volte"));
+                await Task.Delay(120);
+                engine.Pause(); await Task.Delay(500); engine.Resume();
+                Check("a pause without words loses nothing", (await run).Summary == "finito" && Count() == had + 4, $"{had} {Count()}");
+            }
+            await using (var agent = new Agent(engine, (_, _) => new ScriptBrain(5, _ => "done \"presto\"", m => m.Contains("aspetta") ? "done \"dopo\"" : "done \"perso\"")))
+            {
+                engine.Pause();
+                var run = Task.Run(() => agent.Run("prova"));
+                await Task.Delay(300);
+                agent.Correct("aspetta");
+                engine.Resume();
+                Check("a correction before the first reply counts", (await run).Summary == "dopo");
+            }
+            Fixture.Front();
+            var clock = Stopwatch.StartNew();
+            engine.Reset();
+            var slow = Task.Run(() => engine.Run(P("wait 5000")!));
+            await Task.Delay(150);
+            engine.Pause();
+            Check("a long wait ends when the user talks", (await slow).Note.Contains("cut short") && clock.ElapsedMilliseconds < 1500);
+            engine.Resume();
+            clock.Restart();
+            Check("waits work again", engine.Run(P("wait 200")!).Note == "" && clock.ElapsedMilliseconds >= 190);
+            // A model that needs 600 ms before its first line, like the real one but quicker.
+            async Task<(AgentResult R, SlowBrain B, double Ms)> Play(bool ahead, params string[] replies)
+            {
+                var slow = new SlowBrain(600, replies);
+                await using var agent = new Agent(engine, (_, _) => slow) { Ahead = ahead };
+                Fixture.Front();
+                var r = await agent.Run("gioca a snake");
+                return (r, slow, r.Ms);
+            }
+            string[] moves = ["hold shift 1000", "hold shift 1000", "hold shift 1000", "hold shift 1000", "done \"fine\"", "done \"visto\""];
+            var plain = await Play(false, moves);
+            var two = await Play(true, moves);
+            Check("the queue saves the thinking time", two.Ms < plain.Ms - 1500 && plain.R.Steps == 4 && two.R.Steps == 4, $"{plain.Ms:0} ms, with the queue {two.Ms:0} ms; {two.R}");
+            Check("done waits for the result", two.R.Summary == "visto" && plain.R.Summary == "fine" && two.B.Got[^1].Contains("before the last moves had ended"), $"{plain.R} {two.R}");
+            Check("Claude knows what is still running", two.B.Got[1].Contains("Still running: hold shift 1000"), two.B.Got[1]);
+            var bad = await Play(true, "hold shift 700\npress #9999", "say \"cieco\"", "done \"ripreso\"");
+            Check("a failed move empties the queue", bad.R.Summary == "ripreso" && bad.R.Steps == 2 && bad.B.Got[^1].Contains("failed: press #9999"), $"{bad.R} {string.Join(" / ", bad.B.Got.Select(g => g[..Math.Min(80, g.Length)]))}");
+            var chat = await Play(true, "The tree is 100 px away.\n<invoke name=\"x\">\nhold shift 300", "done \"ok\"");
+            Check("a thought between moves does not stop them in a game", chat.R.Summary == "ok" && chat.R.Steps == 1 && !chat.B.Got.Any(g => g.Contains("rejected")), chat.R.ToString());
+            var blind = await Play(true, "hold shift 900", "look", "done \"ok\"");
+            Check("look waits for the running move", blind.R.Summary == "ok" && blind.R.Steps == 1, blind.R.ToString());
+            used.Clear();
+            await using (var agent = new Agent(engine, (t, _) => { used.Add(t.Name); return new ScriptBrain(5, _ => t.Level < 2 ? "press #9999" : "done \"ok\""); }))
+            {
+                Fixture.Front();
+                Check("two failures in a row move up", (await agent.Run("prova")).Done && used.SequenceEqual(["Haiku", "Sonnet", "Opus"]), string.Join(",", used));
+            }
+        }
+        finally { try { app.Kill(); } catch (InvalidOperationException) { } }
+        Console.WriteLine($"{_pass} passed, {_fail} failed");
+        return _fail == 0 ? 0 : 1;
+    }
+}
+
+static class Bench
+{
+    static void Row(string name, List<double> ms)
+    {
+        ms.Sort();
+        Console.WriteLine($"{name,-46} p50 {ms[ms.Count / 2],7:0.0} ms   p95 {ms[(int)(ms.Count * 0.95)],7:0.0} ms   n={ms.Count}");
+    }
+
+    static List<double> Time(int n, Action a)
+    {
+        var l = new List<double>();
+        a();
+        for (int i = 0; i < n; i++) { var sw = Stopwatch.StartNew(); a(); l.Add(sw.Elapsed.TotalMilliseconds); }
+        return l;
+    }
+
+    public static int Run(Engine engine)
+    {
+        using var app = Fixture.Start(engine);
+        try
+        {
+            engine.Reset();
+            int add = engine.Ui.Find("Add one")!.Id;
+            Row("read window (UI Automation)", Time(40, () => engine.Read()));
+            Row("screenshot to JPEG, 1280 px", Time(20, () => engine.Screenshot()));
+            var watch = new Watcher();
+            Row("change check (full resolution)", Time(40, () => watch.Mark(Native.MonitorOf(0))));
+            var press = Parser.Parse($"press #{add}", out _)!;
+            Row("press an element", Time(20, () => engine.Run(press)));
+            Row("press, wait for reaction, read new state", Time(20, () => { Fixture.Front(); engine.Batch([$"press #{add}"], false); }));
+            engine.Human.Status("prova");
+            Row("the same with the island showing", Time(20, () => { Fixture.Front(); engine.Batch([$"press #{add}"], false); }));
+            engine.Human.Status("");
+            Row("five presses in one call, new state included", Time(10, () => engine.Batch(Enumerable.Repeat($"press #{add}", 5), false)));
+            Row("instant command match", Time(200, () => Instant.Match("scorri giù")));
+        }
+        finally { try { app.Kill(); } catch (InvalidOperationException) { } }
+        return 0;
+    }
+}

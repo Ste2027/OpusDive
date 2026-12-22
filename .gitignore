@@ -1,0 +1,15 @@
+# builds
+build*/
+bin/
+obj/
+
+# speech model: 574 MB, see README
+models/
+
+# what the agent learned on this PC: personal
+notes/
+logs/
+*.log
+*.wav
+.vs/
+.vscode/

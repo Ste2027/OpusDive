@@ -1,0 +1,232 @@
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace OpusDive;
+
+/// <summary>Win32 calls: input injection, windows, screen capture, hooks.</summary>
+static unsafe class Native
+{
+    public const nuint OurTag = 0xC1A0D1FE; // marks injected input so the hook can tell it from the user's
+
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; public readonly int W => R - L; public readonly int H => B - T; }
+    [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT { public int dx, dy; public uint data, flags, time; public nuint extra; }
+    [StructLayout(LayoutKind.Sequential)] struct KEYBDINPUT { public ushort vk, scan; public uint flags, time; public nuint extra; }
+    [StructLayout(LayoutKind.Explicit)] struct UNION { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; }
+    [StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public UNION u; }
+    [StructLayout(LayoutKind.Sequential)] public struct MONITORINFO { public int size; public RECT mon, work; public uint flags; }
+
+    [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, INPUT* p, int size);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+    [DllImport("user32.dll")] static extern uint MapVirtualKeyW(uint code, uint type);
+    [DllImport("user32.dll")] public static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(nint h);
+    [DllImport("user32.dll")] static extern bool BringWindowToTop(nint h);
+    [DllImport("user32.dll")] static extern bool ShowWindow(nint h, int cmd);
+    [DllImport("user32.dll")] static extern bool IsIconic(nint h);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(nint h);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(nint h, char* buf, int n);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(nint h, char* buf, int n);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(nint h, out uint pid);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(nint h, out RECT r);
+    [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
+    [DllImport("user32.dll")] static extern nint MonitorFromWindow(nint h, uint flags);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfoW(nint m, ref MONITORINFO i);
+    delegate bool EnumProc(nint h, nint l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, nint l);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(nint h, int attr, out int v, int size);
+    [DllImport("user32.dll")] public static extern int GetWindowLongW(nint h, int i);
+    [DllImport("user32.dll")] public static extern int SetWindowLongW(nint h, int i, int v);
+    [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(nint h, uint a);
+    [DllImport("user32.dll")] public static extern bool RegisterHotKey(nint h, int id, uint mods, uint vk);
+    [DllImport("user32.dll")] public static extern bool UnregisterHotKey(nint h, int id);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(nint h, nint after, int x, int y, int w, int hh, uint flags);
+
+    [DllImport("user32.dll")] public static extern nint GetDC(nint h);
+    [DllImport("user32.dll")] public static extern int ReleaseDC(nint h, nint dc);
+    [DllImport("gdi32.dll")] public static extern nint CreateCompatibleDC(nint dc);
+    [DllImport("gdi32.dll")] public static extern bool DeleteDC(nint dc);
+    [DllImport("gdi32.dll")] public static extern nint SelectObject(nint dc, nint o);
+    [DllImport("gdi32.dll")] public static extern bool DeleteObject(nint o);
+    [DllImport("gdi32.dll")] public static extern int SetStretchBltMode(nint dc, int m);
+    [DllImport("gdi32.dll")] public static extern bool StretchBlt(nint d, int x, int y, int w, int h, nint s, int sx, int sy, int sw, int sh, uint rop);
+    [DllImport("gdi32.dll")] public static extern nint CreateDIBSection(nint dc, BITMAPINFOHEADER* bi, uint usage, out byte* bits, nint sec, uint off);
+    [StructLayout(LayoutKind.Sequential)] public struct BITMAPINFOHEADER { public int size, w, h; public short planes, bpp; public int comp, img, xp, yp, used, imp; }
+
+    public delegate nint HookProc(int code, nint w, nint l);
+    [DllImport("user32.dll", SetLastError = true)] public static extern nint SetWindowsHookExW(int id, HookProc p, nint mod, uint thread);
+    [DllImport("user32.dll")] public static extern bool UnhookWindowsHookEx(nint h);
+    [DllImport("user32.dll")] public static extern nint CallNextHookEx(nint h, int code, nint w, nint l);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern nint GetModuleHandleW(string? n);
+    [StructLayout(LayoutKind.Sequential)] public struct KBDLL { public uint vk, scan, flags, time; public nuint extra; }
+    [StructLayout(LayoutKind.Sequential)] public struct MSLL { public POINT pt; public uint data, flags, time; public nuint extra; }
+
+    static INPUT Mouse(uint flags, int dx = 0, int dy = 0, int data = 0) =>
+        new() { type = 0, u = new UNION { mi = new MOUSEINPUT { dx = dx, dy = dy, data = (uint)data, flags = flags, extra = OurTag } } };
+    static INPUT Key(ushort vk, ushort scan, uint flags) =>
+        new() { type = 1, u = new UNION { ki = new KEYBDINPUT { vk = vk, scan = scan, flags = flags, extra = OurTag } } };
+
+    static void Send(ReadOnlySpan<INPUT> s)
+    {
+        fixed (INPUT* p = s)
+            if (SendInput((uint)s.Length, p, sizeof(INPUT)) != s.Length)
+                throw new InvalidOperationException("Windows refused the input. The target window may run as administrator.");
+    }
+
+    static INPUT MoveTo(int x, int y)
+    {
+        int l = GetSystemMetrics(76), t = GetSystemMetrics(77), w = GetSystemMetrics(78), h = GetSystemMetrics(79);
+        static int Norm(int v, int o, int span) => (int)Math.Clamp(Math.Round((v - o) * 65535.0 / Math.Max(1, span - 1)), 0, 65535);
+        return Mouse(0x0001 | 0x8000 | 0x4000, Norm(x, l, w), Norm(y, t, h));
+    }
+
+    public static void Click(int x, int y, string button = "left", int count = 1)
+    {
+        var (down, up) = button switch { "right" => (0x8u, 0x10u), "middle" => (0x20u, 0x40u), _ => (0x2u, 0x4u) };
+        var list = new List<INPUT> { MoveTo(x, y) };
+        for (int i = 0; i < count; i++) { list.Add(Mouse(down)); list.Add(Mouse(up)); }
+        Send(CollectionsMarshal.AsSpan(list));
+    }
+
+    public static void Drag(int x1, int y1, int x2, int y2)
+    {
+        Send([MoveTo(x1, y1), Mouse(0x2)]);
+        try
+        {
+            for (int i = 1; i <= 8; i++) { Thread.Sleep(8); Send([MoveTo(x1 + (x2 - x1) * i / 8, y1 + (y2 - y1) * i / 8)]); }
+        }
+        finally { Send([Mouse(0x4)]); }
+    }
+
+    public static void Wheel(int x, int y, int notches) => Send([MoveTo(x, y), Mouse(0x0800, data: notches * 120)]);
+
+    /// <summary>Press a chord: modifiers down in order, released in reverse even when a send fails.</summary>
+    public static void Chord(IReadOnlyList<ushort> vks)
+    {
+        var list = new List<INPUT>();
+        foreach (var vk in vks) list.Add(Vk(vk, false));
+        for (int i = vks.Count - 1; i >= 0; i--) list.Add(Vk(vks[i], true));
+        Send(CollectionsMarshal.AsSpan(list));
+    }
+
+    /// <summary>Move the mouse by an amount, in small steps: this turns the camera in games that capture the pointer.</summary>
+    public static void Turn(int dx, int dy, CancellationToken ct)
+    {
+        int n = Math.Clamp(Math.Max(Math.Abs(dx), Math.Abs(dy)) / 25, 1, 60);
+        for (int i = 1, x = 0, y = 0; i <= n && !ct.IsCancellationRequested; i++)
+        {
+            int tx = dx * i / n, ty = dy * i / n;
+            Send([Mouse(0x1, tx - x, ty - y)]);
+            (x, y) = (tx, ty);
+            Thread.Sleep(4);
+        }
+    }
+
+    public static (int X, int Y) Cursor() { GetCursorPos(out var p); return (p.X, p.Y); }
+    [DllImport("user32.dll")] static extern nint WindowFromPoint(POINT p);
+    [DllImport("user32.dll")] static extern nint GetAncestor(nint h, uint flags);
+    /// <summary>The top window that a click at this point would reach.</summary>
+    public static nint WindowAt(int x, int y) => GetAncestor(WindowFromPoint(new POINT { X = x, Y = y }), 2);
+
+    static INPUT Vk(ushort vk, bool up)
+    {
+        if (vk == 1) return Mouse(up ? 0x4u : 0x2u); // lmb
+        if (vk == 2) return Mouse(up ? 0x10u : 0x8u); // rmb
+        uint f = up ? 2u : 0u;
+        if (vk is 0x2D or 0x2E or >= 0x21 and <= 0x28 or 0x5B or 0x5C or 0xA3 or 0xA5) f |= 1;
+        return Key(vk, (ushort)MapVirtualKeyW(vk, 0), f);
+    }
+
+    /// <summary>Hold keys down for a while, as games need. They are released even when the user stops.</summary>
+    public static void Hold(IReadOnlyList<ushort> vks, int ms, CancellationToken ct)
+    {
+        try
+        {
+            foreach (var vk in vks) Send([Vk(vk, false)]);
+            ct.WaitHandle.WaitOne(ms);
+        }
+        finally { for (int i = vks.Count - 1; i >= 0; i--) Send([Vk(vks[i], true)]); }
+    }
+
+    public static void Type(string text)
+    {
+        // Chunks keep apps with a slow input queue from dropping characters.
+        for (int at = 0; at < text.Length; at += 64)
+        {
+            var list = new List<INPUT>(130);
+            foreach (char c in text.AsSpan(at, Math.Min(64, text.Length - at)))
+            {
+                if (c == '\r') continue;
+                if (c is '\n' or '\t') { ushort vk = c == '\n' ? (ushort)0x0D : (ushort)0x09; list.Add(Vk(vk, false)); list.Add(Vk(vk, true)); }
+                else { list.Add(Key(0, c, 4)); list.Add(Key(0, c, 4 | 2)); }
+            }
+            if (list.Count > 0) Send(CollectionsMarshal.AsSpan(list));
+            if (text.Length > 64) Thread.Sleep(4);
+        }
+    }
+
+    public static string Title(nint h) { char* b = stackalloc char[512]; int n = GetWindowTextW(h, b, 512); return new string(b, 0, n); }
+    public static string Class(nint h) { char* b = stackalloc char[256]; int n = GetClassNameW(h, b, 256); return new string(b, 0, n); }
+
+    static Tuple<nint, uint, string>? _lastProcess;
+
+    public static string ProcessName(nint h)
+    {
+        GetWindowThreadProcessId(h, out uint pid);
+        if (_lastProcess is { } c && c.Item1 == h && c.Item2 == pid) return c.Item3;
+        string name = ReadProcessName(h);
+        _lastProcess = Tuple.Create(h, pid, name);
+        return name;
+    }
+
+    static string ReadProcessName(nint h)
+    {
+        GetWindowThreadProcessId(h, out uint pid);
+        try { using var p = System.Diagnostics.Process.GetProcessById((int)pid); return p.ProcessName; } catch { return ""; }
+    }
+
+    public static List<(nint Handle, string Title)> Windows()
+    {
+        var found = new List<(nint, string)>();
+        EnumWindows((h, _) =>
+        {
+            if (!IsWindowVisible(h)) return true;
+            string t = Title(h);
+            if (t.Length == 0 || Class(h) is "Progman" or "WorkerW") return true;
+            if ((GetWindowLongW(h, -20) & 0x80) != 0) return true;                       // tool windows
+            if (DwmGetWindowAttribute(h, 14, out int cloaked, 4) == 0 && cloaked != 0) return true;
+            found.Add((h, t));
+            return true;
+        }, 0);
+        return found;
+    }
+
+    public static bool Activate(nint h)
+    {
+        if (IsIconic(h)) ShowWindow(h, 9);
+        if (GetForegroundWindow() == h) return true;
+        // Windows lets a process take the foreground right after it sent input: tap an unassigned key.
+        Send([Key(0xFF, 0, 0), Key(0xFF, 0, 2)]);
+        SetForegroundWindow(h);
+        BringWindowToTop(h);
+        for (int i = 0; i < 30 && GetForegroundWindow() != h; i++) Thread.Sleep(5);
+        return GetForegroundWindow() == h;
+    }
+
+    /// <summary>The part of the screen that the front window covers: what moves elsewhere does not matter to the task.</summary>
+    public static RECT FrontArea()
+    {
+        nint h = GetForegroundWindow();
+        var m = MonitorOf(h);
+        if (h == 0 || !GetWindowRect(h, out var w)) return m;
+        var r = new RECT { L = Math.Max(w.L, m.L), T = Math.Max(w.T, m.T), R = Math.Min(w.R, m.R), B = Math.Min(w.B, m.B) };
+        return r.W < 80 || r.H < 60 ? m : r;
+    }
+
+    public static RECT MonitorOf(nint h)
+    {
+        var mi = new MONITORINFO { size = sizeof(MONITORINFO) };
+        GetMonitorInfoW(MonitorFromWindow(h, 2), ref mi);
+        return mi.mon;
+    }
+}

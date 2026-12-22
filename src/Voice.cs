@@ -1,0 +1,212 @@
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using Whisper.net;
+
+namespace OpusDive;
+
+/// <summary>Tells speech from room noise by comparing loudness with the quiet and loud parts heard so far.</summary>
+sealed class Ear
+{
+    readonly List<float> _levels = [];
+    int _skip = 2; // a microphone fades in: its first blocks are quieter than the room
+
+    /// <summary>Milliseconds since the last block that sounded like speech; -1 before the first one.</summary>
+    public int QuietMs { get; private set; } = -1;
+    /// <summary>Loudest block so far. A dead or virtual microphone stays near zero.</summary>
+    public float Peak { get; private set; }
+
+    public void Feed(float level)
+    {
+        Peak = Math.Max(Peak, level);
+        if (_skip-- > 0) return;
+        _levels.Insert(~_levels.BinarySearch(level) is var at and >= 0 ? at : _levels.BinarySearch(level), level);
+        float room = _levels[_levels.Count / 5], loud = _levels[_levels.Count * 19 / 20];
+        bool heard = loud > 0.003f && loud > room * 1.5f;
+        if (heard && level > room + (loud - room) * 0.25f) QuietMs = 0; else if (QuietMs >= 0) QuietMs += 50;
+    }
+}
+
+/// <summary>Records a microphone as 16 kHz mono. The audio stays in memory and is dropped after use.</summary>
+sealed unsafe class Mic : IDisposable
+{
+    const int Rate = 16000, Block = Rate / 20, Buffers = 6; // 50 ms blocks
+
+    [StructLayout(LayoutKind.Sequential, Pack = 2)] struct WAVEFORMATEX { public ushort tag, ch; public uint rate, bps; public ushort align, bits, extra; }
+    [StructLayout(LayoutKind.Sequential)] struct WAVEHDR { public nint data; public uint len, recorded; public nint user; public uint flags, loops; public nint next, reserved; }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct WAVEINCAPS { public ushort mid, pid; public uint ver; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string name; public uint formats; public ushort ch, reserved; }
+    [DllImport("winmm.dll")] static extern uint waveInGetNumDevs();
+    [DllImport("winmm.dll", CharSet = CharSet.Unicode)] static extern int waveInGetDevCapsW(nuint dev, out WAVEINCAPS caps, int size);
+    [DllImport("winmm.dll")] static extern int waveInOpen(out nint h, uint dev, WAVEFORMATEX* f, nint cb, nint inst, uint flags);
+    [DllImport("winmm.dll")] static extern int waveInPrepareHeader(nint h, WAVEHDR* hdr, int size);
+    [DllImport("winmm.dll")] static extern int waveInUnprepareHeader(nint h, WAVEHDR* hdr, int size);
+    [DllImport("winmm.dll")] static extern int waveInAddBuffer(nint h, WAVEHDR* hdr, int size);
+    [DllImport("winmm.dll")] static extern int waveInStart(nint h);
+    [DllImport("winmm.dll")] static extern int waveInReset(nint h);
+    [DllImport("winmm.dll")] static extern int waveInClose(nint h);
+
+    readonly List<float> _samples = [];
+    readonly Thread _thread;
+    readonly nint _h;
+    volatile bool _stop;
+
+    /// <summary>Loudness of the newest 50 ms, 0 to 1.</summary>
+    public volatile float Level;
+    readonly Ear _ear = new();
+    public int QuietMs => _ear.QuietMs;
+    /// <summary>True when the device delivers digital silence: a virtual microphone, or a muted one.</summary>
+    public bool Dead => _ear.Peak < 0.00008f;
+
+    /// <summary>The microphone to use, by name because numbers shift when devices come and go. Empty means the Windows default.</summary>
+    public static string Chosen { get; private set; } = "";
+
+    static List<string> Names()
+    {
+        var l = new List<string>();
+        for (uint i = 0; i < waveInGetNumDevs(); i++) l.Add(waveInGetDevCapsW(i, out var c, Marshal.SizeOf<WAVEINCAPS>()) == 0 ? c.name : "");
+        return l;
+    }
+
+    /// <summary>
+    /// Use the Windows default when it delivers sound, else the first microphone that does. Headsets for VR and streaming tools
+    /// install silent virtual microphones and make them the default. Listens 0.4 s per device; the sound is dropped.
+    /// </summary>
+    public static string Choose()
+    {
+        foreach (string name in Names().Prepend(""))
+            try
+            {
+                using var m = new Mic(name);
+                Thread.Sleep(400);
+                if (!m.Dead) { Chosen = name; return name.Length > 0 ? name : "predefinito di Windows"; }
+            }
+            catch (InvalidOperationException) { }
+        Chosen = "";
+        return "";
+    }
+
+    public Mic() : this(Chosen) { }
+
+    Mic(string name)
+    {
+        int at = name.Length > 0 ? Names().IndexOf(name) : -1;
+        var f = new WAVEFORMATEX { tag = 1, ch = 1, rate = Rate, bps = Rate * 2, align = 2, bits = 16 };
+        int e = waveInOpen(out _h, at < 0 ? uint.MaxValue : (uint)at, &f, 0, 0, 0);
+        if (e != 0) throw new InvalidOperationException(e is 2 or 6 ? "Nessun microfono trovato." : $"Microfono non disponibile (errore {e}). Controlla Impostazioni > Privacy > Microfono.");
+        _thread = new Thread(Loop) { IsBackground = true, Priority = ThreadPriority.AboveNormal };
+        _thread.Start();
+    }
+
+    void Loop()
+    {
+        var hdr = (WAVEHDR*)NativeMemory.AllocZeroed((nuint)(sizeof(WAVEHDR) * Buffers));
+        var data = (short*)NativeMemory.AllocZeroed((nuint)(Block * 2 * Buffers));
+        for (int i = 0; i < Buffers; i++)
+        {
+            hdr[i].data = (nint)(data + i * Block); hdr[i].len = Block * 2;
+            waveInPrepareHeader(_h, &hdr[i], sizeof(WAVEHDR)); waveInAddBuffer(_h, &hdr[i], sizeof(WAVEHDR));
+        }
+        waveInStart(_h);
+        for (int at = 0; !_stop;)
+        {
+            var b = &hdr[at];
+            if ((Volatile.Read(ref b->flags) & 1) == 0) { Thread.Sleep(5); continue; }
+            Take((short*)b->data, (int)b->recorded / 2);
+            b->flags &= ~1u; b->recorded = 0;
+            waveInAddBuffer(_h, b, sizeof(WAVEHDR));
+            at = (at + 1) % Buffers;
+        }
+        waveInReset(_h);
+        for (int i = 0; i < Buffers; i++) waveInUnprepareHeader(_h, &hdr[i], sizeof(WAVEHDR));
+        waveInClose(_h);
+        NativeMemory.Free(hdr); NativeMemory.Free(data);
+    }
+
+    void Take(short* s, int n)
+    {
+        double sum = 0;
+        lock (_samples)
+            for (int i = 0; i < n; i++) { float v = s[i] / 32768f; _samples.Add(v); sum += v * v; }
+        Level = n > 0 ? (float)Math.Sqrt(sum / n) : 0;
+        _ear.Feed(Level);
+    }
+
+    /// <summary>Stop and return everything recorded.</summary>
+    public float[] Finish()
+    {
+        Dispose();
+        lock (_samples) return [.. _samples];
+    }
+
+    public void Dispose() { _stop = true; _thread.Join(500); }
+}
+
+/// <summary>Speech to text on this PC with Whisper, on the graphics card through Vulkan. No audio leaves the computer.</summary>
+sealed partial class Voice
+{
+    static readonly string Model = FindModel();
+    readonly Lazy<Task<WhisperFactory>> _factory = new(() => Task.Run(() => WhisperFactory.FromPath(Model)));
+    readonly SemaphoreSlim _one = new(1, 1);
+
+    public static bool Installed => File.Exists(Model);
+
+    static string FindModel()
+    {
+        const string name = "ggml-large-v3-turbo-q5_0.bin";
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
+            if (File.Exists(Path.Combine(d.FullName, "models", name))) return Path.Combine(d.FullName, "models", name);
+        return Path.Combine(AppContext.BaseDirectory, "models", name);
+    }
+
+    // Whisper invents these phrases when it hears noise.
+    [GeneratedRegex(@"^(sottotitoli.*|grazie( per (aver guardato|la visione).*)?|amara\.org.*|thank you\.?|thanks for watching.*|\[.*\]|\(.*\)|\*.*\*)$", RegexOptions.IgnoreCase)]
+    private static partial Regex Noise();
+
+    /// <summary>Load the model and run it once: the first run prepares the graphics card.</summary>
+    public async Task Warm() { if (Installed) await Transcribe(new float[16000]); }
+
+    public async Task<string> Transcribe(float[] audio)
+    {
+        if (!Installed) throw new InvalidOperationException("Manca il modello vocale nella cartella models.");
+        var factory = await _factory.Value;
+        await _one.WaitAsync();
+        try
+        {
+            string lang = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+            await using var p = factory.CreateBuilder().WithLanguage(lang).WithNoContext().WithThreads(6)
+                .WithPrompt("Apri Spotify. Cerca su Chrome. Apri WhatsApp, Discord, Steam, YouTube, Blocco note, Esplora file.").Build();
+            // Whisper needs at least a second of sound.
+            if (audio.Length < 17600) Array.Resize(ref audio, 17600);
+            var sb = new StringBuilder();
+            // Quiet microphones: bring the loudest moment to a normal level.
+            float top = audio.Max(Math.Abs);
+            if (top is > 0.001f and < 0.5f) { float gain = Math.Min(0.5f / top, 20); audio = Array.ConvertAll(audio, v => v * gain); }
+            await foreach (var s in p.ProcessAsync(audio)) sb.Append(s.Text);
+            string text = sb.ToString().Trim();
+            return Noise().IsMatch(text.TrimEnd('.', '!', ' ')) ? "" : text;
+        }
+        finally { _one.Release(); }
+    }
+
+    /// <summary>Is there a voice in it? On plain noise Whisper makes sentences up, and here a sentence is a command.</summary>
+    public static bool HasSpeech(float[] audio)
+    {
+        var ear = new Ear();
+        for (int i = 0; i + 800 <= audio.Length; i += 800) ear.Feed((float)Math.Sqrt(audio.AsSpan(i, 800).ToArray().Average(v => v * v)));
+        return ear.QuietMs >= 0;
+    }
+
+    /// <summary>Read a 16 kHz mono 16-bit WAV file (tests).</summary>
+    public static float[] ReadWav(string path)
+    {
+        byte[] b = File.ReadAllBytes(path);
+        int at = 12;
+        while (Encoding.ASCII.GetString(b, at, 4) != "data") at += 8 + BitConverter.ToInt32(b, at + 4);
+        int n = Math.Min(BitConverter.ToInt32(b, at + 4), b.Length - at - 8) / 2;
+        var f = new float[n];
+        for (int i = 0; i < n; i++) f[i] = BitConverter.ToInt16(b, at + 8 + i * 2) / 32768f;
+        return f;
+    }
+}

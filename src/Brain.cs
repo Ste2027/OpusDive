@@ -1,0 +1,161 @@
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Threading.Channels;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace OpusDive;
+
+interface IBrain : IAsyncDisposable
+{
+    /// <summary>False when a process that waited for work has ended meanwhile.</summary>
+    bool Alive => true;
+
+    /// <summary>Send one message and stream the reply text.</summary>
+    IAsyncEnumerable<string> Ask(string text, byte[]? jpeg, CancellationToken ct);
+}
+
+/// <summary>
+/// Claude through the user's own Claude Code CLI and plan. One process stays alive for the whole task:
+/// it is started before the user asks, so a turn pays only for the model, never for a process start.
+/// It has no tools, no MCP servers and an empty folder. It can only write text.
+/// </summary>
+sealed class ClaudeCli : IBrain
+{
+    readonly Process _p;
+    readonly string _dir;
+    public bool Alive => !_p.HasExited;
+
+    public static string? FindExe()
+    {
+        var dirs = new List<string> { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin") };
+        dirs.AddRange((Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').Where(Path.IsPathFullyQualified));
+        return dirs.Select(d => Path.Combine(d, "claude.exe")).FirstOrDefault(File.Exists);
+    }
+
+    static ProcessStartInfo Info(string cwd, params string[] args)
+    {
+        var i = new ProcessStartInfo(FindExe() ?? throw new InvalidOperationException("Claude Code CLI not found. Install it from claude.com/claude-code."))
+        {
+            WorkingDirectory = cwd, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            UseShellExecute = false, CreateNoWindow = true,
+            StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+        };
+        foreach (var a in args) i.ArgumentList.Add(a);
+        // The CLI signs in by itself. Settings inherited from a parent Claude session would point it elsewhere.
+        foreach (var k in i.Environment.Keys.Where(k => k.StartsWith("ANTHROPIC_") || k.StartsWith("CLAUDE")).ToList()) i.Environment.Remove(k);
+        i.Environment["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1";
+        return i;
+    }
+
+    public static bool SignedIn()
+    {
+        try
+        {
+            using var p = Process.Start(Info(Path.GetTempPath(), "auth", "status"))!;
+            string s = p.StandardOutput.ReadToEnd();
+            p.WaitForExit(5000);
+            return JsonNode.Parse(s)?["loggedIn"]?.GetValue<bool>() == true;
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or System.ComponentModel.Win32Exception) { return false; }
+    }
+
+    public ClaudeCli(Tier tier, string system)
+    {
+        _dir = Directory.CreateTempSubdirectory("opusdive-").FullName;
+        var info = Info(_dir, "-p", "--verbose", "--include-partial-messages", "--input-format", "stream-json",
+            "--output-format", "stream-json", "--tools", "", "--strict-mcp-config", "--disable-slash-commands",
+            "--no-session-persistence", "--setting-sources", "", "--model", tier.Model, "--effort", tier.Effort, "--system-prompt", system);
+        if (tier.Level == 0) info.Environment["MAX_THINKING_TOKENS"] = "0"; // speed tier: act, do not ponder
+        _p = Process.Start(info)!;
+        _p.ErrorDataReceived += (_, _) => { };
+        _p.BeginErrorReadLine();
+        _ = Pump();
+    }
+
+    public async IAsyncEnumerable<string> Ask(string text, byte[]? jpeg, [EnumeratorCancellation] CancellationToken ct)
+    {
+        var content = new JsonArray { new JsonObject { ["type"] = "text", ["text"] = text } };
+        if (jpeg != null)
+            content.Add(new JsonObject { ["type"] = "image", ["source"] = new JsonObject { ["type"] = "base64", ["media_type"] = "image/jpeg", ["data"] = System.Convert.ToBase64String(jpeg) } });
+        var msg = new JsonObject { ["type"] = "user", ["message"] = new JsonObject { ["role"] = "user", ["content"] = content } };
+        if (_owed) await Finish();
+        // Never cancel a write: half a line would break every message after it.
+        await _p.StandardInput.WriteLineAsync(msg.ToJsonString());
+        await _p.StandardInput.FlushAsync(CancellationToken.None);
+        _owed = true;
+        try
+        {
+            while (await _out.Reader.WaitToReadAsync(ct))
+                while (_out.Reader.TryRead(out string? line))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    JsonNode? e;
+                    try { e = JsonNode.Parse(line); } catch (JsonException) { continue; }
+                    string? type = (string?)e?["type"];
+                    if (type == "stream_event" && (string?)e!["event"]?["delta"]?["type"] == "text_delta")
+                        yield return (string?)e["event"]!["delta"]!["text"] ?? "";
+                    else if (type == "result")
+                    {
+                        _owed = false;
+                        if ((bool?)e!["is_error"] == true)
+                        {
+                            string why = (string?)e["result"] ?? "Claude reported an error";
+                            if (why.Contains("auth", StringComparison.OrdinalIgnoreCase) || why.Contains("login", StringComparison.OrdinalIgnoreCase))
+                                why += " Run `claude auth login` once.";
+                            throw new InvalidOperationException(why);
+                        }
+                        yield break;
+                    }
+                }
+            _owed = false;
+            throw new InvalidOperationException("the Claude CLI closed unexpectedly");
+        }
+        finally { if (_owed) Interrupt(); }
+    }
+
+    readonly Channel<string> _out = Channel.CreateUnbounded<string>();
+    bool _owed; // a reply was broken off: its end is still to come
+
+    /// <summary>One reader for the whole life of the process, so breaking off a reply cannot lose half a line.</summary>
+    async Task Pump()
+    {
+        try { while (await _p.StandardOutput.ReadLineAsync() is { } line) _out.Writer.TryWrite(line); }
+        catch (Exception e) when (e is IOException or InvalidOperationException or ObjectDisposedException) { }
+        _out.Writer.TryComplete();
+    }
+
+    void Interrupt()
+    {
+        try
+        {
+            _p.StandardInput.WriteLine("{\"type\":\"control_request\",\"request_id\":\"" + Guid.NewGuid().ToString("N") + "\",\"request\":{\"subtype\":\"interrupt\"}}");
+            _p.StandardInput.Flush();
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or ObjectDisposedException) { }
+    }
+
+    /// <summary>Skip what is left of a reply that was broken off.</summary>
+    async Task Finish()
+    {
+        using var limit = new CancellationTokenSource(15000);
+        try
+        {
+            while (await _out.Reader.WaitToReadAsync(limit.Token))
+                while (_out.Reader.TryRead(out string? line))
+                    if (line.Contains("\"type\":\"result\"")) { _owed = false; return; }
+        }
+        catch (OperationCanceledException) { }
+        throw new InvalidOperationException("Claude did not take the correction");
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        try { if (!_p.HasExited) _p.Kill(entireProcessTree: true); _p.WaitForExit(1000); } catch (InvalidOperationException) { }
+        _p.Dispose();
+        try { Directory.Delete(_dir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        return ValueTask.CompletedTask;
+    }
+}

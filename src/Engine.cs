@@ -1,0 +1,402 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using System.Windows.Automation;
+
+namespace OpusDive;
+
+/// <summary>What the engine needs from the person at the PC. The WPF host implements it.</summary>
+interface IHuman
+{
+    /// <summary>Ask for a yes. No answer means no.</summary>
+    bool Confirm(string action, string reason, CancellationToken ct);
+    void Pointer(int x, int y);
+    void Status(string text);
+    void Say(string text);
+    /// <summary>Name of the model at work.</summary>
+    void Model(string name) { }
+}
+
+sealed record StepResult(string Line, bool Ok, string Note, double Ms);
+
+/// <summary>Runs command lines against the desktop: check, act, wait for the reaction, read again.</summary>
+sealed class Engine(IHuman human)
+{
+    public readonly Ui Ui = new();
+    public IHuman Human => human;
+    readonly object _stopLock = new();
+    CancellationTokenSource _stop = new();
+    Shot? _shot;
+    readonly Watcher _watch = new();
+    bool _marked, _launched, _restless;
+    volatile bool _acting;
+    long _stoppedAt, _batchEnd;
+
+    public bool Acting => _acting;
+    /// <summary>Games read the keyboard once per frame: a tap must last longer than a frame.</summary>
+    public bool Game { get; set; }
+    public string? StopReason { get; private set; }
+    public CancellationToken Token { get { lock (_stopLock) return _stop.Token; } }
+
+    /// <summary>Stop everything now. Called from the keyboard hook and the Stop button.</summary>
+    public void Stop(string reason)
+    {
+        lock (_stopLock) { if (_stop.IsCancellationRequested) return; StopReason = reason; _stoppedAt = Environment.TickCount64; _stop.Cancel(); }
+    }
+
+    public void Reset() { lock (_stopLock) { _stop = new(); StopReason = null; _brief = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token); if (!_go.IsSet) _brief.Cancel(); } }
+
+    readonly ManualResetEventSlim _go = new(true);
+    CancellationTokenSource _brief = new();
+    /// <summary>For waits and held keys: ends at a stop and also when the user starts to talk.</summary>
+    CancellationToken Brief { get { lock (_stopLock) return _brief.Token; } }
+
+    /// <summary>The user starts to talk: finish the step that is running, release held keys, start nothing new.</summary>
+    public void Pause() { lock (_stopLock) { _go.Reset(); _brief.Cancel(); } }
+
+    public void Resume()
+    {
+        lock (_stopLock)
+        {
+            if (_go.IsSet) return;
+            _brief = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+            _go.Set();
+        }
+    }
+
+    /// <summary>Hold here while the user talks. A stop ends the wait.</summary>
+    public void WaitGo() { try { _go.Wait(Token); } catch (OperationCanceledException) { } }
+
+    public Snapshot Read()
+    {
+        nint w = Native.GetForegroundWindow();
+        return Ui.Read(w);
+    }
+
+    public Shot Screenshot()
+    {
+        _shot = Screen.Capture(Native.MonitorOf(Native.GetForegroundWindow()));
+        return _shot;
+    }
+
+    /// <summary>Remember the screen before the first action since the last wait.</summary>
+    void Mark()
+    {
+        if (_marked) return;
+        _watch.Mark(Native.FrontArea());
+        _marked = true;
+    }
+
+    /// <summary>Wait until the screen has reacted to what ran and holds still.</summary>
+    public double Settle()
+    {
+        _marked = false;
+        var sw = Stopwatch.StartNew();
+        if (_launched) { WaitReady(); _launched = _restless = false; }
+        // Games, videos and spinners never hold still: after one full wait, stop waiting for quiet until it comes back.
+        int max = _restless ? 250 : 900;
+        double took = _watch.Settle(Token, maxMs: max, area: Native.FrontArea);
+        _restless = took >= max;
+        return sw.Elapsed.TotalMilliseconds;
+    }
+
+    public StepResult Run(Command c)
+    {
+        var sw = Stopwatch.StartNew();
+        StepResult End(bool ok, string note)
+        {
+            Log(c, ok, sw.Elapsed.TotalMilliseconds);
+            return new(c.Raw, ok, note, sw.Elapsed.TotalMilliseconds);
+        }
+        if (Token.IsCancellationRequested) return End(false, StopReason ?? "stopped");
+        try
+        {
+            Element? target = null;
+            if (_launched && c.Mutates) { WaitReady(); _launched = false; }
+            if (c.Id is int id)
+            {
+                target = Ui.Find(id);
+                if (target == null) return End(false, $"#{id} is not in the current list");
+                if (Native.GetForegroundWindow() != Ui.Last!.Window) return End(false, "another window is in front now");
+                target = Refresh(target, out string stale);
+                if (target == null) return End(false, stale);
+                if (!target.Enabled) return End(false, "the element is disabled");
+            }
+            else if (c.HasPoint && c.Verb == "click" && _shot != null)
+            {
+                var (px, py) = _shot.ToScreen(c.X, c.Y);
+                target = Ui.Last?.Elements.Where(e => px >= e.Box.L && px < e.Box.R && py >= e.Box.T && py < e.Box.B)
+                    .OrderBy(e => (long)e.Box.W * e.Box.H).FirstOrDefault();
+            }
+
+            bool buttons = c.Verb == "key" && c.Keys.Any(k => k is 1 or 2);
+            if ((buttons || c.Verb == "turn") && !Game) return End(false, "only for games; use click");
+            // Name what a bare click or Enter would hit, so the safety rules see it too.
+            if (target == null && c.Verb == "click") { var (hx, hy) = Point(c.X, c.Y); target = Probe(() => AutomationElement.FromPoint(new System.Windows.Point(hx, hy))); }
+            Element? judged = target ?? (c.Verb == "key" && c.Keys.Count == 1 && c.Keys[0] is (0x0D or 0x20) ? Probe(() => AutomationElement.FocusedElement) : null);
+
+            nint front = Native.GetForegroundWindow(), hit = front;
+            // A click lands in the window under the point, which may not be the front one: judge that window.
+            if (buttons) { var (cx, cy) = Native.Cursor(); judged = Probe(() => AutomationElement.FromPoint(new System.Windows.Point(cx, cy))); hit = Native.WindowAt(cx, cy); }
+            else if (c.HasPoint && _shot != null && (c.Verb is "click" or "drag" or "scroll")) { var (cx, cy) = Point(c.X, c.Y); hit = Native.WindowAt(cx, cy); }
+            if (hit == 0) hit = front;
+            var (verdict, reason) = Gate.Check(c, judged, Native.ProcessName(hit), Native.Title(hit),
+                c.Verb == "type" && target == null && FocusIsSecret());
+            if (verdict == Verdict.Deny) return End(false, "refused: " + reason);
+            if (verdict == Verdict.Confirm)
+            {
+                if (!human.Confirm(Plain.Describe(c, _ => judged?.Name) + (c.Verb is "type" or "set" ? ":\n" + c.Text : ""), reason, Token)) return End(false, "the user said no");
+                if (!Native.Activate(front)) return End(false, "the window went away while asking");
+            }
+
+            if (c.Mutates) Mark();
+            _acting = c.Mutates && c.Verb is not ("open" or "url"); // waiting for an app is no reason to stop when the mouse moves
+            string note = Do(c, target);
+            _launched = c.Verb is "open" or "url";
+            return End(true, note);
+        }
+        catch (ElementNotAvailableException) { return End(false, "the element is gone"); }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or TimeoutException or System.Runtime.InteropServices.COMException)
+        {
+            return End(false, e.Message);
+        }
+        finally { _acting = false; }
+    }
+
+    /// <summary>A new window shows up before it accepts keys: wait until its content is there and stops growing.</summary>
+    void WaitReady(int maxMs = 2500)
+    {
+        int last = -1;
+        for (var sw = Stopwatch.StartNew(); sw.ElapsedMilliseconds < maxMs && !Token.IsCancellationRequested; Token.WaitHandle.WaitOne(40))
+        {
+            int n = Read().Elements.Count;
+            if (n >= 6 && n == last) return;
+            last = n;
+        }
+    }
+
+    static Element? Probe(Func<AutomationElement?> find)
+    {
+        try
+        {
+            if (find() is not { } node) return null;
+            var n = node.Current;
+            return new Element(0, "element", n.Name ?? "", "", true, n.IsPassword, false, default, node);
+        }
+        catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException) { return null; }
+    }
+
+    static bool FocusIsSecret()
+    {
+        try { return AutomationElement.FocusedElement?.Current.IsPassword == true; } catch { return false; }
+    }
+
+    /// <summary>Re-read a target right before acting: a list that moved must not get a click meant for another row.</summary>
+    static Element? Refresh(Element e, out string why)
+    {
+        why = "";
+        var now = e.Node.Current;
+        var r = now.BoundingRectangle;
+        if (r.IsEmpty) { why = "the element is no longer visible"; return null; }
+        string name = now.Name ?? "";
+        if (e.Role != "edit" && e.Role != "document" && name.Length > 0 && e.Name.Length > 0)
+        {
+            string head = e.Name.TrimEnd('…');
+            head = head[..Math.Min(head.Length, 20)].Replace('\'', '"');
+            if (!name.Replace('\'', '"').Contains(head, StringComparison.Ordinal) && name.All(ch => !char.IsControl(ch)) && e.Name != now.HelpText && e.Name != now.AutomationId)
+            { why = $"#{e.Id} changed to \"{name[..Math.Min(name.Length, 60)]}\""; return null; }
+        }
+        return e with { Name = name.Length > 0 ? name : e.Name, Enabled = now.IsEnabled, Secret = now.IsPassword, Box = new Native.RECT { L = (int)r.Left, T = (int)r.Top, R = (int)r.Right, B = (int)r.Bottom } };
+    }
+
+    string Do(Command c, Element? t)
+    {
+        switch (c.Verb)
+        {
+            case "press": return Press(t!);
+            case "click":
+                var (x, y) = t != null && !c.HasPoint ? t.Center : Point(c.X, c.Y);
+                human.Pointer(x, y);
+                Native.Click(x, y, c.Button, c.Count);
+                return "";
+            case "drag":
+                var a = Point(c.X, c.Y); var b = Point(c.X2, c.Y2);
+                human.Pointer(b.X, b.Y);
+                Native.Drag(a.X, a.Y, b.X, b.Y);
+                return "";
+            case "type":
+                if (t != null) { human.Pointer(t.Center.X, t.Center.Y); FocusOn(t); }
+                Native.Type(c.Text);
+                return "";
+            case "set": return Set(t!, c.Text);
+            case "key": if (c.Count > 1 || Game) Native.Hold(c.Keys, Math.Max(c.Count, 40), Brief); else Native.Chord(c.Keys); return Cut(c.Count > 1);
+            case "turn": Native.Turn(c.X, c.Y, Brief); return Cut(true);
+            case "scroll":
+                var (sx, sy) = t != null ? t.Center : c.HasPoint ? Point(c.X, c.Y) : WindowCenter();
+                Native.Wheel(sx, sy, c.Count);
+                return "";
+            case "open": return Open(c.Text);
+            case "url": return Launch(() => Apps.Browse(c.Text), "browser");
+            case "focus":
+                var w = Native.Windows().FirstOrDefault(v => v.Title.Contains(c.Text, StringComparison.CurrentCultureIgnoreCase));
+                if (w.Handle == 0) throw new InvalidOperationException("no window with that title. Open: " + string.Join(" | ", Native.Windows().Take(12).Select(v => v.Title)));
+                return Native.Activate(w.Handle) ? "" : throw new InvalidOperationException("Windows kept another window in front");
+            case "wait":
+                if (c.Text.Length == 0) { Brief.WaitHandle.WaitOne(c.Count); return Cut(true); }
+                for (var sw = Stopwatch.StartNew(); sw.ElapsedMilliseconds < 8000 && !Brief.IsCancellationRequested;)
+                {
+                    if (Read() is var s && (s.Title.Contains(c.Text, StringComparison.CurrentCultureIgnoreCase) || Ui.Find(c.Text) != null)) return "";
+                    Brief.WaitHandle.WaitOne(40);
+                }
+                if (Cut(true) is { Length: > 0 } cut) return cut;
+                throw new TimeoutException("the text did not appear within 8 s");
+            case "say": human.Say(c.Text); return "";
+            case "note": Notes.Add(c.Topic, c.Text); return "";
+            default: return "";
+        }
+    }
+
+    string Cut(bool timed) => timed && Brief.IsCancellationRequested && !Token.IsCancellationRequested ? "cut short: the user started to talk" : "";
+
+    (int X, int Y) Point(int x, int y)
+    {
+        if (_shot == null) throw new InvalidOperationException("take a screenshot with `see` before using X Y");
+        if (x < 0 || y < 0 || x >= _shot.Width || y >= _shot.Height) throw new InvalidOperationException($"outside the {_shot.Width}x{_shot.Height} screenshot");
+        return _shot.ToScreen(x, y);
+    }
+
+    static (int, int) WindowCenter()
+    {
+        Native.GetWindowRect(Native.GetForegroundWindow(), out var r);
+        return ((r.L + r.R) / 2, (r.T + r.B) / 2);
+    }
+
+    string Press(Element t)
+    {
+        human.Pointer(t.Center.X, t.Center.Y);
+        // Patterns act without moving the user's mouse. A handler that opens a dialog can block, so do not wait for it.
+        var work = Task.Run(() =>
+        {
+            if (t.Node.TryGetCurrentPattern(InvokePattern.Pattern, out var p)) { ((InvokePattern)p).Invoke(); return true; }
+            if (t.Node.TryGetCurrentPattern(TogglePattern.Pattern, out p)) { ((TogglePattern)p).Toggle(); return true; }
+            if (t.Node.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out p))
+            {
+                var e = (ExpandCollapsePattern)p;
+                if (e.Current.ExpandCollapseState == ExpandCollapseState.Collapsed) e.Expand(); else e.Collapse();
+                return true;
+            }
+            if (t.Node.TryGetCurrentPattern(SelectionItemPattern.Pattern, out p)) { ((SelectionItemPattern)p).Select(); return true; }
+            return false;
+        });
+        try { if (!work.Wait(400) || work.Result) return ""; }
+        catch (AggregateException) { /* the pattern failed: a real click still works */ }
+        Native.Click(t.Center.X, t.Center.Y);
+        return "clicked";
+    }
+
+    static void FocusOn(Element t)
+    {
+        try { t.Node.SetFocus(); }
+        catch (Exception e) when (e is InvalidOperationException or ElementNotAvailableException) { }
+        bool has = false;
+        try { has = t.Node.Current.HasKeyboardFocus; } catch (ElementNotAvailableException) { }
+        if (!has) { Native.Click(t.Center.X, t.Center.Y); Thread.Sleep(15); }
+    }
+
+    string Set(Element t, string text)
+    {
+        human.Pointer(t.Center.X, t.Center.Y);
+        // Web pages listen for key events, so setting the value behind their back can be ignored: type there instead.
+        string framework = "";
+        try { framework = t.Node.Current.FrameworkId ?? ""; } catch (ElementNotAvailableException) { }
+        if (framework is not ("Chrome" or "Gecko") && t.Node.TryGetCurrentPattern(ValuePattern.Pattern, out var p) && !((ValuePattern)p).Current.IsReadOnly)
+        {
+            ((ValuePattern)p).SetValue(text);
+            if (((ValuePattern)p).Current.Value.ReplaceLineEndings("\n") == text.ReplaceLineEndings("\n")) return "";
+        }
+        FocusOn(t);
+        Native.Chord([0xA2, 'A']);
+        if (text.Length == 0) Native.Chord([0x2E]); else Native.Type(text);
+        return "typed";
+    }
+
+    string Open(string name)
+    {
+        var app = Apps.Match(name) ?? throw new InvalidOperationException($"no installed app called \"{name}\"");
+        return Launch(() => Apps.Launch(app.Id), app.Name);
+    }
+
+    /// <summary>Launch and return as soon as a new window is in front.</summary>
+    string Launch(Action start, string what)
+    {
+        nint before = Native.GetForegroundWindow();
+        string title = Native.Title(before);
+        start();
+        for (var sw = Stopwatch.StartNew(); sw.ElapsedMilliseconds < 8000 && !Token.IsCancellationRequested; Thread.Sleep(10))
+        {
+            nint now = Native.GetForegroundWindow();
+            if (now == 0 || now == before && Native.Title(now) == title) continue;
+            if (Native.Title(now).Length > 0 && Native.Class(now) is not ("Shell_TrayWnd" or "ForegroundStaging"))
+                return $"{what} is in front";
+        }
+        return $"{what} started, but its window is not in front yet";
+    }
+
+    /// <summary>Run several lines, then report results and the new state in one answer: one model round trip instead of many.</summary>
+    public (string Text, Shot? Shot) Batch(IEnumerable<string> lines, bool wantShot)
+    {
+        // Esc pressed while Claude was thinking between two calls counts too, or the next call would undo the stop.
+        if (Token.IsCancellationRequested && _batchEnd != 0 && _stoppedAt - _batchEnd is >= 0 and < 15000)
+        {
+            string why = StopReason ?? "stopped";
+            Reset();
+            _batchEnd = 0;
+            return ($"Nothing ran: {why}. Ask the user before going on.", null);
+        }
+        Reset();
+        var sb = new StringBuilder();
+        var sw = Stopwatch.StartNew();
+        bool acted = false;
+        foreach (string raw in lines)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            var c = Parser.Parse(raw, out string error);
+            if (c == null) { sb.Append("rejected: ").Append(raw.Trim()).Append(" (").Append(error).Append("); the rest was skipped\n"); break; }
+            if (c.Verb is "see" or "look") { wantShot |= c.Verb == "see"; continue; }
+            // A later line may name an element that an earlier one created.
+            if (acted && c.Id is int id && (Ui.Find(id) == null || Native.GetForegroundWindow() != Ui.Last?.Window)) { Settle(); Read(); }
+            var r = Run(c);
+            acted |= c.Mutates && r.Ok;
+            sb.Append(r.Ok ? "ok  " : "ERR ").Append(c.Raw.Length > 80 ? c.Raw[..80] + "…" : c.Raw);
+            if (r.Note.Length > 0) sb.Append("  (").Append(r.Note).Append(')');
+            sb.Append('\n');
+            if (!r.Ok) { sb.Append("the rest was skipped\n"); break; }
+        }
+        double act = sw.Elapsed.TotalMilliseconds, settle = acted ? Settle() : 0;
+        var s = Read();
+        sb.Append(Ui.Describe(s, full: false));
+        Shot? shot = wantShot ? Screenshot() : null;
+        sb.Append($"[act {act:0} ms, settle {settle:0} ms, read {s.Ms:0} ms]");
+        _batchEnd = Environment.TickCount64;
+        return (sb.ToString(), shot);
+    }
+
+    static readonly string LogPath = System.IO.Path.Combine(AppContext.BaseDirectory, "logs", $"{DateTime.Now:yyyy-MM-dd}.jsonl");
+    static readonly object LogLock = new();
+
+    /// <summary>Audit trail: which action ran and when. Typed text is reduced to its length.</summary>
+    static void Log(Command c, bool ok, double ms)
+    {
+        try
+        {
+            string what = c.Verb is "type" or "set" ? $"{c.Verb} {(c.Id is int i ? "#" + i + " " : "")}<{c.Text.Length} chars>" : c.Raw;
+            string line = JsonSerializer.Serialize(new { t = DateTimeOffset.Now, what, ok, ms = Math.Round(ms, 1) });
+            lock (LogLock)
+            {
+                System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(LogPath)!);
+                System.IO.File.AppendAllText(LogPath, line + "\n");
+            }
+        }
+        catch (System.IO.IOException) { }
+    }
+}

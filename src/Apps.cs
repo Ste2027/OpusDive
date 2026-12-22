@@ -1,0 +1,58 @@
+using System.Diagnostics;
+
+namespace OpusDive;
+
+/// <summary>Installed apps from the Start menu (desktop and Store), read once in the background.</summary>
+static class Apps
+{
+    static readonly Dictionary<string, string[]> Aliases = new(StringComparer.CurrentCultureIgnoreCase)
+    {
+        ["notepad"] = ["blocco note", "notepad"], ["blocco note"] = ["blocco note", "notepad"],
+        ["calculator"] = ["calcolatrice", "calculator"], ["calcolatrice"] = ["calcolatrice", "calculator"], ["calc"] = ["calcolatrice", "calculator"],
+        ["explorer"] = ["esplora file", "file explorer"], ["file explorer"] = ["esplora file", "file explorer"], ["esplora risorse"] = ["esplora file", "file explorer"],
+        ["settings"] = ["impostazioni", "settings"], ["impostazioni"] = ["impostazioni", "settings"],
+        ["chrome"] = ["google chrome"], ["edge"] = ["microsoft edge"], ["vs code"] = ["visual studio code"], ["vscode"] = ["visual studio code"],
+        ["paint"] = ["paint"], ["word"] = ["word", "microsoft word"], ["excel"] = ["excel", "microsoft excel"],
+    };
+
+    static readonly Task<List<(string Name, string Id)>> Index = Load();
+
+    public static void Warm() => _ = Index;
+
+    static Task<List<(string, string)>> Load()
+    {
+        var done = new TaskCompletionSource<List<(string, string)>>();
+        var t = new Thread(() =>
+        {
+            var list = new List<(string, string)>();
+            try
+            {
+                dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")!)!;
+                foreach (dynamic item in shell.NameSpace("shell:AppsFolder").Items()) list.Add(((string)item.Name, (string)item.Path));
+            }
+            catch (Exception e) { Console.Error.WriteLine("app list: " + e.Message); }
+            done.SetResult(list);
+        }) { IsBackground = true };
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+        return done.Task;
+    }
+
+    public static (string Name, string Id)? Match(string wanted, bool exact = false)
+    {
+        var all = Index.Result;
+        wanted = wanted.Trim();
+        string[] names = Aliases.TryGetValue(wanted, out var alias) ? alias : [wanted];
+        foreach (var n in names)
+            foreach (var a in all) if (a.Name.Equals(n, StringComparison.CurrentCultureIgnoreCase)) return a;
+        if (exact || wanted.Length < 3) return null;
+        var near = all.Where(a => a.Name.Contains(wanted, StringComparison.CurrentCultureIgnoreCase)
+            && !a.Name.Contains("uninstall", StringComparison.OrdinalIgnoreCase) && !a.Name.Contains("disinstalla", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(a => a.Name.Length).ToList();
+        return near.Count > 0 ? near[0] : null;
+    }
+
+    /// <summary>Launch by the id Windows gave us. The model's text only selects an entry, it is never executed.</summary>
+    public static void Launch(string id) => Process.Start(new ProcessStartInfo("shell:AppsFolder\\" + id) { UseShellExecute = true })?.Dispose();
+    public static void Browse(string url) => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
+}

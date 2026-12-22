@@ -1,0 +1,184 @@
+using System.Diagnostics;
+using System.Text;
+using System.Windows.Automation;
+
+namespace OpusDive;
+
+sealed record Element(int Id, string Role, string Name, string Value, bool Enabled, bool Secret, bool Text,
+    Native.RECT Box, AutomationElement Node)
+{
+    public (int X, int Y) Center => ((Box.L + Box.R) / 2, (Box.T + Box.B) / 2);
+
+    public string Line()
+    {
+        var sb = new StringBuilder();
+        sb.Append('#').Append(Id).Append(' ').Append(Role);
+        if (Name.Length > 0) sb.Append(" \"").Append(Name).Append('"');
+        if (Secret) sb.Append(" (password)");
+        else if (Value.Length > 0 && Value != Name) sb.Append(" = \"").Append(Value).Append('"');
+        if (!Enabled) sb.Append(" (disabled)");
+        return sb.ToString();
+    }
+}
+
+sealed record Snapshot(nint Window, string Title, string Process, List<Element> Elements, bool Truncated, bool TimedOut, double Ms);
+
+/// <summary>
+/// Reads the front window as numbered text elements. One cached UI Automation query fetches every
+/// property at once, so a window costs one cross-process call instead of hundreds.
+/// Numbers stay the same while a window lives, so later reads can report differences only.
+/// </summary>
+sealed class Ui
+{
+    const int MaxElements = 220, MaxText = 90;
+    static readonly CacheRequest Cache = MakeCache();
+    static readonly Condition Wanted = new AndCondition(
+        new PropertyCondition(AutomationElement.IsOffscreenProperty, false),
+        new PropertyCondition(AutomationElement.IsControlElementProperty, true));
+    static readonly HashSet<int> Actionable = [.. new[] {
+        ControlType.Button, ControlType.CheckBox, ControlType.ComboBox, ControlType.Edit, ControlType.Hyperlink,
+        ControlType.ListItem, ControlType.MenuItem, ControlType.RadioButton, ControlType.Slider, ControlType.Spinner,
+        ControlType.SplitButton, ControlType.TabItem, ControlType.TreeItem, ControlType.DataItem, ControlType.Document,
+    }.Select(c => c.Id)];
+
+    readonly Dictionary<string, int> _ids = [];
+    readonly object _lock = new();
+    nint _window;
+    int _next = 1;
+    Dictionary<int, string> _shown = [];
+    string _shownTitle = "";
+
+    public Snapshot? Last { get; private set; }
+
+    static CacheRequest MakeCache()
+    {
+        var c = new CacheRequest { TreeScope = TreeScope.Element, AutomationElementMode = AutomationElementMode.Full };
+        foreach (var p in new[] {
+            AutomationElement.NameProperty, AutomationElement.ControlTypeProperty, AutomationElement.BoundingRectangleProperty,
+            AutomationElement.IsEnabledProperty, AutomationElement.IsPasswordProperty, AutomationElement.RuntimeIdProperty,
+            AutomationElement.IsKeyboardFocusableProperty, AutomationElement.AutomationIdProperty, AutomationElement.HelpTextProperty,
+            ValuePattern.ValueProperty, TogglePattern.ToggleStateProperty, SelectionItemPattern.IsSelectedProperty })
+            c.Add(p);
+        return c;
+    }
+
+    static string Clean(object? v)
+    {
+        if (v is not string s || s.Length == 0) return "";
+        var sb = new StringBuilder();
+        foreach (char ch in s)
+        {
+            if (sb.Length >= MaxText) { sb.Append('…'); break; }
+            sb.Append(char.IsControl(ch) || char.GetUnicodeCategory(ch) == System.Globalization.UnicodeCategory.Format ? ' ' : ch == '"' ? '\'' : ch);
+        }
+        return sb.ToString().Trim();
+    }
+
+    public Snapshot Read(nint window, int timeoutMs = 2500)
+    {
+        var sw = Stopwatch.StartNew();
+        AutomationElementCollection? found = null;
+        // Some apps answer UI Automation slowly or never. The read must not hang the agent.
+        var work = Task.Run(() =>
+        {
+            using (Cache.Activate())
+                return AutomationElement.FromHandle(window).FindAll(TreeScope.Descendants, Wanted);
+        });
+        bool timedOut = false;
+        try { if (work.Wait(timeoutMs)) found = work.Result; else timedOut = true; }
+        catch (AggregateException) { }
+
+        lock (_lock)
+        {
+            if (window != _window) { _window = window; _ids.Clear(); _next = 1; _shown = []; }
+            Native.GetWindowRect(window, out var frame);
+            var acts = new List<Element>();
+            var texts = new List<Element>();
+            if (found != null)
+                foreach (AutomationElement node in found)
+                {
+                    Element? e;
+                    // The window can change or close while it is being read: skip that element, keep the rest.
+                    try { e = Convert(node, frame); }
+                    catch (Exception x) when (x is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException) { continue; }
+                    if (e != null) (e.Text ? texts : acts).Add(e);
+                }
+            // A button's own caption arrives again as a text child: drop the copy.
+            var names = acts.Select(a => a.Name).Where(n => n.Length > 0).ToHashSet();
+            texts.RemoveAll(t => names.Contains(t.Name));
+            int total = acts.Count + texts.Count;
+            var keep = acts.Take(MaxElements - 60).ToList();
+            keep.AddRange(texts.Take(MaxElements - keep.Count));
+            keep.Sort((a, b) => a.Id.CompareTo(b.Id));
+            Last = new Snapshot(window, Clean(Native.Title(window)), Native.ProcessName(window), keep, keep.Count < total, timedOut, sw.Elapsed.TotalMilliseconds);
+            return Last;
+        }
+    }
+
+    Element? Convert(AutomationElement node, Native.RECT frame)
+    {
+        object Get(AutomationProperty p) => node.GetCachedPropertyValue(p, true);
+        if (Get(AutomationElement.ControlTypeProperty) is not ControlType type) return null;
+        if (Get(AutomationElement.BoundingRectangleProperty) is not System.Windows.Rect r || r.IsEmpty || r.Width < 2 || r.Height < 2) return null;
+        var box = new Native.RECT { L = (int)r.Left, T = (int)r.Top, R = (int)r.Right, B = (int)r.Bottom };
+        int cx = (box.L + box.R) / 2, cy = (box.T + box.B) / 2;
+        if (cx < frame.L || cx > frame.R || cy < frame.T || cy > frame.B) return null;
+        bool actionable = Actionable.Contains(type.Id);
+        string name = Clean(Get(AutomationElement.NameProperty));
+        if (!actionable && type != ControlType.Text)
+        {
+            if (!(Get(AutomationElement.IsKeyboardFocusableProperty) is true) || name.Length == 0) return null;
+            if (type == ControlType.Window || type == ControlType.Pane) return null;
+            actionable = true;
+        }
+        if (!actionable && name.Length == 0) return null;
+        bool secret = Get(AutomationElement.IsPasswordProperty) is true;
+        if (name.Length == 0) name = Clean(Get(AutomationElement.HelpTextProperty));
+        if (name.Length == 0) name = Clean(Get(AutomationElement.AutomationIdProperty));
+        string value = secret ? "" : Clean(Get(ValuePattern.ValueProperty));
+        if (Get(TogglePattern.ToggleStateProperty) is ToggleState t) value = t == ToggleState.On ? "on" : t == ToggleState.Off ? "off" : "mixed";
+        else if (Get(SelectionItemPattern.IsSelectedProperty) is true) value = "selected";
+        string role = type.ProgrammaticName["ControlType.".Length..].ToLowerInvariant();
+        string key = Get(AutomationElement.RuntimeIdProperty) is int[] rid ? string.Join('.', rid) : $"{role}|{name}|{box.L},{box.T}";
+        if (!_ids.TryGetValue(key, out int id)) _ids[key] = id = _next++;
+        return new Element(id, role, name, value, Get(AutomationElement.IsEnabledProperty) is not false, secret, !actionable, box, node);
+    }
+
+    public Element? Find(int id) => Last?.Elements.FirstOrDefault(e => e.Id == id);
+
+    /// <summary>First visible element whose name contains the text; exact names win.</summary>
+    public Element? Find(string name)
+    {
+        var all = Last?.Elements.Where(e => e.Enabled && e.Name.Contains(name, StringComparison.CurrentCultureIgnoreCase)).ToList();
+        return all?.OrderBy(e => e.Text).ThenBy(e => e.Name.Length).FirstOrDefault();
+    }
+
+    /// <summary>Text for the model: the full list for a new window, afterwards only what changed.</summary>
+    public string Describe(Snapshot s, bool full)
+    {
+        lock (_lock)
+        {
+            var now = s.Elements.ToDictionary(e => e.Id, e => e.Line());
+            var sb = new StringBuilder();
+            sb.Append("Window: \"").Append(s.Title).Append("\" (").Append(s.Process).Append(")\n");
+            var fresh = now.Where(kv => !_shown.TryGetValue(kv.Key, out var old) || old != kv.Value).ToList();
+            var gone = _shown.Keys.Where(k => !now.ContainsKey(k)).Order().ToList();
+            if (full || _shown.Count == 0 || fresh.Count + gone.Count > now.Count * 2 / 3)
+                foreach (var line in now.Values) sb.Append(line).Append('\n');
+            else
+            {
+                if (fresh.Count == 0 && gone.Count == 0 && _shownTitle == s.Title) sb.Append("(no change)\n");
+                foreach (var kv in fresh) sb.Append(_shown.ContainsKey(kv.Key) ? "~ " : "+ ").Append(kv.Value).Append('\n');
+                if (gone.Count > 0) sb.Append("- gone: ").Append(string.Join(' ', gone.Select(g => "#" + g))).Append('\n');
+            }
+            if (s.TimedOut) sb.Append("(this app did not answer UI Automation; write `see` for a screenshot)\n");
+            else if (s.Elements.Count < 4) sb.Append("(few elements here; write `see` for a screenshot)\n");
+            if (s.Truncated) sb.Append("(list cut; scroll or `see` for more)\n");
+            _shown = now;
+            _shownTitle = s.Title;
+            return sb.ToString();
+        }
+    }
+
+    public void Forget() { lock (_lock) { _shown = []; _shownTitle = ""; } }
+}

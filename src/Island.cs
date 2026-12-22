@@ -1,0 +1,424 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+
+namespace OpusDive;
+
+/// <summary>
+/// The island: one dark shape at the top of the screen that grows and shrinks with what is going on.
+/// The window keeps a fixed size and is transparent around the shape, so only the shape is animated and only the shape takes clicks.
+/// While Claude works the shape lets clicks through too: Claude may need what is under it.
+/// All members run on the UI thread.
+/// </summary>
+sealed class Island
+{
+    public enum View { Hidden, Listen, Transcribe, Type, Work, Result, Ask }
+
+    static Brush Solid(byte r, byte g, byte b, byte a = 255) { var x = new SolidColorBrush(Color.FromArgb(a, r, g, b)); x.Freeze(); return x; }
+    static readonly Brush Ink = Solid(0xF4, 0xF1, 0xEA), Soft = Solid(0xB4, 0xAF, 0xA4), Paper = Solid(0x1B, 0x1A, 0x18), Edge = Solid(0x45, 0x42, 0x3C),
+        Clay = Solid(0xD9, 0x77, 0x57), Good = Solid(0x8F, 0xC2, 0x7A), Bad = Solid(0xF0, 0x8F, 0x7E), Hover = Solid(0xFF, 0xFF, 0xFF, 0x1C);
+    static readonly FontFamily Face = new("Segoe UI Variable Text, Segoe UI"), Icons = new("Segoe Fluent Icons, Segoe MDL2 Assets");
+    const string MicIcon = "\uE720", StopIcon = "\uE71A", CloseIcon = "\uE711", PowerIcon = "\uE7E8", OkIcon = "\uE73E";
+
+    readonly Border _shell;
+    readonly Grid _slot = new();
+    readonly Dictionary<View, FrameworkElement> _views = [];
+    readonly DispatcherTimer _hide = new();
+    readonly ScaleTransform[] _wave = new ScaleTransform[5];
+    readonly RotateTransform _spin = new();
+    readonly TextBlock _hint, _title, _said, _step, _model, _tier, _last, _mark, _summary, _foot, _action, _reason;
+    readonly Button _halt, _allow;
+    Action<bool>? _answer;
+    long _armedAt;
+    float _level;
+
+    public Window Window { get; }
+    public nint Handle { get; }
+    public TextBox Box { get; }
+    public View Now { get; private set; } = View.Hidden;
+    /// <summary>Keep the typing view open when it loses the focus (the shortcut is taken by another app).</summary>
+    public bool Pinned { get; set; }
+    /// <summary>True when a person, not a program, just pressed the mouse. Only then "Consenti" counts.</summary>
+    public Func<bool> RealClick { get; set; } = () => false;
+
+    public event Action<string>? Submit;
+    public event Action? MicClicked, ListenStop, Cancel, Quit;
+
+    public Island()
+    {
+        // Listen
+        var bars = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Height = 20, Margin = new Thickness(0, 0, 10, 0) };
+        for (int i = 0; i < _wave.Length; i++)
+        {
+            _wave[i] = new ScaleTransform(1, 0.2);
+            bars.Children.Add(new Rectangle { Width = 3, Height = 20, RadiusX = 1.5, RadiusY = 1.5, Fill = Clay, Margin = new Thickness(0, 0, 3, 0), RenderTransform = _wave[i], RenderTransformOrigin = new Point(0.5, 0.5) });
+        }
+        _hint = Text(12, Soft);
+        Add(View.Listen, 270, Row(bars, Text(14, Ink, "Ti ascolto"), Right(_hint)), () => ListenStop?.Invoke());
+
+        // Transcribe
+        Add(View.Transcribe, 140, Row(Spinner(), Text(14, Ink, "Trascrivo…")));
+
+        // Type
+        Box = new TextBox
+        {
+            FontSize = 15, FontFamily = Face, Background = Brushes.Transparent, Foreground = Ink, CaretBrush = Clay, SelectionBrush = Clay, BorderThickness = new Thickness(0),
+            VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(0), MinHeight = 28,
+        };
+        AutomationProperties.SetName(Box, "Richiesta per Claude");
+        var ghost = Text(15, Soft, "Scrivi, o tieni premuto Ctrl+Spazio");
+        ghost.IsHitTestVisible = false; ghost.Margin = new Thickness(3, 0, 0, 0);
+        _tier = Text(12, Soft); _tier.Margin = new Thickness(10, 0, 4, 0);
+        Box.TextChanged += (_, _) =>
+        {
+            ghost.Visibility = Box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            _tier.Text = Box.Text.Trim().Length == 0 ? "" : Instant.Match(Box.Text) != null ? "Subito" : Route.Pick(Box.Text).Tier.Name;
+        };
+        Box.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter) { e.Handled = true; Enter(); }
+            else if (e.Key == Key.Escape) { e.Handled = true; Cancel?.Invoke(); }
+        };
+        _last = Text(13, Soft); _last.TextWrapping = TextWrapping.Wrap;
+        Add(View.Type, 460, Column(
+            Row(new Grid { Children = { ghost, Box } }, Right(Line(_tier,
+                Icon(MicIcon, "Parla. L'audio resta sul PC.", () => MicClicked?.Invoke()),
+                Icon(PowerIcon, "Esci da OpusDive", () => Quit?.Invoke())))),
+            Scroll(_last, 160, new Thickness(3, 2, 8, 9))));
+
+        // Work
+        _title = Text(14, Ink); _title.TextTrimming = TextTrimming.CharacterEllipsis; _title.Margin = new Thickness(0, 0, 0, 6);
+        _said = Text(13, Ink); _said.TextWrapping = TextWrapping.Wrap; _said.Margin = new Thickness(0, 0, 0, 6);
+        _step = Text(13, Soft); _step.TextTrimming = TextTrimming.CharacterEllipsis;
+        _model = Text(12, Soft); _model.Margin = new Thickness(10, 0, 0, 0);
+        // The host sees real clicks on this button through its mouse hook; the shape itself lets clicks through here.
+        _halt = Icon(StopIcon, "Ferma (Esc)", () => { });
+        _halt.Margin = new Thickness(8, 0, 0, 0);
+        var work = Column(_title, Scroll(_said, 160), Row(Spinner(), _step, Right(_model))); work.Margin = new Thickness(0, 6, 0, 7);
+        Add(View.Work, 400, Row(work, Right(_halt)));
+
+        // Result
+        _mark = Text(15, Good); _mark.FontFamily = Icons; _mark.Margin = new Thickness(0, 9, 10, 0); _mark.VerticalAlignment = VerticalAlignment.Top;
+        _summary = Text(14, Ink); _summary.TextWrapping = TextWrapping.Wrap; _summary.LineHeight = 20;
+        _foot = Text(12, Soft); _foot.Margin = new Thickness(0, 4, 0, 0);
+        var shut = Icon(CloseIcon, "Chiudi", () => Cancel?.Invoke()); shut.VerticalAlignment = VerticalAlignment.Top;
+        var told = Column(Scroll(_summary, 300), _foot); told.Margin = new Thickness(0, 6, 8, 4);
+        Add(View.Result, 420, Row(_mark, told, Right(shut)));
+
+        // Ask
+        _action = Text(13, Ink); _action.TextWrapping = TextWrapping.Wrap; _action.FontFamily = new FontFamily("Cascadia Mono, Consolas"); _action.Margin = new Thickness(0, 8, 0, 6);
+        _reason = Text(13, Bad); _reason.TextWrapping = TextWrapping.Wrap;
+        var deny = Pill("Annulla", Hover, Ink); deny.Click += (_, _) => Answer(false);
+        _allow = Pill("Consenti", Clay, Paper); _allow.Margin = new Thickness(8, 0, 0, 0);
+        _allow.Click += (_, _) => { if (Environment.TickCount64 >= _armedAt && RealClick()) Answer(true); };
+        var ask = Text(14, Ink, "Claude vuole eseguire"); ask.FontWeight = FontWeights.SemiBold;
+        var choice = Line(deny, _allow); choice.HorizontalAlignment = HorizontalAlignment.Right; choice.Margin = new Thickness(0, 12, 0, 0);
+        var question = Column(ask, Scroll(_action, 180), _reason, choice); question.Margin = new Thickness(0, 6, 6, 6);
+        Add(View.Ask, 420, question);
+
+        _shell = new Border
+        {
+            Background = Paper, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(22), Child = _slot, ClipToBounds = true,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Width = 80, Height = 44, Opacity = 0,
+        };
+        Window = new Window
+        {
+            WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, ShowInTaskbar = false, Topmost = true, ShowActivated = false,
+            ResizeMode = ResizeMode.NoResize, Title = "OpusDive", Width = 520, Height = 460, Content = _shell, Left = (SystemParameters.PrimaryScreenWidth - 520) / 2, Top = 8,
+        };
+        Window.Deactivated += (_, _) => { if (Now == View.Type && !Pinned && Box.Text.Length == 0) Cancel?.Invoke(); };
+        Handle = new WindowInteropHelper(Window).EnsureHandle();
+        Native.SetWindowDisplayAffinity(Handle, 0x11); // left out of screenshots
+        _hide.Tick += (_, _) => { if (_shell.IsMouseOver) return; _hide.Stop(); Close(); };
+    }
+
+    // ------------------------------------------------------------------ states
+
+    /// <summary>Send what is in the text field.</summary>
+    public void Enter() => Submit?.Invoke(Box.Text);
+
+    /// <summary>`fix`: Claude is working and waits for a correction.</summary>
+    public void Listen(bool byKey, bool fix = false)
+    {
+        _hint.Text = !byKey ? (fix ? "Esc ferma" : "Esc annulla") : fix ? "Rilascia per correggere" : "Rilascia per inviare";
+        _views[View.Listen].Width = !byKey ? 226 : fix ? 292 : 270;
+        _level = 0; Level(0);
+        Show(View.Listen);
+    }
+
+    /// <summary>Loudness 0..1, about every 50 ms. The middle bars move most.</summary>
+    public void Level(float loud)
+    {
+        _level = Math.Max(Math.Min(1, (float)Math.Sqrt(loud) * 2.6f), _level * 0.7f);
+        double[] shape = [0.45, 0.8, 1, 0.7, 0.5];
+        for (int i = 0; i < _wave.Length; i++) _wave[i].ScaleY = Math.Clamp(_level * shape[i] * (0.8 + Random.Shared.NextDouble() * 0.4), 0.2, 1);
+    }
+
+    public void Transcribe() => Show(View.Transcribe);
+
+    /// <summary>Open the text field. The last answer stays readable below it.</summary>
+    public void Type(string? note = null)
+    {
+        if (note != null) _last.Text = note;
+        Show(View.Type);
+        Native.Activate(Handle);
+        Window.Activate();
+        Box.Focus(); Box.SelectAll();
+    }
+
+    /// <summary>Begin a task: title on top, steps below.</summary>
+    public void Begin(string request)
+    {
+        _title.Text = request; _said.Text = ""; _model.Text = ""; _step.Text = "Penso…";
+        Show(View.Work);
+    }
+
+    public void Step(string text)
+    {
+        _step.Text = text;
+        if (Free) Show(View.Work);
+    }
+
+    // The user is answering, talking or typing: progress must not take the island away from them.
+    bool Free => Now is View.Hidden or View.Work or View.Result;
+
+    /// <summary>Back to the task after the user talked, or to the question that was open. With `now`, that is the task from here on.</summary>
+    public void Back(string? now = null)
+    {
+        if (now != null) { _title.Text = now; _step.Text = "Penso…"; }
+        Show(_answer != null ? View.Ask : View.Work);
+    }
+
+    public void Model(string name) => _model.Text = name;
+
+    public void Say(string text)
+    {
+        _said.Text = _said.Text.Length > 0 ? _said.Text + "\n" + text : text;
+        if (Free) Show(View.Work);
+    }
+
+    public string Said => _said.Text;
+
+    public void Result(bool ok, string summary, string foot)
+    {
+        _mark.Text = ok ? OkIcon : CloseIcon; _mark.Foreground = ok ? Good : Bad;
+        AutomationProperties.SetName(_mark, ok ? "Fatto" : "Non riuscito");
+        _summary.Text = _last.Text = summary; _foot.Text = foot;
+        _title.Text = _said.Text = "";
+        Show(View.Result);
+        // Time to read it: the pointer on the island stops the clock.
+        _hide.Interval = TimeSpan.FromMilliseconds(Math.Clamp(5000 + summary.Length * 60, 6000, 40000));
+        _hide.Start();
+    }
+
+    /// <summary>Ask for a yes. `answer` runs once; the task view comes back afterwards.</summary>
+    public void Ask(string action, string reason, Action<bool> answer)
+    {
+        Answer(false);
+        _action.Text = action.Length > 600 ? action[..600] + "…" : action;
+        _reason.Text = reason;
+        _answer = answer;
+        // A short pause, so a click already on its way cannot approve by accident.
+        _armedAt = Environment.TickCount64 + 500;
+        Show(View.Ask);
+    }
+
+    public void Answer(bool yes)
+    {
+        if (_answer is not { } a) return;
+        _answer = null;
+        if (Now == View.Ask) Show(View.Work);
+        a(yes);
+    }
+
+    public void Close()
+    {
+        _hide.Stop();
+        if (Now == View.Hidden) return;
+        Now = View.Hidden;
+        var fade = new DoubleAnimation(0, Ms(130));
+        fade.Completed += (_, _) => { if (Now == View.Hidden) { Spin(false); Window.Hide(); } };
+        _shell.BeginAnimation(UIElement.OpacityProperty, fade);
+    }
+
+    /// <summary>Is this screen point on the visible stop button?</summary>
+    public bool OnStop(int x, int y)
+    {
+        if (Now != View.Work || !_halt.IsVisible) return false;
+        Point a = _halt.PointToScreen(new Point(0, 0)), b = _halt.PointToScreen(new Point(_halt.ActualWidth, _halt.ActualHeight));
+        return x >= a.X && x < b.X && y >= a.Y && y < b.Y;
+    }
+
+    void Show(View view)
+    {
+        _hide.Stop();
+        bool fresh = Now == View.Hidden, changed = Now != view;
+        Now = view;
+        foreach (var t in new[] { _title, _said, _last, _foot }) Fold(t);
+        if (changed)
+        {
+            // Keyboard only for typing; clicks go through while Claude works.
+            int style = Native.GetWindowLongW(Handle, -20) & ~(0x08000000 | 0x20) | 0x80;
+            if (view != View.Type) style |= 0x08000000;
+            if (view is View.Work or View.Transcribe) style |= 0x20;
+            Native.SetWindowLongW(Handle, -20, style);
+            foreach (var (k, v) in _views) v.Visibility = k == view ? Visibility.Visible : Visibility.Collapsed;
+            _views[view].BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, Ms(fresh ? 0 : 160)));
+            Spin(view is View.Work or View.Transcribe);
+        }
+        if (!Window.IsVisible) Window.Show();
+        Fit(fresh);
+        if (fresh) _shell.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, Ms(110)));
+    }
+
+    double _w, _h;
+
+    void Fit(bool fresh)
+    {
+        var v = _views[Now];
+        Window.UpdateLayout(); // new text first reaches its parents here; without it the size of the old text comes back
+        v.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        double w = v.DesiredSize.Width + 2, h = Math.Max(44, v.DesiredSize.Height + 2);
+        if (!fresh && Math.Abs(_w - w) < 0.5 && Math.Abs(_h - h) < 0.5) return;
+        (_w, _h) = (w, h);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        _shell.BeginAnimation(FrameworkElement.WidthProperty, new DoubleAnimation(fresh ? w * 0.7 : _shell.ActualWidth, w, Ms(200)) { EasingFunction = ease });
+        _shell.BeginAnimation(FrameworkElement.HeightProperty, new DoubleAnimation(fresh ? 36 : _shell.ActualHeight, h, Ms(200)) { EasingFunction = ease });
+    }
+
+    void Spin(bool on)
+    {
+        if (!on || !SystemParameters.ClientAreaAnimation) { _spin.BeginAnimation(RotateTransform.AngleProperty, null); return; }
+        var turn = new DoubleAnimation(0, 360, TimeSpan.FromMilliseconds(900)) { RepeatBehavior = RepeatBehavior.Forever };
+        Timeline.SetDesiredFrameRate(turn, 24); // cheap: Claude is using the PC meanwhile
+        _spin.BeginAnimation(RotateTransform.AngleProperty, turn);
+    }
+
+    // Windows has a switch for people who do not want motion.
+    static Duration Ms(int ms) => TimeSpan.FromMilliseconds(SystemParameters.ClientAreaAnimation ? ms : 0);
+
+    // ------------------------------------------------------------------ parts
+
+    void Add(View view, double width, FrameworkElement content, Action? click = null)
+    {
+        content.VerticalAlignment = VerticalAlignment.Center;
+        var pad = new Border
+        {
+            Width = width, Padding = new Thickness(18, 5, 10, 5), MinHeight = 42, Background = Brushes.Transparent, Child = content, Visibility = Visibility.Collapsed,
+            VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        if (click != null) pad.MouseLeftButtonUp += (_, _) => click();
+        _views[view] = pad;
+        _slot.Children.Add(pad);
+    }
+
+    static void Fold(TextBlock t)
+    {
+        var v = t.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        t.Visibility = v;
+        if (t.Parent is ScrollViewer s) s.Visibility = v;
+    }
+
+    static TextBlock Text(double size, Brush color, string text = "") => new() { Text = text, FontSize = size, FontFamily = Face, Foreground = color, VerticalAlignment = VerticalAlignment.Center };
+    static ScrollViewer Scroll(TextBlock t, double max, Thickness margin = default)
+    {
+        var s = new ScrollViewer { Content = t, MaxHeight = max, Margin = margin, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
+        s.Resources.Add(typeof(ScrollBar), ThinBar);
+        return s;
+    }
+
+    static readonly Style ThinBar = (Style)System.Windows.Markup.XamlReader.Parse("""
+        <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="ScrollBar">
+          <Setter Property="Width" Value="10"/><Setter Property="MinWidth" Value="10"/>
+          <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
+            <Track x:Name="PART_Track" IsDirectionReversed="True"><Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb">
+              <Border Background="Transparent"><Border Background="#6B665D" CornerRadius="2" Width="4" HorizontalAlignment="Right"/></Border>
+            </ControlTemplate></Thumb.Template></Thumb></Track.Thumb></Track>
+          </ControlTemplate></Setter.Value></Setter>
+        </Style>
+        """);
+    static StackPanel Column(params UIElement[] items) { var p = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; foreach (var i in items) p.Children.Add(i); return p; }
+    static StackPanel Line(params UIElement[] items) { var p = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center }; foreach (var i in items) p.Children.Add(i); return p; }
+    static Border Right(UIElement e) { var b = new Border { Child = e }; DockPanel.SetDock(b, Dock.Right); return b; }
+
+    /// <summary>Items left to right; the ones wrapped in Right go to the right edge, the last other one takes the free space.</summary>
+    static DockPanel Row(params FrameworkElement[] items)
+    {
+        var d = new DockPanel { LastChildFill = true };
+        foreach (var i in items.Where(i => DockPanel.GetDock(i) == Dock.Right)) d.Children.Add(i);
+        foreach (var i in items.Where(i => DockPanel.GetDock(i) != Dock.Right)) d.Children.Add(i);
+        return d;
+    }
+
+    Grid Spinner() => new()
+    {
+        Width = 14, Height = 14, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center, RenderTransform = _spin, RenderTransformOrigin = new Point(0.5, 0.5),
+        Children = { new System.Windows.Shapes.Path { Data = Geometry.Parse("M 7,1 A 6,6 0 1 1 1,7"), Stroke = Clay, StrokeThickness = 2, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round } },
+    };
+
+    static ControlTemplate Rounded(double radius)
+    {
+        var t = new ControlTemplate(typeof(Button));
+        var b = new FrameworkElementFactory(typeof(Border), "b");
+        b.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius));
+        b.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
+        b.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty));
+        var c = new FrameworkElementFactory(typeof(ContentPresenter));
+        c.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        c.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        b.AppendChild(c);
+        t.VisualTree = b;
+        var over = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+        over.Setters.Add(radius > 14 ? new Setter(Border.BackgroundProperty, Hover, "b") : new Setter(UIElement.OpacityProperty, 0.88, "b"));
+        t.Triggers.Add(over);
+        var key = new Trigger { Property = UIElement.IsKeyboardFocusedProperty, Value = true };
+        key.Setters.Add(new Setter(Border.BorderBrushProperty, Clay, "b"));
+        key.Setters.Add(new Setter(Border.BorderThicknessProperty, new Thickness(1.5), "b"));
+        t.Triggers.Add(key);
+        return t;
+    }
+
+    static Button Icon(string glyph, string name, Action click)
+    {
+        var b = new Button
+        {
+            Content = glyph, FontFamily = Icons, FontSize = 14, Width = 32, Height = 32, Foreground = Ink, Background = Brushes.Transparent, ToolTip = name,
+            Cursor = Cursors.Hand, FocusVisualStyle = null, Template = Rounded(16), VerticalAlignment = VerticalAlignment.Center,
+        };
+        AutomationProperties.SetName(b, name);
+        b.Click += (_, _) => click();
+        return b;
+    }
+
+    static Button Pill(string label, Brush back, Brush front) => new()
+    {
+        Content = label, FontFamily = Face, FontSize = 13, FontWeight = FontWeights.SemiBold, Padding = new Thickness(18, 8, 18, 8), Background = back, Foreground = front,
+        Cursor = Cursors.Hand, FocusVisualStyle = null, Template = Rounded(12),
+    };
+
+    // ------------------------------------------------------------------ checks
+
+    /// <summary>Press "Consenti" the way a program would (tests).</summary>
+    public void ClickAllow() => _allow.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+
+    /// <summary>Save what is drawn now as a PNG on a mid-tone background. Screenshots cannot show the island.</summary>
+    public void Save(string file)
+    {
+        Window.UpdateLayout();
+        var picture = new RenderTargetBitmap(1040, 920, 192, 192, PixelFormats.Pbgra32);
+        var back = new DrawingVisual();
+        using (var d = back.RenderOpen()) d.DrawRectangle(Solid(0x7C, 0x8A, 0x99), null, new Rect(0, 0, 520, 460));
+        picture.Render(back); picture.Render(_shell);
+        var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(picture));
+        using var f = File.Create(file); png.Save(f);
+    }
+}

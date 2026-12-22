@@ -1,0 +1,201 @@
+using System.Globalization;
+using System.Text;
+
+namespace OpusDive;
+
+/// <summary>One parsed command line. Target is an element number, or null.</summary>
+sealed record Command(string Verb, string Raw)
+{
+    public int? Id { get; init; }
+    public int X { get; init; }
+    public int Y { get; init; }
+    public int X2 { get; init; }
+    public int Y2 { get; init; }
+    public bool HasPoint { get; init; }
+    public string Text { get; init; } = "";
+    /// <summary>Topic of a note.</summary>
+    public string Topic { get; init; } = "";
+    public string Button { get; init; } = "left";
+    public int Count { get; init; } = 1;
+    public IReadOnlyList<ushort> Keys { get; init; } = [];
+    public bool Mutates => Verb is not ("say" or "done" or "wait" or "see" or "look" or "hard" or "note");
+}
+
+/// <summary>A command in words for the person watching. Typed text is not repeated.</summary>
+static class Plain
+{
+    public static string Describe(Command c, Func<int, string?>? name = null)
+    {
+        string on = c.Id is int id && name?.Invoke(id) is { Length: > 0 } n ? $" «{Cut(n)}»" : "";
+        return c.Verb switch
+        {
+            "press" => on.Length > 0 ? "Premo" + on : "Premo un elemento",
+            "click" => (c.Button == "right" ? "Clic destro" : c.Count > 1 ? "Doppio clic" : "Clic") + (on.Length > 0 ? " su" + on : ""),
+            "type" => "Scrivo il testo" + (on.Length > 0 ? " in" + on : ""),
+            "set" => on.Length > 0 ? "Compilo" + on : "Compilo un campo",
+            "key" => (c.Count > 1 ? "Tengo premuto " : "Tasti ") + c.Text,
+            "scroll" => c.Count > 0 ? "Scorro in alto" : "Scorro in basso",
+            "drag" => "Trascino",
+            "turn" => "Mi guardo intorno",
+            "open" => $"Apro {Cut(c.Text)}",
+            "url" => $"Apro {(Uri.TryCreate(c.Text, UriKind.Absolute, out var u) ? u.Host : Cut(c.Text))}",
+            "focus" => $"Passo a «{Cut(c.Text)}»",
+            "wait" => "Aspetto",
+            "say" => "Rispondo",
+            "note" => $"Prendo appunti su {Cut(c.Topic)}",
+            _ => Cut(c.Raw),
+        };
+    }
+
+    static string Cut(string s) { s = s.ReplaceLineEndings(" ").Trim(); return s.Length > 40 ? s[..40] + "…" : s; }
+}
+
+/// <summary>The small language Claude writes. Every line is validated here before anything runs.</summary>
+static class Parser
+{
+    public const string Help = """
+        press #N              activate an element (button, link, menu item, checkbox, tab)
+        click #N | click X Y  mouse click; add right, middle or double
+        type "text"           type at the keyboard focus
+        type #N "text"        focus element N, then type
+        set #N "text"         replace the whole content of a field
+        key ctrl+s            press a key or a chord
+        hold w 800            keep a key or chord down for that many milliseconds (games)
+        turn 300 -50          games only: turn the camera, right 300 and up 50 (mouse movement)
+        hold w+lmb 1500       lmb and rmb are the mouse buttons where the pointer is (games only)
+        scroll down 5         scroll up/down by notches; add #N or X Y to aim
+        drag X1 Y1 X2 Y2      drag with the left button
+        open "App name"       start or switch to an app
+        url "https://..."     open a web address in the default browser
+        focus "title part"    bring a window to the front
+        wait 300 | wait "txt" wait milliseconds, or until text appears
+        see                   get a screenshot next (only when the list is not enough)
+        say "text"            tell the user something
+        done "summary"        the task is complete
+        """;
+
+    static readonly HashSet<string> Verbs = ["press", "click", "type", "set", "key", "hold", "turn", "scroll", "drag", "open", "url", "focus", "wait", "see", "look", "say", "note", "done", "hard"];
+
+    /// <summary>True when the line does not even start like a command: a thought the model wrote down.</summary>
+    public static bool IsProse(string line) => !Verbs.Contains(line.Trim().Trim('`').Split(' ', 2)[0].ToLowerInvariant());
+
+    static readonly Dictionary<string, ushort> Vk = MakeKeys();
+
+    static Dictionary<string, ushort> MakeKeys()
+    {
+        var k = new Dictionary<string, ushort>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ctrl"] = 0xA2, ["control"] = 0xA2, ["shift"] = 0xA0, ["alt"] = 0xA4, ["win"] = 0x5B, ["enter"] = 0x0D, ["return"] = 0x0D,
+            ["tab"] = 0x09, ["esc"] = 0x1B, ["escape"] = 0x1B, ["space"] = 0x20, ["backspace"] = 0x08, ["delete"] = 0x2E, ["del"] = 0x2E,
+            ["insert"] = 0x2D, ["home"] = 0x24, ["end"] = 0x23, ["pageup"] = 0x21, ["pagedown"] = 0x22, ["left"] = 0x25, ["up"] = 0x26,
+            ["right"] = 0x27, ["down"] = 0x28, ["volumeup"] = 0xAF, ["volumedown"] = 0xAE, ["mute"] = 0xAD, ["playpause"] = 0xB3,
+            ["nexttrack"] = 0xB0, ["prevtrack"] = 0xB1, ["plus"] = 0xBB, ["="] = 0xBB, ["-"] = 0xBD, ["minus"] = 0xBD, [","] = 0xBC,
+            ["lmb"] = 1, ["rmb"] = 2, ["."] = 0xBE, ["/"] = 0xBF, [";"] = 0xBA, ["["] = 0xDB, ["]"] = 0xDD, ["\\"] = 0xDC, ["'"] = 0xDE, ["`"] = 0xC0,
+        };
+        for (char c = 'a'; c <= 'z'; c++) k[c.ToString()] = char.ToUpperInvariant(c);
+        for (char c = '0'; c <= '9'; c++) k[c.ToString()] = c;
+        for (int f = 1; f <= 12; f++) k["f" + f] = (ushort)(0x6F + f);
+        return k;
+    }
+
+    /// <summary>Parse a line. Returns null with a reason when it is not a valid command.</summary>
+    public static Command? Parse(string line, out string error)
+    {
+        error = "";
+        string raw = line.Trim().Trim('`');
+        var parts = Split(raw, out error);
+        if (parts == null) return null;
+        if (parts.Count == 0) { error = "empty line"; return null; }
+        string verb = parts[0].Text.ToLowerInvariant();
+        var a = parts.Skip(1).ToList();
+        int? id = null;
+        if (a.Count > 0 && !a[0].Quoted && a[0].Text.StartsWith('#'))
+        {
+            if (!int.TryParse(a[0].Text.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out int n)) { error = "bad element number"; return null; }
+            id = n; a.RemoveAt(0);
+        }
+        string? text = a.Where(p => p.Quoted).Select(p => p.Text).FirstOrDefault();
+        var words = a.Where(p => !p.Quoted).Select(p => p.Text.ToLowerInvariant()).ToList();
+        var nums = new List<int>();
+        foreach (var w in words) if (int.TryParse(w, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int n)) nums.Add(n);
+        var c = new Command(verb, raw) { Id = id, Text = text ?? "" };
+
+        switch (verb)
+        {
+            case "press" when id != null: return c;
+            case "click" when id != null || nums.Count >= 2:
+                return c with
+                {
+                    HasPoint = id == null, X = id == null ? nums[0] : 0, Y = id == null ? nums[1] : 0,
+                    Button = words.Contains("right") ? "right" : words.Contains("middle") ? "middle" : "left",
+                    Count = words.Contains("double") ? 2 : words.Contains("triple") ? 3 : 1,
+                };
+            case "type" when text is { Length: > 0 and <= 20000 }: return c;
+            case "set" when id != null && text is { Length: <= 20000 }: return c;
+            case "key" or "press" or "hold" when a.Count > 0:
+                var keys = new List<ushort>();
+                foreach (var part in a[0].Text.Split('+', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (!Vk.TryGetValue(part.Trim(), out ushort vk)) { error = $"unknown key {part}"; return null; }
+                    keys.Add(vk);
+                }
+                if (keys.Count is 0 or > 5) { error = "bad key chord"; return null; }
+                int ms = 1;
+                if (verb == "hold" && (a.Count != 2 || !int.TryParse(a[1].Text, NumberStyles.None, CultureInfo.InvariantCulture, out ms))) { error = "hold needs a key and milliseconds"; return null; }
+                return c with { Verb = "key", Keys = keys, Text = a[0].Text.ToLowerInvariant(), Count = verb == "hold" ? Math.Clamp(ms, 10, 5000) : 1 };
+            case "turn" when nums.Count == 2: return c with { X = Math.Clamp(nums[0], -5000, 5000), Y = Math.Clamp(nums[1], -5000, 5000) };
+            case "scroll" when words.Contains("up") || words.Contains("down"):
+                int notches = Math.Clamp(nums.Count is 1 or 3 ? nums[0] : 5, 1, 50);
+                bool aimed = nums.Count >= 2;
+                return c with { Count = words.Contains("up") ? notches : -notches, HasPoint = aimed, X = aimed ? nums[^2] : 0, Y = aimed ? nums[^1] : 0 };
+            case "drag" when nums.Count == 4:
+                return c with { X = nums[0], Y = nums[1], X2 = nums[2], Y2 = nums[3], HasPoint = true };
+            case "open" or "focus" when text is { Length: > 0 and <= 120 }: return c;
+            case "url" when text != null:
+                if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) { error = "url needs http or https"; return null; }
+                return c with { Text = uri.AbsoluteUri };
+            case "wait" when text != null: return c;
+            case "wait" when nums.Count == 1: return c with { Count = Math.Clamp(nums[0], 0, 10000) };
+            case "see" or "look": return c;
+            case "say" when text != null: return c;
+            case "note" when a.Count == 2 && a.All(p => p.Quoted && p.Text.Trim().Length > 0): return c with { Topic = a[0].Text, Text = a[1].Text };
+            case "done" or "hard": return c;
+        }
+        error = "not a valid command";
+        return null;
+    }
+
+    static List<(string Text, bool Quoted)>? Split(string s, out string error)
+    {
+        error = "";
+        var parts = new List<(string, bool)>();
+        int i = 0;
+        while (i < s.Length)
+        {
+            if (char.IsWhiteSpace(s[i])) { i++; continue; }
+            var sb = new StringBuilder();
+            if (s[i] == '"')
+            {
+                bool closed = false;
+                for (i++; i < s.Length; i++)
+                {
+                    if (s[i] == '\\' && i + 1 < s.Length)
+                    {
+                        i++;
+                        sb.Append(s[i] switch { 'n' => "\n", 't' => "\t", '"' => "\"", '\\' => "\\", var o => "\\" + o });
+                    }
+                    else if (s[i] == '"') { closed = true; i++; break; }
+                    else sb.Append(s[i]);
+                }
+                if (!closed) { error = "missing closing quote"; return null; }
+                parts.Add((sb.ToString(), true));
+            }
+            else
+            {
+                while (i < s.Length && !char.IsWhiteSpace(s[i])) sb.Append(s[i++]);
+                parts.Add((sb.ToString(), false));
+            }
+        }
+        return parts;
+    }
+}

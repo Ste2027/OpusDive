@@ -1,0 +1,114 @@
+using System.Runtime.InteropServices;
+
+namespace OpusDive;
+
+static class Program
+{
+    [DllImport("kernel32.dll")] static extern bool FreeConsole();
+
+    static int Main(string[] args)
+    {
+        try { if (args.Length == 0 || args[0] != "mcp") Console.OutputEncoding = System.Text.Encoding.UTF8; }
+        catch (System.IO.IOException) { } // started without a console
+        static IBrain Claude(Tier tier, string system) => new ClaudeCli(tier, system);
+        Apps.Warm();
+        switch (args.FirstOrDefault() ?? "panel")
+        {
+            case "mcp":
+                return Host.Run(async (_, engine) => { await Mcp.Serve(engine); return 0; });
+            case "run" when args.Length > 1:
+                return Host.Run(async (_, engine) =>
+                {
+                    await using var agent = new Agent(engine, Claude);
+                    agent.Ahead = Environment.GetEnvironmentVariable("OPUSDIVE_AHEAD") != "0"; // to compare
+                    if (Environment.GetEnvironmentVariable("OPUSDIVE_TRACE") == "1") agent.Trace = Console.Error.WriteLine;
+                    // Several quoted requests run one after the other and share the session memory.
+                    AgentResult r = null!;
+                    foreach (string request in args.Skip(1))
+                    {
+                        r = await agent.Run(request);
+                        Console.WriteLine($"{(r.Done ? "ok" : "ERR")}: {r.Summary}  [{r.Model}, {r.Turns} turns, {r.Steps} steps, first action {r.FirstActionMs:0} ms, total {r.Ms:0} ms]");
+                    }
+                    return r.Done ? 0 : 1;
+                });
+            case "act" when args.Length > 1:
+                return Host.Run((_, engine) => { Console.WriteLine(engine.Batch(args.Skip(1), false).Text); return Task.FromResult(0); });
+            case "look":
+                return Host.Run((_, engine) => { Console.WriteLine(engine.Ui.Describe(engine.Read(), true)); return Task.FromResult(0); });
+            case "doctor":
+                Console.WriteLine($"Claude Code CLI: {ClaudeCli.FindExe() ?? "missing"}");
+                Console.WriteLine(ClaudeCli.SignedIn() ? "Claude login: ok" : "Claude login: missing, run `claude auth login`");
+                Console.WriteLine($"Models: {string.Join(", ", Tier.All.Select(t => t.Label))}");
+                Console.WriteLine($"Local voice: {(Voice.Installed ? "ok" : "model missing")}");
+                Console.WriteLine($"Apps found: {(Apps.Match("notepad") != null ? "ok" : "none")}");
+                return 0;
+            case "transcribe" when args.Length > 1:
+                {
+                    var v = new Voice();
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    v.Warm().Wait();
+                    Console.WriteLine($"ready in {sw.ElapsedMilliseconds} ms on {Whisper.net.LibraryLoader.RuntimeOptions.LoadedLibrary}");
+                    foreach (string file in args.Skip(1))
+                    {
+                        var audio = Voice.ReadWav(file);
+                        sw.Restart();
+                        string text = Voice.HasSpeech(audio) ? v.Transcribe(audio).Result : "(no voice)";
+                        Console.WriteLine($"{sw.ElapsedMilliseconds,5} ms for {audio.Length / 16000.0:0.0} s: {text}   -> {Instant.Match(text) ?? Route.Pick(text).Tier.Label}");
+                    }
+                    return 0;
+                }
+            // Live check: a request, then a correction after some milliseconds, with the real Claude.
+            case "correct" when args.Length == 4:
+                return Host.Run(async (_, engine) =>
+                {
+                    await using var agent = new Agent(engine, Claude);
+                    var run = agent.Run(args[2]);
+                    await Task.Delay(int.Parse(args[1]));
+                    engine.Pause();
+                    await Task.Delay(700);
+                    bool taken = agent.Correct(args[3]);
+                    engine.Resume();
+                    var r = await run;
+                    Console.WriteLine($"correction {(taken ? "taken" : "too late")}; {(r.Done ? "ok" : "ERR")}: {r.Summary}  [{r.Model}, {r.Turns} turns, {r.Steps} steps, total {r.Ms:0} ms]");
+                    return r.Done ? 0 : 1;
+                });
+            case "test" when args.Length > 1: return Host.Run((host, engine) => Tests.Talk(host, engine, args[1]));
+            case "autostart":
+                if (args.Contains("on")) Autostart.On(); else if (args.Contains("off")) Autostart.Off();
+                Console.WriteLine($"Starts with Windows: {Autostart.Current ?? "no"}");
+                return 0;
+            case "mic":
+                {
+                    string name = Mic.Choose();
+                    Console.WriteLine($"Microphone: {(name.Length > 0 ? name : "none delivers sound")}");
+                    return name.Length > 0 ? 0 : 1;
+                }
+            case "gui" when args.Length > 1: return Host.Run((host, _) => Tests.Draw(host.Island, host.OnUi, args[1]));
+            case "fixture": return Fixture.Show();
+            case "bench": return Host.Run((_, engine) => Task.FromResult(Bench.Run(engine)));
+            case "test": return Host.Run(async (_, engine) => await Tests.Run(engine));
+            case "panel":
+                FreeConsole();
+                return Host.Run(async (host, engine) =>
+                {
+                    var quit = new TaskCompletionSource<int>();
+                    // One island at a time: a new one asks the old one to leave, so a fresh build never hides behind an old copy.
+                    using var leave = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\opusdive-panel-leave");
+                    using var alone = new Semaphore(1, 1, @"Local\opusdive-panel");
+                    bool mine = alone.WaitOne(0);
+                    if (!mine) { leave.Set(); mine = alone.WaitOne(5000); }
+                    leave.Reset();
+                    var wait = ThreadPool.RegisterWaitForSingleObject(leave, (_, _) => { engine.Stop("sostituito"); quit.TrySetResult(0); }, null, -1, true);
+                    await using var agent = new Agent(engine, Claude);
+                    host.OnUi(() => host.ShowPanel(agent, engine, args.Contains("quiet"), () => quit.TrySetResult(0)));
+                    await quit.Task;
+                    wait.Unregister(null);
+                    if (mine) alone.Release();
+                    return 0;
+                });
+            default:
+                Console.Error.WriteLine("opusdive [panel] | run \"request\" | mcp | look | act \"line\" ... | doctor | mic | autostart on|off | bench | test");
+                return 2;
+        }
+    }
+}
