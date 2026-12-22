@@ -15,12 +15,16 @@ sealed record Command(string Verb, string Raw)
     public int Rows { get; init; }
     public bool HasPoint { get; init; }
     public string Text { get; init; } = "";
+    /// <summary>Drawings: what kind, which points, which colour.</summary>
+    public string Kind { get; init; } = "";
+    public IReadOnlyList<int> Points { get; init; } = [];
+    public string Color { get; init; } = "";
     /// <summary>Topic of a note.</summary>
     public string Topic { get; init; } = "";
     public string Button { get; init; } = "left";
     public int Count { get; init; } = 1;
     public IReadOnlyList<ushort> Keys { get; init; } = [];
-    public bool Mutates => Verb is not ("say" or "done" or "wait" or "see" or "look" or "hard" or "note");
+    public bool Mutates => Verb is not ("say" or "done" or "wait" or "see" or "look" or "hard" or "note" or "draw");
 }
 
 /// <summary>A command in words for the person watching. Typed text is not repeated.</summary>
@@ -44,6 +48,7 @@ static class Plain
             "focus" => T("Passo a", "Switch to") + $" «{Cut(c.Text)}»",
             "snake" => T("Gioco a Snake", "Play Snake"),
             "wait" => T("Aspetto", "Wait"),
+            "draw" => c.Kind == "clear" ? T("Tolgo i disegni", "Wipe the drawings") : T("Indico", "Point at") + (on.Length > 0 ? on : T(" sullo schermo", " the screen")),
             "say" => T("Rispondo", "Answer"),
             "note" => T("Prendo appunti su ", "Take notes on ") + Cut(c.Topic),
             _ => Cut(c.Raw),
@@ -74,11 +79,16 @@ static class Parser
         focus "title part"    bring a window to the front
         wait 300 | wait "txt" wait milliseconds, or until text appears
         see                   get a screenshot next (only when the list is not enough)
+        draw circle #N "label"  mark something on the screen for the user: circle, box, arrow (points at it) or text
+        draw box X1 Y1 X2 Y2 "label"  the same with corners; an arrow goes from X1 Y1 to X2 Y2; text needs X Y; add red, green, blue or yellow
+        draw path X1 Y1 X2 Y2 X3 Y3 ...  a line through points
+        draw clear            wipe the drawings
         say "text"            tell the user something
         done "summary"        the task is complete
         """;
 
-    static readonly HashSet<string> Verbs = ["press", "click", "type", "set", "key", "hold", "turn", "scroll", "drag", "open", "url", "focus", "wait", "see", "look", "say", "note", "done", "hard", "snake"];
+    static readonly HashSet<string> Verbs = ["press", "click", "type", "set", "key", "hold", "turn", "scroll", "drag", "open", "url", "focus", "wait", "see", "look", "say", "note", "done", "hard", "snake", "draw"];
+    static readonly HashSet<string> Colors = ["red", "green", "blue", "yellow", "white", "black", "orange"];
 
     /// <summary>True when the line does not even start like a command: a thought the model wrote down.</summary>
     public static bool IsProse(string line) => !Verbs.Contains(line.Trim().Trim('`').Split(' ', 2)[0].ToLowerInvariant());
@@ -113,6 +123,8 @@ static class Parser
         string verb = parts[0].Text.ToLowerInvariant();
         var a = parts.Skip(1).ToList();
         int? id = null;
+        string kind = "";
+        if (verb == "draw" && a.Count > 0) { kind = a[0].Text.ToLowerInvariant(); a.RemoveAt(0); }
         if (a.Count > 0 && !a[0].Quoted && a[0].Text.StartsWith('#'))
         {
             if (!int.TryParse(a[0].Text.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out int n)) { error = "bad element number"; return null; }
@@ -163,6 +175,11 @@ static class Parser
             case "wait" when text != null: return c;
             case "wait" when nums.Count == 1: return c with { Count = Math.Clamp(nums[0], 0, 10000) };
             case "see" or "look": return c;
+            case "draw" when kind == "clear": return c with { Kind = kind };
+            case "draw" when kind is "circle" or "box" or "arrow" or "text" or "path" && (text?.Length ?? 0) <= 200:
+                bool enough = kind switch { "path" => id == null && nums.Count >= 4 && nums.Count % 2 == 0 && nums.Count <= 400, "text" => text is { Length: > 0 } && (id != null || nums.Count >= 2), _ => id != null || nums.Count == 4 };
+                if (!enough) { error = "draw needs #N or the right number of points"; return null; }
+                return c with { Kind = kind, Points = id == null ? nums : [], Color = words.FirstOrDefault(Colors.Contains) ?? "" };
             case "say" when text != null: return c;
             case "note" when a.Count == 2 && a.All(p => p.Quoted && p.Text.Trim().Length > 0): return c with { Topic = a[0].Text, Text = a[1].Text };
             case "done" or "hard": return c;

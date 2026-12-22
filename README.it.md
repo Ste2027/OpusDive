@@ -1,3 +1,5 @@
+<img src="docs/cover.png" alt="OpusDive. Claude guida il tuo PC Windows. Tu parla e basta." width="100%">
+
 # OpusDive
 
 [English](README.md) · **Italiano**
@@ -41,6 +43,10 @@ Altri comandi: `voice`, `block`, `unblock`, `doctor`, `mic`, `look`, `act "riga"
 ## Voce e modelli
 
 - Tieni premuto `Ctrl+Spazio`, parla, rilascia. Un tocco breve apre il campo di testo. L'isola mostra i passi, poi il risultato, e sparisce da sola. L'audio resta sul PC, a Claude arriva il testo.
+- **Ascolto continuo:** `Ctrl+Alt+V` (o il pulsante con le cuffie sull'isola) lascia acceso il microfono. Parla e basta, con una pausa dopo ogni richiesta. Resta in vista il segno "In ascolto". Lo spengono gli stessi tasti, la sua X, "basta" quando non sta lavorando, o dieci minuti senza richieste.
+- In entrambi i modi comincia mentre stai ancora parlando: con "Apri la calcolatrice e poi..." la calcolatrice si apre prima che tu finisca. I passi rischiosi aspettano la fine della frase.
+- Con l'ascolto continuo sente anche altre persone e i video. Claude ignora ciò che non è per lui, ma ogni frase consuma un po' del tuo piano e il suo testo arriva a Claude. Se altri parlano, meglio `Ctrl+Spazio`.
+- "Mostrami dove..." disegna sullo schermo: cerchi, riquadri, frecce, etichette. `Esc`, lo scorrimento o lo spostamento della finestra li tolgono.
 - Mentre Claude lavora, tieni premuto `Ctrl+Spazio` e correggilo ("no, l'altra finestra"). Si mette in pausa, poi riprende da dove è con la correzione. Con un tocco breve la scrivi. "Fermati" o "basta" chiudono il compito.
 - Il modello vocale sta in `models/ggml-large-v3-turbo-q5_0.bin` (Hugging Face, `ggerganov/whisper.cpp`).
 - Modello scelto dalla richiesta: Haiku (low) per azioni semplici, Sonnet (medium) per testi, giochi e compiti lunghi, Opus (high) per codice e progetti. Se il modello si blocca, passa al successivo.
@@ -106,10 +112,8 @@ node tests\mcp-smoke.mjs build\opusdive.exe
 Per arrivare alle funzioni di [Skydive](https://learn.chatgpt.com/docs/features/skydive), una alla volta:
 
 - istruzioni fisse tue, scorciatoia e velocità del mouse
-- disegni e note sullo schermo, per indicare le cose
 - ripresa da solo dopo che hai preso il mouse per un momento
-- ascolto continuo, senza tenere premuto un tasto
-- azioni che partono mentre stai ancora parlando
+- risposte a voce
 
 ## Crediti e licenza
 

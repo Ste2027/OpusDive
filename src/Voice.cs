@@ -29,6 +29,36 @@ sealed class Ear
     }
 }
 
+/// <summary>
+/// Finds phrases in sound that never ends. Loud is relative to the quietest parts of the last 15 s,
+/// so a fan or steady music does not count as a voice.
+/// </summary>
+sealed class Doorman
+{
+    const int Window = 300;
+    readonly Queue<float> _order = [];
+    readonly List<float> _sorted = [];
+    int _recent; // one bit per block, newest first
+
+    public bool Speaking { get; private set; }
+    /// <summary>Silence at the end of the phrase.</summary>
+    public int QuietMs { get; private set; }
+
+    public void Feed(float level)
+    {
+        _order.Enqueue(level);
+        int at = _sorted.BinarySearch(level);
+        _sorted.Insert(at < 0 ? ~at : at, level);
+        if (_order.Count > Window) _sorted.RemoveAt(_sorted.BinarySearch(_order.Dequeue()));
+        bool loud = _order.Count > 10 && level > Math.Max(0.003f, _sorted[_sorted.Count / 10] * 2.5f);
+        _recent = (_recent << 1 | (loud ? 1 : 0)) & 0x1F;
+        if (loud) QuietMs = 0; else QuietMs += 50;
+        if (!Speaking && int.PopCount(_recent) >= 3) Speaking = true;
+    }
+
+    public void Next() { Speaking = false; _recent = 0; }
+}
+
 /// <summary>Records a microphone as 16 kHz mono. The audio stays in memory and is dropped after use.</summary>
 sealed unsafe class Mic : IDisposable
 {
@@ -87,16 +117,40 @@ sealed unsafe class Mic : IDisposable
         return "";
     }
 
-    public Mic() : this(Chosen) { }
+    /// <summary>Set for a microphone that stays open: it keeps one second of sound until somebody speaks.</summary>
+    public Doorman? Door { get; }
+    /// <summary>Tests: this sound comes in instead of the microphone, at normal speed, then silence.</summary>
+    public static float[]? Play { get; set; }
 
-    Mic(string name)
+    public Mic(bool open = false) : this(Chosen, open) { }
+
+    Mic(string name, bool open = false)
     {
+        if (open) Door = new();
+        if (Play is { } sound)
+        {
+            _thread = new Thread(() => Pretend(sound)) { IsBackground = true };
+            _thread.Start();
+            return;
+        }
         int at = name.Length > 0 ? Names().IndexOf(name) : -1;
         var f = new WAVEFORMATEX { tag = 1, ch = 1, rate = Rate, bps = Rate * 2, align = 2, bits = 16 };
         int e = waveInOpen(out _h, at < 0 ? uint.MaxValue : (uint)at, &f, 0, 0, 0);
         if (e != 0) throw new InvalidOperationException(e is 2 or 6 ? Lang.T("Nessun microfono trovato.", "No microphone found.") : Lang.T($"Microfono non disponibile (errore {e}). Controlla Impostazioni > Privacy > Microfono.", $"Microphone not available (error {e}). Check Settings > Privacy > Microphone."));
         _thread = new Thread(Loop) { IsBackground = true, Priority = ThreadPriority.AboveNormal };
         _thread.Start();
+    }
+
+    void Pretend(float[] sound)
+    {
+        var block = stackalloc short[Block];
+        var clock = Stopwatch.StartNew();
+        for (int n = 0; !_stop; n++)
+        {
+            while (clock.ElapsedMilliseconds < n * 50 && !_stop) Thread.Sleep(3);
+            for (int i = 0; i < Block; i++) block[i] = (short)(n * Block + i < sound.Length ? sound[n * Block + i] * 32767 : Random.Shared.Next(-4, 5));
+            Take(block, Block);
+        }
     }
 
     void Loop()
@@ -130,14 +184,29 @@ sealed unsafe class Mic : IDisposable
         lock (_samples)
             for (int i = 0; i < n; i++) { float v = s[i] / 32768f; _samples.Add(v); sum += v * v; }
         Level = n > 0 ? (float)Math.Sqrt(sum / n) : 0;
-        _ear.Feed(Level);
+        if (Door == null) { _ear.Feed(Level); return; }
+        lock (_samples)
+        {
+            Door.Feed(Level);
+            if (!Door.Speaking && _samples.Count > Rate) _samples.RemoveRange(0, _samples.Count - Rate);
+        }
     }
 
-    /// <summary>Stop and return everything recorded.</summary>
+    public int Seconds { get { lock (_samples) return _samples.Count / Rate; } }
+
+    /// <summary>What was recorded so far.</summary>
+    public float[] Copy() { lock (_samples) return [.. _samples]; }
+
+    /// <summary>Everything recorded. The microphone closes, unless it is one that stays open: that one waits for the next phrase.</summary>
     public float[] Finish()
     {
-        Dispose();
-        lock (_samples) return [.. _samples];
+        if (Door == null) Dispose();
+        lock (_samples)
+        {
+            float[] all = [.. _samples];
+            if (Door != null) { _samples.Clear(); Door.Next(); }
+            return all;
+        }
     }
 
     public void Dispose() { _stop = true; _thread.Join(500); }
@@ -226,11 +295,14 @@ sealed partial class Voice
     }
 
     /// <summary>Is there a voice in it? On plain noise Whisper makes sentences up, and here a sentence is a command.</summary>
-    public static bool HasSpeech(float[] audio)
+    public static bool HasSpeech(float[] audio) => Quiet(audio) >= 0;
+
+    /// <summary>Milliseconds of silence at the end; -1 when there is no voice at all.</summary>
+    public static int Quiet(float[] audio)
     {
         var ear = new Ear();
         for (int i = 0; i + 800 <= audio.Length; i += 800) ear.Feed((float)Math.Sqrt(audio.AsSpan(i, 800).ToArray().Average(v => v * v)));
-        return ear.QuietMs >= 0;
+        return ear.QuietMs;
     }
 
     /// <summary>Read a 16 kHz mono 16-bit WAV file (tests).</summary>

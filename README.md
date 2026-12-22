@@ -1,3 +1,5 @@
+<img src="docs/cover.png" alt="OpusDive. Claude drives your Windows PC. You just talk." width="100%">
+
 # OpusDive
 
 **English** · [Italiano](README.it.md)
@@ -32,7 +34,11 @@ For voice, hold `Ctrl+Space`: the first time it asks to download the speech mode
 | One request | `build\opusdive.exe run "open Notepad and write hello"` | same |
 | Inside Claude (MCP) | `claude mcp add --scope user opusdive -- "<path>\build\opusdive.exe" mcp` | the open Claude session |
 
-- Hold `Ctrl+Space`, talk, release. A short tap opens a text box.
+- Two ways to talk:
+  - **Hold `Ctrl+Space`**, talk, release. A short tap opens a text box.
+  - **`Ctrl+Alt+V`** (or the headset button on the island) keeps the microphone on: just talk, with a pause after each request. A small "Listening" sign stays in sight. The same keys, its X, or "stop" while nothing is running turn it off, and so do ten minutes without a request.
+- Either way it starts while you are still talking: "Open the calculator, and then..." opens the calculator before you finish. Risky steps wait for the end of the sentence.
+- "Show me where..." makes it draw on the screen: circles, boxes, arrows, short labels. `Esc`, scrolling or moving the window removes them.
 - Hold it again while Claude works to correct it ("no, the other window"). It pauses, then goes on from there.
 - `Esc` stops everything. So does moving the mouse during an action.
 - `opusdive.exe autostart on|off` starts the island with Windows.
@@ -44,6 +50,7 @@ For voice, hold `Ctrl+Space`: the first time it asks to download the speech mode
 
 - **Picks the model by request:** Haiku for simple actions, Sonnet for text, games and long tasks, Opus for code and projects. A stuck model hands over to the next one. Force one with `/haiku`, `/sonnet` or `/opus`.
 - **Reads windows as text** through UI Automation, and sends a screenshot only when needed.
+- **Acts while you talk:** a clause counts when two transcripts in a row agree on it and the next clause has begun, or when you pause. In a 6.5 s recording the first action came after about 3 s.
 - **Plays games:** held keys, mouse look, and a queue. While a long move runs, Claude already plans the next one from the current picture. A move that changes nothing on the screen is given up after 0.9 s.
 - **Plays Snake by reflex:** Claude finds the board, then this PC steers by itself, without waiting for the model.
 - **Remembers:** the last 6 requests for 30 minutes, in memory only. What it learns about apps and games goes to plain text files in `notes`, which stay on your PC and out of git.
@@ -70,8 +77,8 @@ Taken from each project's own page on 22 December 2026. A dash means the page do
 | Saved routines | yes | – | – | – | yes | – |
 | List of blocked apps | yes | – | hides apps (Mac) | – | one-app mode | one-app mode (Mac) |
 | Live two-way voice | **no** | yes | yes | yes | yes | – |
-| Acts while you are still talking | **no** | yes | yes | – | yes | – |
-| Draws and points on the screen | **no** | yes | yes | yes | yes | yes |
+| Acts while you are still talking | yes | yes | yes | – | yes | – |
+| Draws and points on the screen | yes | yes | yes | yes | yes | yes |
 | Models | Claude only | OpenAI only | any | many | any | any |
 | Systems | Windows | Mac, Windows | Mac, Windows, Linux | Mac, Windows, Linux | Windows | Mac, Windows, Linux |
 
@@ -80,6 +87,8 @@ Taken from each project's own page on 22 December 2026. A dash means the page do
 - A decision in a game takes about 2.5 seconds. Reflex games are too fast for it, except Snake.
 - Apps without UI Automation work from screenshots only, which is slower.
 - You talk, it writes: there is no spoken answer and no live conversation yet.
+- With the microphone always on, it also hears other people and videos. Claude ignores what is not meant for it, but each such sentence uses a little of your plan, and its text goes to Claude. Hold `Ctrl+Space` instead when others are talking.
+- Clauses are recognized in Italian and English only. In other languages it starts when you pause.
 
 ## Safety
 
@@ -99,15 +108,13 @@ node tests\mcp-smoke.mjs build\opusdive.exe   needs Italian Windows (opens "Calc
 
 ## Roadmap
 
-Done: type or talk, correct it while it works, take over with the mouse, stop at any time, routines, blocked apps.
+Done: type or talk, correct it while it works, take over with the mouse, stop at any time, routines, blocked apps, continuous listening, acting while you talk, drawing on the screen.
 
 Next, one at a time, to match [Skydive](https://learn.chatgpt.com/docs/features/skydive):
 
 - your own standing instructions, shortcut and mouse speed
-- drawing and notes on the screen, to point at things
 - going on by itself after you took the mouse for a moment
-- continuous listening, without holding a key
-- starting to act while you are still talking
+- spoken answers
 
 ## Credits and license
 

@@ -51,6 +51,9 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
           look with turn (about 600 is a quarter turn at normal sensitivity: check it once), dig with hold lmb 1500, place or use with key rmb,
           hotbar 1 to 9, inventory e. Point the crosshair at a block before digging.
         - Play until the goal is reached or the game is over. If it is an online game that bans automated play, say so with done and do not play.
+        - The user asks where something is, how it works, or wants to be shown or taught: do not do it for them. Point with draw, a few marks at a time,
+          short labels in their language, "1", "2", "3" for steps in order, then done with one sentence. Prefer #N to X Y. Draw as well when a mark
+          helps your answer. Drawings are not in your screenshots; they go away by themselves when the window scrolls, moves or changes.
         - End with done "short result" once the result is visible or certain. Answer questions in done.
         - The user can correct you in the middle of a task. The newest correction wins over the request: go on from the current state, do not start over,
           and put back only what goes against it.
@@ -108,9 +111,63 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         }
     }
 
+    // ---- a request that starts before the user has finished saying it
+    bool _live, _talking;
+    string? _heard; // all words so far, not yet passed on
+    /// <summary>The microphone listens all the time, so not everything it hears is meant for Claude.</summary>
+    public bool OpenMic { get; set; }
+    /// <summary>Summary of a "request" that was not meant for Claude.</summary>
+    public const string NotForMe = "-";
+
+    /// <summary>The next Run gets only the beginning of a sentence; More brings the rest.</summary>
+    public void Talk() { lock (_talk) { (_live, _talking, _heard) = (true, true, null); } }
+
+    /// <summary>Everything said so far, from the first word. False when the task has ended meanwhile.</summary>
+    public bool More(string soFar, bool last)
+    {
+        lock (_talk)
+        {
+            if (!_live) return false;
+            if (Phrase.Turned(_heard ?? _asked, soFar)) _turn?.Cancel(); // "no, wait": what is being written now is out of date
+            (_heard, _talking) = (soFar, !last);
+            return true;
+        }
+    }
+
+    /// <summary>New words since `had`, or null when there are none. With `wait` it holds on until some come or the user is done.</summary>
+    async Task<string?> Next(string had, bool wait)
+    {
+        while (true)
+        {
+            lock (_talk)
+            {
+                if (_heard is { } h) { _heard = null; if (!Phrase.Same(h, had)) return h; }
+                if (!_talking || !wait) return null;
+            }
+            if (engine.Token.IsCancellationRequested) return null;
+            await Task.Delay(15);
+        }
+    }
+
+    const string Beginning = """
+        The user is still talking: this is only the beginning, and the rest follows by itself. Do now what is already complete and what the next
+        words can hardly change, such as opening the app. Never send, delete or finish anything yet. Then write done "short result".
+
+        """;
+
     public async Task<AgentResult> Run(string request, int maxTurns = 0)
     {
         AgentResult r;
+        engine.Talking = () => _talking;
+        try { r = await Start(request, maxTurns); }
+        finally { lock (_talk) (_live, _talking, _heard) = (false, false, null); }
+        return r;
+    }
+
+    async Task<AgentResult> Start(string request, int maxTurns)
+    {
+        AgentResult r;
+        if (_live && Routines.Find(request) != null) while (await Next(request, wait: true) is { } all) request = all;
         if (Routines.Manage(request) is { } told) return new(true, told, 0, 0, 0, null);
         if (Routines.SaveAs(request) is { } name)
         {
@@ -128,6 +185,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         try { r = await Work(request, maxTurns); }
         finally { lock (_talk) { _open = false; _turn = null; _fixes.Clear(); } }
         request = _asked;
+        if (r.Done && r.Summary == NotForMe) return r;
         if (r.Done && _steps.Count > 0) _lastDone = (request, [.. _steps.TakeLast(40)]);
         static string Cut(string s, int n) { s = s.ReplaceLineEndings(" "); return s.Length > n ? s[..n] + "…" : s; }
         _past.Add((DateTime.Now, Cut(request, 300), $"{(r.Done ? "done" : "not done")}: {Cut(r.Summary, 500)} (window: {Cut(Blocked.TitleOf(Native.GetForegroundWindow()), 80)})"));
@@ -153,12 +211,14 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         _asked = request;
         string front = Blocked.TitleOf(Native.GetForegroundWindow());
         bool game = Route.IsGame(request) || front.StartsWith("Minecraft", StringComparison.OrdinalIgnoreCase);
-        if (maxTurns == 0) maxTurns = game ? 400 : 60;
+        bool live = _live, own = maxTurns == 0;
+        if (own) maxTurns = game ? 400 : 60;
         engine.Game = game;
         var sw = Stopwatch.StartNew();
         engine.Reset();
         int steps = 0;
         double? first = null;
+        var history = new List<string>(); // what already ran, for a model that takes over
 
         if (Instant.Match(request) is { } quick)
         {
@@ -166,14 +226,21 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             engine.Human.Status(Plain.Describe(c));
             var r = engine.Run(c);
             if (r.Ok) _steps.Add(c.Raw);
-            return new(r.Ok, r.Ok ? Plain.Describe(c) : r.Note, 0, 1, sw.Elapsed.TotalMilliseconds, sw.Elapsed.TotalMilliseconds, Lang.T("istantaneo", "instant"));
+            double ms = sw.Elapsed.TotalMilliseconds;
+            if (!live || await Next(request, wait: true) is not { } rest)
+                return new(r.Ok && !engine.Token.IsCancellationRequested, engine.StopReason ?? (r.Ok ? Plain.Describe(c) : r.Note), 0, 1, ms, ms, Lang.T("istantaneo", "instant"));
+            // The user went on: Claude does the rest.
+            request = _asked = rest;
+            live = _talking;
+            history.Add($"{(r.Ok ? "ok" : "failed")}: {c.Raw}");
+            (steps, first) = (1, ms);
+            if (Route.IsGame(request)) { game = engine.Game = true; if (own) maxTurns = 400; }
         }
 
         (var tier, request, bool forced) = Route.Pick(request, game);
         if (game && Try != null) tier = Try(tier);
         string known = Past() + Notes.For(request, front) + _routine;
         var brain = Take(tier);
-        var history = new List<string>(); // what already ran, for a model that takes over
         int trouble = 0, since = 0;
         double latency = 2500; // from question to first line, averaged: tells when to ask for the next moves
         lock (_talk) { _fixes.Clear(); _open = true; }
@@ -181,6 +248,9 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         {
         engine.Ui.Forget();
         var feedback = new StringBuilder($"{known}User request: {request}\n\n");
+        if (OpenMic) feedback.Append($"An open microphone heard this. If it is plainly not meant for you, such as people talking to each other or a video, write only: done \"{NotForMe}\"\n");
+        if (history.Count > 0) feedback.Append($"Already run while the user was talking, do not repeat it:\n{string.Join('\n', history)}\n");
+        if (live) feedback.Append(Beginning);
         bool see = false; int stalls = 0;
         for (int turn = 1; turn <= maxTurns; turn++)
         {
@@ -205,7 +275,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             lock (_talk) { _turn = turnStop; if (_fixes.Count > 0) turnStop.Cancel(); }
             int before = history.Count;
             string? done = null, hard = null;
-            bool acted = false, failed = false, early = false;
+            bool acted = false, failed = false, early = false, later = false;
             int count = 0;
             var work = Task.Run(async () =>
             {
@@ -237,6 +307,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                     if (r.Ok && c.Mutates && c.Raw.Length <= 400) _steps.Add(c.Id is int n ? c.Raw.Replace("#" + n, $"\"{on}\"") : c.Raw);
                     history.Add($"{(r.Ok ? "ok" : "failed")}: {(c.Raw.Length > 160 && c.Verb != "say" ? c.Raw[..160] + "…" : c.Raw)}");
                     if (r.Ok && c.Mutates) { acted = true; first ??= sw.Elapsed.TotalMilliseconds; }
+                    later |= r.Note == Engine.Later;
                     if (!r.Ok) Fail($"failed: {c.Raw} ({r.Note}). Later lines did not run.\n");
                     else if (r.Note.Length > 0) lock (queue) feedback.Append($"{c.Raw}: {r.Note}\n");
                 }
@@ -292,12 +363,43 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             engine.WaitGo(); // the user may be talking right now: hear them out before calling it done
             if (engine.Token.IsCancellationRequested) return Stopped(turn);
             if (acted) engine.Settle();
+            if (live)
+            {
+                string? more = await Next(request, wait: done != null || later);
+                if (engine.Token.IsCancellationRequested) return Stopped(turn);
+                live = _talking;
+                if (more != null)
+                {
+                    request = _asked = more;
+                    if (!game && Route.IsGame(request)) { game = engine.Game = true; if (own) maxTurns = 400; }
+                    trouble = 0;
+                    if (!forced && Route.Pick(request, game).Tier is var better && better.Level > tier.Level)
+                    {
+                        await brain.DisposeAsync();
+                        brain = Take(tier = better);
+                        engine.Ui.Forget();
+                        feedback.Clear();
+                        feedback.Append($"{known}User request: {request}\n\nA faster model started while the user was still talking. Already run:\n{Log()}\n\n");
+                        since = 0;
+                    }
+                    else
+                    {
+                        if (history.Count > before) feedback.Append($"Run in this turn:\n{string.Join('\n', history.Skip(before))}\n");
+                        feedback.Append($"The user went on. {(live ? "Everything said so far" : "The complete request")}: \"{request}\". Do what is still missing, do not repeat what already ran, and put right what the new words change.\n");
+                    }
+                    if (live) feedback.Append(Beginning);
+                    continue;
+                }
+                if (!live && (done == null || later)) feedback.Append($"The user has finished talking. The complete request: \"{request}\". Go on.\n");
+                if (later) continue;
+            }
             if (Fixes(last: done != null && !failed) is { } fix)
             {
                 request += $" [correction: {fix}]";
                 _asked = request;
                 if (history.Count > before) feedback.Append($"Run in this turn:\n{string.Join('\n', history.Skip(before))}\n");
                 feedback.Append($"The user broke in and corrected you: \"{fix}\". The lines you wrote after that did not run. Go on with the correction.\n");
+                if (OpenMic) feedback.Append("An open microphone heard that. If it is plainly not meant for you, ignore it and go on as before.\n");
                 trouble = 0;
                 continue;
             }

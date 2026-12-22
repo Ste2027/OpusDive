@@ -236,6 +236,150 @@ static class Tests
         return _fail == 0 ? 0 : 1;
     }
 
+    /// <summary>
+    /// A played recording goes through the microphone code, once with the key held and once with the open microphone.
+    /// Prints when words were understood and when something happened, measured from the first word.
+    /// </summary>
+    public static async Task<int> Speak(Host host, Engine engine, string wav, bool open, Func<Tier, string, IBrain> make)
+    {
+        await using var agent = new Agent(engine, make);
+        var island = host.Island;
+        var clock = new Stopwatch();
+        agent.Trace = s => Console.WriteLine($"   {clock.Elapsed.TotalSeconds,5:0.0}s claude: {s}");
+        host.OnUi(() => host.ShowPanel(agent, engine, true, () => { }));
+        await Task.Delay(12000); // speech model and Claude get ready
+        var sound = Voice.ReadWav(wav);
+        double length = sound.Length / 16000.0;
+        Mic.Play = open ? [.. new float[32000], .. sound] : sound;
+        clock.Start();
+        host.OnUi(open ? host.ToggleOpen! : host.TalkDown!);
+        string last = "";
+        bool up = open;
+        double from = open ? 2 : 0, acted = -1;
+        for (bool worked = false; clock.Elapsed.TotalSeconds < 90; await Task.Delay(30))
+        {
+            double t = clock.Elapsed.TotalSeconds;
+            if (!up && t > length + 0.2) { up = true; host.OnUi(host.TalkUp!); Console.WriteLine($"   {t,5:0.0}s key released"); }
+            string now = "";
+            host.OnUi(() => now = $"{island.Now}{(island.Live ? " (mic)" : "")}: {island.Shown}");
+            if (now != last) Console.WriteLine($"   {t,5:0.0}s {last = now}");
+            worked |= now.StartsWith("Work");
+            if (worked && acted < 0) acted = t - from;
+            if (worked && now.StartsWith("Result")) break;
+        }
+        Console.WriteLine($"recording {length:0.0} s, task started at {acted:0.0} s, finished at {clock.Elapsed.TotalSeconds - from:0.0} s");
+        if (open) { await Task.Delay(300); host.OnUi(host.ToggleOpen!); }
+        return acted >= 0 ? 0 : 1;
+    }
+
+    /// <summary>Clauses, drawings and requests that start before the sentence ends.</summary>
+    static async Task NewChecks(Engine live, FakeHuman human)
+    {
+        Command? P(string s) => Parser.Parse(s, out _);
+        Check("draw at an element", P("draw circle #4 \"qui\" red") is { Verb: "draw", Kind: "circle", Id: 4, Text: "qui", Color: "red", Mutates: false });
+        Check("draw at points", P("draw arrow 10 20 300 40") is { Kind: "arrow", Points.Count: 4 } && P("draw path 1 2 3 4 5 6") is { Points.Count: 6 } && P("draw text 5 6 \"ciao\"") is { Kind: "text" });
+        Check("draw rejects nonsense", P("draw circle 10 20") == null && P("draw text #3") == null && P("draw path 1 2 3") == null && P("draw") == null && P("draw house #2") == null);
+
+        void S(string before, string now, int quiet, string? want) { string? got = Phrase.Settled(before, now, quiet); Check($"clause: {now}", got == want, got ?? "null"); }
+        S("Apri Chrome e cerca", "Apri Chrome e cerca gatti", 0, "Apri Chrome");
+        S("Apri Chrome", "Apri Chrome e cerca", 0, null);                       // the next clause has only just begun
+        S("Cerca gatti e cani", "Cerca gatti e cani su Google", 0, null);        // "e" inside a clause
+        S("Apri Chrome, no", "Apri Chrome, no aspetta apri Firefox", 0, null);
+        S("Apri Chrome no", "Apri Chrome no aspetta", 700, null);
+        S("Apri Spotify", "Apri Spotify.", 700, "Apri Spotify.");
+        S("Scrivi una mail a", "Scrivi una mail a", 900, null);
+        S("Apri", "Apri", 900, null);
+        S("Che ore sono", "Che ore sono?", 700, "Che ore sono?");
+        S("Senti Claude, apri il", "Senti Claude, apri il blocco note", 0, null);
+        S("Open Notepad and then write", "Open Notepad and then write hello", 0, "Open Notepad");
+        S("Apri il blocco note. Scrivi ciao", "Apri il blocco note. Scrivi ciao a tutti", 0, "Apri il blocco note.");
+        S("Apri il blocco note e scrivi ciao, poi salva", "Apri il blocco note e scrivi ciao, poi salva il file", 0, "Apri il blocco note e scrivi ciao");
+        Check("a change of mind is noticed", Phrase.Turned("Apri Chrome", "Apri Chrome, anzi no, Firefox") && !Phrase.Turned("Apri Chrome", "Apri Chrome e cerca gatti"));
+        Check("stop at the end of a sentence", Phrase.EndsInStop("Apri Chrome, no, basta.") && !Phrase.EndsInStop("Ferma la musica"));
+
+        // The open microphone finds phrases over a fan and over silence.
+        foreach (float room in new[] { 0.0002f, 0.01f })
+        {
+            var door = new Doorman(); int phrases = 0, blocks = 0;
+            for (int t = 0; t < 1200; t++)
+            {
+                bool voice = t is >= 300 and < 360 or >= 700 and < 900 && t % 10 < 8;
+                door.Feed((voice ? room + 0.05f : room) * (0.8f + Random.Shared.NextSingle() * 0.4f));
+                if (door.Speaking) blocks++;
+                if (door.Speaking && door.QuietMs >= 900) { phrases++; door.Next(); }
+            }
+            Check($"phrases found, room {room}", phrases == 2 && blocks is > 270 and < 320, $"{phrases} {blocks}");
+        }
+
+        // A task that begins with half a sentence.
+        int add = live.Ui.Find("Add one")!.Id, send = live.Ui.Find("Invia")!.Id;
+        async Task<(AgentResult R, List<string> Got)> Half(string[] replies, params (int Ms, string Text, bool Last)[] words)
+        {
+            Fixture.Front();
+            human.Asked.Clear();
+            var got = new List<string>(); int n = 0;
+            await using var agent = new Agent(live, (_, _) => new ScriptBrain(20, m => { got.Add(m); return replies[Math.Min(n++, replies.Length - 1)]; }));
+            agent.Talk();
+            var run = agent.Run("premi il pulsante");
+            foreach (var (ms, text, last) in words) { await Task.Delay(ms); agent.More(text, last); }
+            return (await run, got);
+        }
+        var (r, got) = await Half([$"press #{add}\ndone \"uno\"", $"press #{add}\ndone \"due\""], (900, "Premi il pulsante e premilo ancora", true));
+        Check("acts before the sentence ends, then on the rest", r is { Done: true, Summary: "due", Steps: 2 } && got.Count == 2 && got[0].Contains("still talking") && got[1].Contains("The complete request: \"Premi il pulsante e premilo ancora\"") && got[1].Contains($"press #{add}"), $"{r} {got.Count}");
+        (r, got) = await Half([$"press #{add}\ndone \"uno\""], (700, "Premi il pulsante.", true));
+        Check("no second question when nothing was added", r is { Done: true, Summary: "uno" } && got.Count == 1, $"{r} {got.Count}");
+        (r, got) = await Half([$"press #{send}\ndone \"x\"", "done \"fermo\""], (700, "Premi il pulsante, anzi no, lascialo", true));
+        Check("a risky step waits for the end of the sentence", r is { Done: true, Summary: "fermo" } && human.Asked.Count == 0 && got.Count == 2, $"{r} {human.Asked.Count}");
+        (r, got) = await Half([string.Concat(Enumerable.Repeat($"press #{add}\n", 60)) + "done \"x\"", "done \"cambiato\""], (700, "Premi il pulsante no aspetta", false), (300, "Premi il pulsante no aspetta lascia perdere quello", true));
+        Check("a change of mind breaks the reply off", r.Summary == "cambiato" && r.Steps < 40, $"{r}");
+    }
+
+    /// <summary>Drawings over the test window: they show, let clicks through and go away.</summary>
+    static async Task BoardChecks(Host host, string? picture)
+    {
+        T On<T>(Func<T> f) { T v = default!; host.OnUi(() => v = f()); return v; }
+        var engine = new Engine(host);
+        Fixture.Front();
+        engine.Reset();
+        engine.Read();
+        int add = engine.Ui.Find("Add one")!.Id, notes = engine.Ui.Find("Notes")!.Id;
+        var shot = engine.Screenshot();
+        nint front = Native.GetForegroundWindow();
+        foreach (string line in new[] { $"draw circle #{add} \"1. Premi qui\"", $"draw arrow #{notes} \"2. Poi scrivi qui\" blue", "draw box 60 120 420 300 \"Riquadro\" green", $"draw path 80 500 180 420 280 520 380 420 yellow", $"draw text 60 {shot.Height - 60} \"In fondo\" red" })
+            Check(line, engine.Run(Parser.Parse(line, out _)!) is { Ok: true } );
+        await Task.Delay(500);
+        Check("drawings are shown", On(() => host.Board.Count) >= 12, On(() => host.Board.Count).ToString());
+        Check("drawings do not take the keyboard", Native.GetForegroundWindow() == front);
+        var (x, y) = engine.Ui.Find(add)!.Center;
+        Check("clicks go through drawings", Native.WindowAt(x, y) == front);
+        if (picture != null) host.OnUi(() => { var png = new System.Windows.Media.Imaging.PngBitmapEncoder(); png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(host.Board.Picture()!)); using var f = System.IO.File.Create(picture); png.Save(f); });
+        Native.GetWindowRect(front, out var was);
+        Native.SetWindowPos(front, 0, was.L + 40, was.T, 0, 0, 0x1 | 0x4 | 0x10);
+        await Task.Delay(500);
+        Check("drawings go when the window moves", On(() => host.Board.Count) == 0);
+        engine.Read();
+        engine.Run(Parser.Parse($"draw box #{add}", out _)!);
+        await Task.Delay(300);
+        int before = On(() => host.Board.Count);
+        engine.Run(Parser.Parse("draw clear", out _)!);
+        await Task.Delay(100);
+        Check("draw clear", before == 2 && On(() => host.Board.Count) == 0, before.ToString());
+        Native.SetWindowPos(front, 0, was.L, was.T, 0, 0, 0x1 | 0x4 | 0x10);
+    }
+
+    /// <summary>Only the newest checks, quickly.</summary>
+    public static async Task<int> New(Host host, string? picture)
+    {
+        Lang.It = true;
+        var human = new FakeHuman(true);
+        var engine = new Engine(human);
+        using var app = Fixture.Start(engine);
+        try { await NewChecks(engine, human); await BoardChecks(host, picture); }
+        finally { try { app.Kill(); } catch (InvalidOperationException) { } }
+        Console.WriteLine($"{_pass} passed, {_fail} failed");
+        return _fail == 0 ? 0 : 1;
+    }
+
     /// <summary>Draw every state of the island to PNG files.</summary>
     public static async Task<int> Draw(Island island, Action<Action> ui, string folder)
     {
@@ -248,7 +392,11 @@ static class Tests
         }
         await Shot("1-ascolto", () => { island.Listen(true); island.Level(0.12f); });
         await Shot("1-correggi", () => { island.Listen(true, fix: true); island.Level(0.12f); });
-        await Shot("2-trascrivo", island.Transcribe);
+        await Shot("1-parole", () => { island.Listen(true); island.Level(0.12f); island.Hear("Apri Spotify e cerca una playlist per studiare senza parole"); });
+        await Shot("1-aperto", () => { island.Close(); island.Open = true; island.Level(0.12f); });
+        await Shot("2-trascrivo", () => { island.Open = false; island.Transcribe(); });
+        await Shot("2-agisce-e-ascolta", () => { island.Begin("Apri Spotify"); island.Live = true; island.Hear("Apri Spotify e cerca una playlist per"); island.Model("Haiku"); island.Step("Apro Spotify"); });
+        ui(() => island.Live = false);
         await Shot("3-scrivi", () => island.Type());
         await Shot("4-scritto", () => island.Box.Text = "Riassumi questa pagina e scrivi il riassunto nel blocco note");
         await Shot("5-lavoro", () => { island.Begin(Lang.T("Apri Spotify e premi play", "Open Spotify and press play")); island.Model("Haiku"); island.Step(Lang.T("Premo «Play»", "Press «Play»")); });

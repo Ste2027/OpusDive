@@ -23,6 +23,7 @@ static partial class Instant
         (@"(prossima|next) (canzone|traccia|song|track)", "key nexttrack"), (@"(canzone|traccia) precedente|previous (song|track)", "key prevtrack"),
         (@"(schermo intero|full ?screen)", "key f11"), (@"(mostra( il)? desktop|show( the)? desktop)", "key win+d"),
         (@"(invio|premi invio|press enter)", "key enter"),
+        (@"(cancella|togli|pulisci|leva)( tutti)?( i| gli)? (disegni|disegno|segni|scritte)|(clear|wipe|remove)( all)?( the)? drawings?", "draw clear"),
     }.Select(r => (new Regex("^(" + r.Item1 + ")$", RegexOptions.IgnoreCase | RegexOptions.Compiled), r.Item2))];
 
     [GeneratedRegex(@"^(apri|avvia|lancia|open|launch|start) (l'|il |la |lo |le |the )?(?<app>.+)$", RegexOptions.IgnoreCase)]

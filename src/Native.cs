@@ -236,6 +236,18 @@ static unsafe class Native
         return r.W < 80 || r.H < 60 ? m : r;
     }
 
+    [DllImport("user32.dll")] static extern nint MonitorFromPoint(POINT p, uint flags);
+    /// <summary>The monitor at a point, or the nearest one.</summary>
+    public static RECT MonitorAt(int x, int y)
+    {
+        var mi = new MONITORINFO { size = sizeof(MONITORINFO) };
+        GetMonitorInfoW(MonitorFromPoint(new POINT { X = x, Y = y }, 2), ref mi);
+        return mi.mon;
+    }
+
+    /// <summary>Let go of Ctrl for the apps although the user still holds it: with Ctrl down, typed text would turn into shortcuts.</summary>
+    public static void FreeCtrl() => Send([Vk(0xA2, true), Vk(0xA3, true)]);
+
     public static RECT MonitorOf(nint h)
     {
         var mi = new MONITORINFO { size = sizeof(MONITORINFO) };

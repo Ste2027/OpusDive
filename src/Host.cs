@@ -21,6 +21,8 @@ sealed class Host : IHuman
     readonly Application _app;
     readonly Window _pointer;
     readonly Island _island;
+    readonly Board _board;
+    volatile bool _holding; // the talk key is down and the recording runs
     readonly Native.HookProc _keyProc, _mouseProc; // kept alive: Windows calls them
     Engine? _engine;
     double _moved;
@@ -31,12 +33,15 @@ sealed class Host : IHuman
 
     public Application App => _app;
     public Island Island => _island;
+    public Board Board => _board;
     Action? OnTalkKeyUp;
     Func<bool>? OnEscape; // true when the key was used up
     /// <summary>Tests: the shortcut goes down and up, and what was "said".</summary>
     public Action? TalkDown { get; private set; }
     public Action? TalkUp => OnTalkKeyUp;
     public Func<float[]>? Recording { get; set; }
+    /// <summary>Switches the open microphone on or off.</summary>
+    public Action? ToggleOpen { get; private set; }
 
     Host()
     {
@@ -45,6 +50,8 @@ sealed class Host : IHuman
         _pointer = Bare(new Ellipse { Width = 26, Height = 26, Stroke = Accent, StrokeThickness = 4, Fill = new SolidColorBrush(Color.FromArgb(0x55, 0xD9, 0x77, 0x57)) });
         _pointer.Width = _pointer.Height = 30;
         Passive(_pointer); _pointer.Opacity = 0; _pointer.Show();
+        nint dot = new WindowInteropHelper(_pointer).Handle;
+        _board = new Board(h => h == _island.Handle || h == dot);
         _keyProc = OnKey; _mouseProc = OnMouse;
         nint mod = Native.GetModuleHandleW(null);
         if (Native.SetWindowsHookExW(13, _keyProc, mod, 0) == 0 || Native.SetWindowsHookExW(14, _mouseProc, mod, 0) == 0)
@@ -58,7 +65,7 @@ sealed class Host : IHuman
     };
 
     /// <summary>Tool window that never activates, is invisible to screen capture and lets clicks through.</summary>
-    static void Passive(Window w)
+    public static void Passive(Window w)
     {
         nint h = new WindowInteropHelper(w).EnsureHandle();
         Native.SetWindowLongW(h, -20, Native.GetWindowLongW(h, -20) | 0x80 | 0x08000000 | 0x20);
@@ -102,8 +109,11 @@ sealed class Host : IHuman
             if ((k.flags & 0x10) == 0 && k.vk == 0x1B)
             {
                 _engine?.Stop(T("fermato dall'utente (Esc)", "stopped by the user (Esc)"));
+                Ui(_board.Clear);
                 if (OnEscape?.Invoke() == true) return 1;
             }
+            // While the user holds the keys to talk, Claude may type: the held keys must not reach the app.
+            if (_holding && (k.flags & 0x10) == 0 && (k.vk is 0x20 or 0xA2 or 0xA3 or 0x11)) return 1;
         }
         else if (code >= 0 && OnTalkKeyUp != null && Marshal.PtrToStructure<Native.KBDLL>(l) is { vk: 0x20 or 0xA2 or 0xA3 or 0x11 } up && (up.flags & 0x10) == 0) OnTalkKeyUp();
         return Native.CallNextHookEx(0, code, w, l);
@@ -126,6 +136,7 @@ sealed class Host : IHuman
             }
             _last = m.pt;
         }
+        else if (code >= 0 && w == 0x20A) Ui(_board.Clear); // what the marks point at scrolls away
         else if (code >= 0 && (w == 0x201 || w == 0x202))
         {
             var m = Marshal.PtrToStructure<Native.MSLL>(l);
@@ -152,6 +163,8 @@ sealed class Host : IHuman
     });
 
     public void Model(string name) => Ui(() => _island.Model(name));
+
+    public void Draw(Sketch s) => Ui(() => _board.Add(s));
 
     public void Say(string text) => Ui(() => _island.Say(text));
 
@@ -221,14 +234,27 @@ sealed class Host : IHuman
 
         void Remember() { nint front = Native.GetForegroundWindow(); if (front != _island.Handle) target = front; }
 
-        async void Go(string request)
+        Mic? door = null;        // the microphone that stays open
+        bool early = false;      // the recording that runs has already started a task
+        string sent = "";        // the words that task got
+        long asked = 0;          // when the open microphone last heard a request
+        string heard = "";       // newest transcript of the recording
+        int covered = 0;         // up to which sample it goes
+        int take = 0;            // number of the recording
+        const int Slack = 1600;  // 0.1 s: loudness ends a little before or after the word
+
+        async void Go(string request, bool live = false, bool open = false)
         {
             request = request.Trim();
             if (request.Length == 0) return;
+            agent.OpenMic = open;
             if (busy) { _island.Box.Clear(); Amend(request); return; }
             busy = true;
+            if (live) agent.Talk();
+            _board.Clear();
             engine.Resume();
             _island.Begin(request);
+            _island.Live = live || door != null;
             _island.Box.Clear();
             // Give the keyboard back to the app the user was in, then act there.
             if (target != 0) Native.Activate(target);
@@ -236,13 +262,21 @@ sealed class Host : IHuman
             try { r = await Task.Run(() => agent.Run(request)); }
             catch (Exception e) { r = new(false, e.Message, 0, 0, 0, null); }
             busy = false;
+            if (r.Done && r.Summary == Agent.NotForMe) { _island.Close(); _ = Task.Run(() => agent.Warm(Tier.All[0])); if (next is { } later) { next = null; Go(later); } return; }
+            asked = Environment.TickCount64;
             string said = _island.Said;
             _island.Result(r.Done, (said.Length > 0 ? said + "\n" : "") + r.Summary, $"{(r.Model.Length > 0 ? r.Model + " · " : "")}{r.Ms / 1000:0.0} s");
             _ = Task.Run(() => agent.Warm(Tier.All[0]));
             if (next is { } more) { next = null; Go(more); }
         }
 
-        void Drop() { var m = mic; mic = null; m?.Dispose(); }
+        void Drop()
+        {
+            var m = mic; mic = null; take++;
+            early = _holding = false;
+            if (m == null) return;
+            if (m == door) m.Finish(); else m.Dispose();
+        }
 
         void Leave()
         {
@@ -253,27 +287,112 @@ sealed class Host : IHuman
             engine.Resume();
         }
 
+        void Follow(Mic m)
+        {
+            (early, sent, heard, covered) = (false, "", "", 0);
+            int mine = ++take;
+            if (Recording == null) _ = Loop();
+
+            // Transcribe again and again while the user talks. What is certain starts at once.
+            async Task Loop()
+            {
+                for (string before = ""; ; await Task.Delay(200))
+                {
+                    if (take != mine) return;
+                    float[] audio = m.Copy();
+                    int quiet = Voice.Quiet(audio), end = audio.Length - quiet * 16;
+                    if (quiet < 0 || audio.Length < 12800) continue;
+                    string now = heard;
+                    if (end > covered + Slack)
+                    {
+                        try { now = await Task.Run(() => voice.Transcribe(audio)); } catch (Exception) { return; } // Hear tells the user
+                        if (take != mine) return;
+                        if (now.Length == 0) continue;
+                        (heard, covered) = (now, end);
+                        if (m == door && !busy && _island.Now is Island.View.Open or Island.View.Result) _island.Listen(byKey: false);
+                        if (early || !busy) _island.Hear(now);
+                    }
+                    if ((early || !busy) && !Phrase.EndsInStop(now) && Phrase.Settled(before, now, quiet) is { } part && Phrase.Count(part) > Phrase.Count(sent))
+                    {
+                        sent = part;
+                        if (early) agent.More(part, last: false);
+                        else { early = true; Go(part, live: true, open: m == door); _island.Hear(now); }
+                    }
+                    before = now;
+                }
+            }
+        }
+
         async Task Hear()
         {
-            var m = mic; mic = null;
+            var m = mic; mic = null; take++;
             if (m == null) return;
+            bool was = early, open = m == door;
+            early = _holding = false;
             float[] audio = m.Finish();
             if (Recording != null) audio = Recording();
-            _island.Transcribe();
-            if (m.Dead && Recording == null)
+            int quiet = Voice.Quiet(audio);
+            // Often the last pass while talking already had every word.
+            string text = quiet >= 0 && Recording == null && audio.Length - quiet * 16 <= covered + Slack ? heard : "";
+            if (!was && !(open && busy)) _island.Transcribe();
+            if (m.Dead && !open && !was && Recording == null)
             {
                 // The device went silent or the default changed: look for one that works.
                 string now = await Task.Run(Mic.Choose);
                 Fail(now.Length > 0 ? T($"Il microfono era muto. Ora uso: {now}. Ripeti.", $"The microphone was silent. Now using: {now}. Say it again.") : T("Nessun microfono dà segnale. Controlla che non sia disattivato.", "No microphone delivers sound. Check that it is not muted."));
                 return;
             }
-            if (!Voice.HasSpeech(audio)) { Fail(T("Non ho sentito una voce. Microfono: ", "I heard no voice. Microphone: ") + (Mic.Chosen.Length > 0 ? Mic.Chosen : T("predefinito di Windows", "Windows default")) + "."); return; }
-            try
+            try { if (quiet >= 0 && text.Length == 0) text = await Task.Run(() => voice.Transcribe(audio)); }
+            catch (Exception e) when (!was) { Fail(T("Voce non disponibile: ", "Voice not available: ") + e.Message); return; }
+            catch (Exception) { } // the task goes on with the words it has
+            if (was)
             {
-                string text = await Task.Run(() => voice.Transcribe(audio));
-                if (text.Length == 0) Fail(T("Non ho capito, ripeti.", "I did not get that, say it again.")); else Go(text);
+                if (text.Length == 0) text = sent;
+                _island.Live = door != null;
+                if (Phrase.EndsInStop(text)) { engine.Stop(T("fermato dall'utente", "stopped by the user")); return; }
+                _island.Hear(text);
+                agent.More(text, last: true);
+                return;
             }
-            catch (Exception e) { Fail(T("Voce non disponibile: ", "Voice not available: ") + e.Message); }
+            if (open && !busy && Instant.IsStop(text)) { SwitchOpen(); return; }
+            if (open && (text.Length == 0 || Phrase.Count(text) < 2 && Instant.Match(text) == null && !Instant.IsStop(text))) { if (!busy) _island.Close(); return; } // a cough, a click, a single word
+            if (quiet < 0) { Fail(T("Non ho sentito una voce. Microfono: ", "I heard no voice. Microphone: ") + (Mic.Chosen.Length > 0 ? Mic.Chosen : T("predefinito di Windows", "Windows default")) + "."); return; }
+            if (text.Length == 0) Fail(T("Non ho capito, ripeti.", "I did not get that, say it again.")); else Go(text, open: open);
+        }
+
+        // The other way to talk: the microphone stays on and every phrase counts, until it is switched off.
+        async void SwitchOpen()
+        {
+            if (door is { } was)
+            {
+                if (mic == was) Drop();
+                door = null;
+                was.Dispose();
+                _island.Live = _island.Open = false;
+                if (_island.Now is Island.View.Listen or Island.View.Transcribe) _island.Close();
+                return;
+            }
+            if (!Voice.Installed) { OfferVoice(); return; }
+            Mic m;
+            try { door = m = new Mic(open: true); } catch (InvalidOperationException e) { Fail(e.Message); return; }
+            asked = Environment.TickCount64;
+            _island.Open = true;
+            if (_island.Now == Island.View.Work) _island.Live = true;
+            if (_island.Now == Island.View.Type) Leave();
+            while (door == m)
+            {
+                await Task.Delay(50);
+                if (door != m) return;
+                if (mic == null || mic == m) _island.Level(m.Level);
+                if (mic == null && (pressed.IsRunning || _island.Now is Island.View.Type or Island.View.Transcribe or Island.View.Ask) || mic != null && mic != m) { m.Finish(); continue; }
+                if (mic == null && m.Door!.Speaking) { mic = m; Follow(m); }
+                else if (mic == m && (m.Door!.QuietMs >= 1400 || m.Seconds > 40)) await Hear();
+                else if (mic == null && !busy && Environment.TickCount64 - asked > 600000)
+                {
+                    SwitchOpen();
+                    _island.Result(true, T("Dieci minuti senza richieste: ho spento il microfono. Ctrl+Alt+V lo riaccende.", "Ten minutes without a request: the microphone is off now. Ctrl+Alt+V turns it on again."), "");
+                }
+            }
         }
 
         // The speech model is large, so it is fetched only after a yes.
@@ -306,11 +425,14 @@ sealed class Host : IHuman
         bool Listen()
         {
             if (mic != null || _island.Now == Island.View.Transcribe) return false;
+            door?.Finish(); // the open microphone leaves this one to the key
             if (!Voice.Installed) { OfferVoice(); return false; }
             try { mic = new Mic(); return true; } catch (InvalidOperationException e) { Fail(e.Message); return false; }
         }
 
-        _island.Submit += Go;
+        _island.Submit += text => Go(text);
+        _island.OpenClicked += SwitchOpen;
+        ToggleOpen = SwitchOpen;
         _island.Cancel += Leave;
         _island.Quit += () => { engine.Stop(T("chiuso", "closed")); Drop(); quit(); };
         _island.ListenStop += async () => { if (!pressed.IsRunning) await Hear(); };
@@ -328,13 +450,14 @@ sealed class Host : IHuman
             if (!Listen()) return;
             _island.Listen(byKey: false, fix: busy);
             var m = mic!;
+            Follow(m);
             for (int t = 0; t < 30000 && mic == m && m.QuietMs < 800 && !(m.QuietMs < 0 && t > 6000); t += 50) { _island.Level(m.Level); await Task.Delay(50); }
             if (mic == m) await Hear();
         };
 
         OnEscape = () =>
         {
-            if (mic == null || _island.Now != Island.View.Listen) return false;
+            if (mic == null || !early && _island.Now != Island.View.Listen) return false;
             pressed.Reset();
             Ui(Leave); // not inside the hook: Windows drops slow hooks
             return true;
@@ -365,6 +488,13 @@ sealed class Host : IHuman
             await Task.Delay(350);
             if (mic != m || !pressed.IsRunning) return;
             _island.Listen(byKey: true, fix: busy);
+            if (!busy)
+            {
+                // Claude may start to type while the keys are still down.
+                _holding = true;
+                try { Native.FreeCtrl(); } catch (InvalidOperationException) { }
+            }
+            Follow(m);
             while (mic == m && pressed.IsRunning)
             {
                 _island.Level(m.Level);
@@ -381,9 +511,11 @@ sealed class Host : IHuman
         HwndSource.FromHwnd(handle)!.AddHook((nint h, int msg, nint w, nint l, ref bool handled) =>
         {
             if (msg == 0x0312 && w == id) { Hold(); handled = true; }
+            if (msg == 0x0312 && w == id + 1) { Remember(); SwitchOpen(); handled = true; }
             return 0;
         });
-        _app.Exit += (_, _) => Native.UnregisterHotKey(handle, id);
+        Native.RegisterHotKey(handle, id + 1, 0x1 | 0x2 | 0x4000, 0x56); // Ctrl+Alt+V; if another app has it, the island has a button
+        _app.Exit += (_, _) => { Native.UnregisterHotKey(handle, id); Native.UnregisterHotKey(handle, id + 1); };
         Remember();
         if (!quiet || note != null) _island.Type(note);
         // A first start without Claude Code would fail at the first request: say it now.

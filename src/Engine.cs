@@ -13,6 +13,7 @@ interface IHuman
     void Pointer(int x, int y);
     void Status(string text);
     void Say(string text);
+    void Draw(Sketch s) { }
     /// <summary>Name of the model at work.</summary>
     void Model(string name) { }
 }
@@ -36,6 +37,9 @@ sealed class Engine(IHuman human)
     /// <summary>Games read the keyboard once per frame: a tap must last longer than a frame.</summary>
     public bool Game { get; set; }
     public string? StopReason { get; private set; }
+    /// <summary>True while the user is in the middle of a sentence. Risky actions wait for its end.</summary>
+    public Func<bool> Talking { get; set; } = () => false;
+    public const string Later = "the user is still talking: this action has to wait for the end of the sentence";
     public CancellationToken Token { get { lock (_stopLock) return _stop.Token; } }
 
     /// <summary>Stop everything now. Called from the keyboard hook and the Stop button.</summary>
@@ -145,6 +149,7 @@ sealed class Engine(IHuman human)
             if (verdict == Verdict.Deny) return End(false, "refused: " + reason);
             if (verdict == Verdict.Confirm)
             {
+                if (Talking()) return End(false, Later);
                 if (!human.Confirm(Plain.Describe(c, _ => judged?.Name) + (c.Verb is "type" or "set" ? ":\n" + c.Text : ""), reason, Token)) return End(false, "the user said no");
                 if (!Native.Activate(front)) return End(false, "the window went away while asking");
             }
@@ -261,6 +266,7 @@ sealed class Engine(IHuman human)
                 }
                 if (Cut(true) is { Length: > 0 } cut) return cut;
                 throw new TimeoutException("the text did not appear within 8 s");
+            case "draw": human.Draw(Outline(c, t)); return "";
             case "say": human.Say(c.Text); return "";
             case "note": Notes.Add(c.Topic, c.Text); return "";
             default: return "";
@@ -274,6 +280,28 @@ sealed class Engine(IHuman human)
         if (_shot == null) throw new InvalidOperationException("take a screenshot with `see` before using X Y");
         if (x < 0 || y < 0 || x >= _shot.Width || y >= _shot.Height) throw new InvalidOperationException($"outside the {_shot.Width}x{_shot.Height} screenshot");
         return _shot.ToScreen(x, y);
+    }
+
+    /// <summary>A drawing in screen pixels. For an element, an arrow comes from the side that has room.</summary>
+    Sketch Outline(Command c, Element? t)
+    {
+        List<(int X, int Y)> p = [];
+        if (t != null)
+        {
+            var b = t.Box;
+            var m = Native.MonitorAt(t.Center.X, t.Center.Y);
+            if (t.Center.X < m.L || t.Center.X >= m.R || t.Center.Y < m.T || t.Center.Y >= m.B) throw new InvalidOperationException("the element is off the screen: scroll to it first");
+            bool below = b.B + 170 < m.B;
+            int side = t.Center.X + 160 < m.R ? 90 : -90;
+            p = c.Kind switch
+            {
+                "arrow" => [(t.Center.X + side, below ? b.B + 100 : b.T - 100), (t.Center.X, below ? b.B + 4 : b.T - 4)],
+                "text" => [(b.L, b.B + 6)],
+                _ => [(b.L, b.T), (b.R, b.B)],
+            };
+        }
+        else for (int i = 0; i + 1 < c.Points.Count; i += 2) p.Add(Point(c.Points[i], c.Points[i + 1]));
+        return new(c.Kind, p, c.Text, c.Color);
     }
 
     const int IdleMs = 900;

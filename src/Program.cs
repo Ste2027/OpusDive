@@ -78,6 +78,26 @@ static class Program
             case "speed" when args.Length > 1: return Speed.Run(args[1], Claude).GetAwaiter().GetResult();
             case "cut" when args.Length > 1: return Speed.Cut(args[1], Claude).GetAwaiter().GetResult(); // development: how long a broken-off reply takes to end
             case "test" when args.Length > 1: return Host.Run((host, engine) => Tests.Talk(host, engine, args[1]));
+            case "say" when args.Length > 1: return Host.Run((host, engine) => Tests.Speak(host, engine, args[1], args.Contains("open"), Claude)); // live check with a recording
+            // Development: what is understood at each moment while a recording is being spoken.
+            case "grow" when args.Length > 1:
+                {
+                    var v = new Voice();
+                    v.Warm().Wait();
+                    var all = Voice.ReadWav(args[1]);
+                    string before = "";
+                    for (int n = 8000; n <= all.Length; n += 8000)
+                    {
+                        var part = all[..n];
+                        var sw = System.Diagnostics.Stopwatch.StartNew();
+                        int quiet = Voice.Quiet(part);
+                        string now = quiet < 0 ? "" : v.Transcribe(part).Result;
+                        Console.WriteLine($"{n / 16000.0:0.0} s, quiet {quiet}, {sw.ElapsedMilliseconds} ms: {now}   => {Phrase.Settled(before, now, quiet)}");
+                        before = now;
+                    }
+                    return 0;
+                }
+            case "test-new": return Host.Run((host, _) => Tests.New(host, args.ElementAtOrDefault(1)));
             case "snake": return Tests.PlaySnake(args.Contains("show"));
             case "voice":
                 if (!Voice.Installed) Voice.Download(p => Console.Write($"\r{p}%"), default).GetAwaiter().GetResult();
@@ -102,7 +122,7 @@ static class Program
             case "gui" when args.Length > 1: return Host.Run((host, _) => Tests.Draw(host.Island, host.OnUi, args[1]));
             case "fixture": return Fixture.Show();
             case "bench": return Host.Run((_, engine) => Task.FromResult(Bench.Run(engine)));
-            case "test": return Host.Run(async (_, engine) => await Tests.Run(engine));
+            case "test": return Host.Run(async (host, engine) => Math.Max(await Tests.Run(engine), await Tests.New(host, null)));
             case "panel":
                 FreeConsole();
                 return Host.Run(async (host, engine) =>

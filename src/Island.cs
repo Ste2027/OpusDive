@@ -21,22 +21,22 @@ namespace OpusDive;
 /// </summary>
 sealed class Island
 {
-    public enum View { Hidden, Listen, Transcribe, Type, Work, Result, Ask }
+    public enum View { Hidden, Listen, Transcribe, Type, Work, Result, Ask, Open }
 
     static string T(string it, string en) => Lang.T(it, en);
     static Brush Solid(byte r, byte g, byte b, byte a = 255) { var x = new SolidColorBrush(Color.FromArgb(a, r, g, b)); x.Freeze(); return x; }
     static readonly Brush Ink = Solid(0xF4, 0xF1, 0xEA), Soft = Solid(0xB4, 0xAF, 0xA4), Paper = Solid(0x1B, 0x1A, 0x18), Edge = Solid(0x45, 0x42, 0x3C),
         Clay = Solid(0xD9, 0x77, 0x57), Good = Solid(0x8F, 0xC2, 0x7A), Bad = Solid(0xF0, 0x8F, 0x7E), Hover = Solid(0xFF, 0xFF, 0xFF, 0x1C);
     static readonly FontFamily Face = new("Segoe UI Variable Text, Segoe UI"), Icons = new("Segoe Fluent Icons, Segoe MDL2 Assets");
-    const string MicIcon = "\uE720", StopIcon = "\uE71A", CloseIcon = "\uE711", PowerIcon = "\uE7E8", OkIcon = "\uE73E", CopyIcon = "\uE8C8";
+    const string MicIcon = "\uE720", StopIcon = "\uE71A", CloseIcon = "\uE711", PowerIcon = "\uE7E8", OkIcon = "\uE73E", CopyIcon = "\uE8C8", OpenIcon = "\uE95B";
 
     readonly Border _shell;
     readonly Grid _slot = new();
     readonly Dictionary<View, FrameworkElement> _views = [];
     readonly DispatcherTimer _hide = new();
-    readonly ScaleTransform[] _wave = new ScaleTransform[5];
+    readonly ScaleTransform[] _wave = new ScaleTransform[5], _small = new ScaleTransform[5];
     readonly RotateTransform _spin = new();
-    readonly TextBlock _hint, _title, _said, _step, _model, _tier, _last, _mark, _summary, _foot, _action, _reason, _asks;
+    readonly TextBlock _hint, _title, _said, _step, _model, _tier, _last, _mark, _summary, _foot, _action, _reason, _asks, _hears, _live;
     readonly Button _halt, _allow, _copy;
     Action<bool>? _answer;
     long _armedAt;
@@ -52,19 +52,28 @@ sealed class Island
     public Func<bool> RealClick { get; set; } = () => false;
 
     public event Action<string>? Submit;
-    public event Action? MicClicked, ListenStop, Cancel, Quit;
+    public event Action? MicClicked, OpenClicked, ListenStop, Cancel, Quit;
 
     public Island()
     {
         // Listen
-        var bars = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Height = 20, Margin = new Thickness(0, 0, 10, 0) };
-        for (int i = 0; i < _wave.Length; i++)
+        static StackPanel Bars(ScaleTransform[] wave)
         {
-            _wave[i] = new ScaleTransform(1, 0.2);
-            bars.Children.Add(new Rectangle { Width = 3, Height = 20, RadiusX = 1.5, RadiusY = 1.5, Fill = Clay, Margin = new Thickness(0, 0, 3, 0), RenderTransform = _wave[i], RenderTransformOrigin = new Point(0.5, 0.5) });
+            var bars = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Height = 20, Margin = new Thickness(0, 0, 10, 0) };
+            for (int i = 0; i < wave.Length; i++)
+            {
+                wave[i] = new ScaleTransform(1, 0.2);
+                bars.Children.Add(new Rectangle { Width = 3, Height = 20, RadiusX = 1.5, RadiusY = 1.5, Fill = Clay, Margin = new Thickness(0, 0, 3, 0), RenderTransform = wave[i], RenderTransformOrigin = new Point(0.5, 0.5) });
+            }
+            return bars;
         }
         _hint = Text(12, Soft);
-        Add(View.Listen, 270, Row(bars, Text(14, Ink, T("Ti ascolto", "Listening")), Right(_hint)), () => ListenStop?.Invoke());
+        _hears = Text(14, Ink); _hears.TextTrimming = TextTrimming.CharacterEllipsis;
+        Add(View.Listen, 270, Row(Bars(_wave), _hears, Right(_hint)), () => ListenStop?.Invoke());
+
+        // Open: the microphone stays on. It must always be in sight, and one click ends it.
+        var off = Icon(CloseIcon, T("Spegni il microfono (Ctrl+Alt+V)", "Turn the microphone off (Ctrl+Alt+V)"), () => OpenClicked?.Invoke());
+        Add(View.Open, 206, Row(Bars(_small), Text(13, Ink, T("In ascolto", "Listening")), Right(off)));
 
         // Transcribe
         Add(View.Transcribe, 140, Row(Spinner(), Text(14, Ink, T("Trascrivo…", "Transcribing…"))));
@@ -93,18 +102,21 @@ sealed class Island
         Add(View.Type, 460, Column(
             Row(new Grid { Children = { ghost, Box } }, Right(Line(_tier,
                 Icon(MicIcon, T("Parla. L'audio resta sul PC.", "Talk. The audio stays on this PC."), () => MicClicked?.Invoke()),
+                Icon(OpenIcon, T("Ascolto continuo (Ctrl+Alt+V). L'audio resta sul PC.", "Keep listening (Ctrl+Alt+V). The audio stays on this PC."), () => OpenClicked?.Invoke()),
                 Icon(PowerIcon, T("Esci da OpusDive", "Quit OpusDive"), () => Quit?.Invoke())))),
             Scroll(_last, 160, new Thickness(3, 2, 8, 9))));
 
         // Work
         _title = Text(14, Ink); _title.TextTrimming = TextTrimming.CharacterEllipsis; _title.Margin = new Thickness(0, 0, 0, 6);
+        _live = Text(13, Clay, MicIcon); _live.FontFamily = Icons; _live.Margin = new Thickness(0, 0, 8, 6); _live.Visibility = Visibility.Collapsed;
+        AutomationProperties.SetName(_live, T("Ti ascolto", "Listening"));
         _said = Text(13, Ink); _said.TextWrapping = TextWrapping.Wrap; _said.Margin = new Thickness(0, 0, 0, 6);
         _step = Text(13, Soft); _step.TextTrimming = TextTrimming.CharacterEllipsis;
         _model = Text(12, Soft); _model.Margin = new Thickness(10, 0, 0, 0);
         // The host sees real clicks on this button through its mouse hook; the shape itself lets clicks through here.
         _halt = Icon(StopIcon, T("Ferma (Esc)", "Stop (Esc)"), () => { });
         _halt.Margin = new Thickness(8, 0, 0, 0);
-        var work = Column(_title, Scroll(_said, 160), Row(Spinner(), _step, Right(_model))); work.Margin = new Thickness(0, 6, 0, 7);
+        var work = Column(Row(_live, _title), Scroll(_said, 160), Row(Spinner(), _step, Right(_model))); work.Margin = new Thickness(0, 6, 0, 7);
         Add(View.Work, 400, Row(work, Right(_halt)));
 
         // Result
@@ -155,15 +167,38 @@ sealed class Island
         _hint.Text = !byKey ? (fix ? T("Esc ferma", "Esc stops") : T("Esc annulla", "Esc cancels")) : fix ? T("Rilascia per correggere", "Release to correct") : T("Rilascia per inviare", "Release to send");
         _views[View.Listen].Width = !byKey ? 226 : fix ? 292 : 270;
         _level = 0; Level(0);
+        _hears.Text = T("Ti ascolto", "Listening");
         Show(View.Listen);
     }
+
+    /// <summary>The words understood so far, while the user is still talking.</summary>
+    public void Hear(string words)
+    {
+        if (Now == View.Work) { _title.Text = words; Fold(_title); Fit(false); return; }
+        if (Now != View.Listen) return;
+        // The newest words matter: cut the old ones.
+        _hears.Text = words.Length > 44 ? "…" + words[^43..] : words;
+        _views[View.Listen].Width = 480;
+        Fit(false);
+    }
+
+    bool _open;
+    /// <summary>The microphone stays on: instead of hiding, the island shrinks to a small sign that says so.</summary>
+    public bool Open
+    {
+        get => _open;
+        set { _open = value; if (value && Now == View.Hidden) Show(View.Open); else if (!value && Now == View.Open) Close(); }
+    }
+
+    /// <summary>Show on the running task that the microphone hears.</summary>
+    public bool Live { get => _live.Visibility == Visibility.Visible; set => _live.Visibility = value ? Visibility.Visible : Visibility.Collapsed; }
 
     /// <summary>Loudness 0..1, about every 50 ms. The middle bars move most.</summary>
     public void Level(float loud)
     {
         _level = Math.Max(Math.Min(1, (float)Math.Sqrt(loud) * 2.6f), _level * 0.7f);
         double[] shape = [0.45, 0.8, 1, 0.7, 0.5];
-        for (int i = 0; i < _wave.Length; i++) _wave[i].ScaleY = Math.Clamp(_level * shape[i] * (0.8 + Random.Shared.NextDouble() * 0.4), 0.2, 1);
+        for (int i = 0; i < _wave.Length; i++) _wave[i].ScaleY = _small[i].ScaleY = Math.Clamp(_level * shape[i] * (0.8 + Random.Shared.NextDouble() * 0.4), 0.2, 1);
     }
 
     public void Transcribe() => Show(View.Transcribe);
@@ -192,7 +227,7 @@ sealed class Island
     }
 
     // The user is answering, talking or typing: progress must not take the island away from them.
-    bool Free => Now is View.Hidden or View.Work or View.Result;
+    bool Free => Now is View.Hidden or View.Open or View.Work or View.Result;
 
     /// <summary>Back to the task after the user talked, or to the question that was open. With `now`, that is the task from here on.</summary>
     public void Back(string? now = null)
@@ -210,6 +245,8 @@ sealed class Island
     }
 
     public string Said => _said.Text;
+    /// <summary>The main line of the view (tests).</summary>
+    public string Shown => Now switch { View.Listen => _hears.Text, View.Work => $"{_title.Text} | {_step.Text}", View.Result => _summary.Text, _ => "" };
 
     public void Result(bool ok, string summary, string foot)
     {
@@ -256,6 +293,7 @@ sealed class Island
     {
         _hide.Stop();
         if (Now == View.Hidden) return;
+        if (_open) { Show(View.Open); return; }
         Now = View.Hidden;
         var fade = new DoubleAnimation(0, Ms(130));
         fade.Completed += (_, _) => { if (Now == View.Hidden) { Spin(false); Window.Hide(); } };
@@ -273,7 +311,7 @@ sealed class Island
     void Show(View view)
     {
         _hide.Stop();
-        bool fresh = Now == View.Hidden, changed = Now != view;
+        bool fresh = Now == View.Hidden, move = fresh || Now == View.Open, changed = Now != view;
         Now = view;
         foreach (var t in new[] { _title, _said, _last, _foot }) Fold(t);
         if (changed)
@@ -287,7 +325,7 @@ sealed class Island
             _views[view].BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, Ms(fresh ? 0 : 160)));
             Spin(view is View.Work or View.Transcribe);
         }
-        if (fresh) Place();
+        if (move) Place(); // the user may work on another monitor by now
         if (!Window.IsVisible) Window.Show();
         Fit(fresh);
         if (fresh) _shell.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, Ms(110)));
