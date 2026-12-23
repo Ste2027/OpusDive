@@ -24,7 +24,7 @@ sealed record Command(string Verb, string Raw)
     public string Button { get; init; } = "left";
     public int Count { get; init; } = 1;
     public IReadOnlyList<ushort> Keys { get; init; } = [];
-    public bool Mutates => Verb is not ("say" or "done" or "wait" or "see" or "look" or "hard" or "note" or "draw");
+    public bool Mutates => Verb is not ("say" or "done" or "wait" or "see" or "look" or "hard" or "note" or "draw" or "when");
 }
 
 /// <summary>A command in words for the person watching. Typed text is not repeated.</summary>
@@ -48,6 +48,8 @@ static class Plain
             "focus" => T("Passo a", "Switch to") + $" «{Cut(c.Text)}»",
             "dash" => T("Gioco a Geometry Dash", "Play Geometry Dash"),
             "snake" => T("Gioco a Snake", "Play Snake"),
+            "when" => T("Preparo i riflessi", "Prepare the reflexes"),
+            "react" => T("Gioco di riflessi", "Play by reflex"),
             "wait" => T("Aspetto", "Wait"),
             "draw" => c.Kind == "clear" ? T("Tolgo i disegni", "Wipe the drawings") : T("Indico", "Point at") + (on.Length > 0 ? on : T(" sullo schermo", " the screen")),
             "say" => T("Rispondo", "Answer"),
@@ -89,7 +91,7 @@ static class Parser
         done "summary"        the task is complete
         """;
 
-    static readonly HashSet<string> Verbs = ["press", "click", "type", "set", "key", "hold", "turn", "scroll", "drag", "open", "url", "focus", "wait", "see", "look", "say", "note", "done", "hard", "snake", "dash", "draw"];
+    static readonly HashSet<string> Verbs = ["press", "click", "type", "set", "key", "hold", "turn", "scroll", "drag", "open", "url", "focus", "wait", "see", "look", "say", "note", "done", "hard", "snake", "dash", "draw", "when", "react"];
     static readonly HashSet<string> Extras = ["left", "right", "middle", "double", "triple", "smooth", "oval"];
     static readonly HashSet<string> Colors = ["red", "green", "blue", "yellow", "white", "black", "orange"];
 
@@ -114,6 +116,9 @@ static class Parser
         for (int f = 1; f <= 12; f++) k["f" + f] = (ushort)(0x6F + f);
         return k;
     }
+
+    /// <summary>Single keys that games use. No Enter, Esc, Delete, function keys or chords: nobody looks before a reflex presses.</summary>
+    static bool Reflexive(ushort vk) => vk is 1 or 2 or 0x20 or 0xA0 or >= 0x25 and <= 0x28 or >= 'A' and <= 'Z' or >= '0' and <= '9';
 
     /// <summary>Parse a line. Returns null with a reason when it is not a valid command.</summary>
     public static Command? Parse(string line, out string error)
@@ -174,6 +179,38 @@ static class Parser
                 return c with { X = nums[0], Y = nums[1], X2 = nums[^2], Y2 = nums[^1], HasPoint = true, Points = nums, Kind = words.Contains("oval") && nums.Count == 4 ? "oval" : words.Contains("smooth") ? "smooth" : "" };
             case "snake" when nums.Count is 4 or 6 && nums[2] > nums[0] && nums[3] > nums[1]:
                 return c with { X = nums[0], Y = nums[1], X2 = nums[2], Y2 = nums[3], HasPoint = true, Cols = nums.Count == 6 ? Math.Clamp(nums[4], 0, 120) : 0, Rows = nums.Count == 6 ? Math.Clamp(nums[5], 0, 120) : 0 };
+            case "when":
+                // when X1 Y1 X2 Y2 [left|right|top|bottom MS | colour] key K [MS] | jump K [MS] | hold K | click
+                int p = 0;
+                var box = new int[4];
+                for (; p < 4 && p < words.Count && int.TryParse(words[p], NumberStyles.None, CultureInfo.InvariantCulture, out box[p]); p++) ;
+                if (p < 4 || box[2] <= box[0] || box[3] <= box[1]) { error = "when needs the corners X1 Y1 X2 Y2 of a zone"; return null; }
+                c = c with { X = box[0], Y = box[1], X2 = box[2], Y2 = box[3], HasPoint = true };
+                string Next() => p < words.Count ? words[p++] : "";
+                string word = Next();
+                if (word is "left" or "right" or "top" or "bottom")
+                {
+                    if (!int.TryParse(Next(), NumberStyles.None, CultureInfo.InvariantCulture, out int lead)) { error = $"{word} needs the milliseconds before it arrives"; return null; }
+                    (c, word) = (c with { Kind = word, Cols = Math.Clamp(lead, 0, 3000) }, Next());
+                }
+                else if (Colors.Contains(word) || word.Length == 7 && word[0] == '#' && word[1..].All(char.IsAsciiHexDigit)) (c, word) = (c with { Color = word }, Next());
+                if (word == "click" && c.Kind.Length == 0 && p == words.Count) return c with { Button = "click" };
+                if (word is not ("key" or "hold" or "jump") || word == "hold" && c.Kind.Length > 0 || word == "jump" && c.Kind.Length == 0) { error = "when ends with key K, hold K or click; jump K needs an edge"; return null; }
+                string name = Next();
+                if (!Vk.TryGetValue(name, out ushort one) || !Reflexive(one)) { error = $"a reflex cannot press {name}"; return null; }
+                int len = word == "jump" ? 200 : 60;
+                if (word != "hold" && p < words.Count && !int.TryParse(Next(), NumberStyles.None, CultureInfo.InvariantCulture, out len) || p < words.Count) { error = "unexpected word after the key"; return null; }
+                return c with { Button = word, Keys = [one], Rows = Math.Clamp(len, 10, 3000) };
+            case "react" when words.Count > 0:
+                // react SECONDS [STILL] [again K]
+                ushort anew = 0;
+                if (words.Count >= 3 && words[^2] == "again")
+                {
+                    if (!Vk.TryGetValue(words[^1], out anew) || !Reflexive(anew) || anew is 1 or 2) { error = $"a reflex cannot press {words[^1]}"; return null; }
+                    words.RemoveRange(words.Count - 2, 2);
+                }
+                if (words.Count > 2 || !words.All(w => int.TryParse(w, NumberStyles.None, CultureInfo.InvariantCulture, out _))) break;
+                return c with { Count = Math.Clamp(nums[0], 1, 600), Cols = words.Count == 2 ? Math.Clamp(nums[1], 1, 60) : 0, Keys = anew != 0 ? [anew] : [] };
             case "dash" when text is { Length: > 0 and <= 60 }: return c with { Kind = words.Contains("play") ? "play" : "" };
             case "open" or "focus" when text is { Length: > 0 and <= 120 }: return c;
             case "url" when text != null:

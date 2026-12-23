@@ -10,6 +10,10 @@ Claude controlla il tuo PC Windows: parli o scrivi, lui usa mouse e tastiera. Sa
 
 <img src="docs/island.png" alt="L'isola: campo di testo, lavoro in corso, richiesta di permesso, risultato" width="560">
 
+[<img src="docs/dinosaur.gif" alt="Claude gioca al dinosauro di Chrome e arriva a 1.232 punti" width="100%">](docs/dinosaur.mp4)
+
+La richiesta era solo "apri il dinosauro di Chrome, mettilo a schermo intero e gioca per due minuti". Velocità reale, ingrandito da una registrazione a schermo intero, con il punteggio spostato più vicino. È la fine della migliore di cinque partite; [il video](docs/dinosaur.mp4) le mostra tutte (da 293 a 1.232 punti).
+
 **Stato:** versione iniziale, provata su un solo PC (Windows 11). L'isola è in italiano su Windows italiano, altrimenti in inglese (`OPUSDIVE_LANG=it` o `en` per scegliere).
 
 ## Installazione
@@ -76,7 +80,8 @@ Altri comandi: `voice`, `block`, `unblock`, `doctor`, `mic`, `look`, `act "riga"
 - Comandi `hold w 800` (tasto tenuto premuto), `hold lmb 1500` (tasto del mouse) e `turn 300 -50` (visuale): i due per il mouse valgono solo nei giochi. Fino a 400 turni per partita, `Esc` ferma.
 - Coda: mentre una mossa lunga è in corso, Claude guarda lo schermo e scrive già la prossima. L'isola mostra quante mosse sono in coda. Se una mossa fallisce, la coda si svuota. Una mossa che non cambia nulla sullo schermo viene lasciata dopo 0,9 s.
 - Snake: Claude trova il campo, poi guida il PC da solo, senza aspettare il modello.
-- Adatto a giochi a turni o lenti. Ogni decisione richiede circa 2,5 secondi: i giochi di riflessi restano troppo veloci, tranne Snake.
+- Riflessi: Claude scrive le regole (`when ZONA left 90 jump space`), poi `react 240 again space` le fa eseguire al PC, partita dopo partita, cercando da solo il tempo giusto. Dinosauro di Chrome su uno schermo a 280 Hz: 1.232 punti nel video, 2.122 con regole scritte da noi a mano. Nei giochi di prova: 10 ms tra la luce e il tasto, 60 note su 60 con errore medio di 1,5 ms, bersagli cliccati in 20 ms.
+- Ogni decisione di Claude richiede circa 2,5 secondi: restano fuori i giochi in cui ogni istante chiede un giudizio nuovo.
 
 ## Perché è veloce
 

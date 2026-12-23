@@ -48,6 +48,20 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
           without the page around it). Start the game in the same reply, with snake on the very next line: click the start button or level, then snake.
           No wait, look or see between them: snake itself waits for menus and countdowns, and three seconds later the snake is dead.
           The command ends when the snake stops. Never steer it yourself. Add COLS ROWS only when it could not find the board.
+        - Other games of quick reactions (runners, falling notes, reaction tests, targets to click) are too fast for you as well. Give this PC the rules, then let it play:
+          when X1 Y1 X2 Y2 left 90 jump space     a thing moving through the zone reaches its left edge in 90 ms: press until it is there (jumping over things)
+          when X1 Y1 X2 Y2 bottom 15 key d        the same with one press per thing (notes that must be hit on a line); edges: left, right, top, bottom
+          when X1 Y1 X2 Y2 green key space        a colour shows up: red, orange, yellow, green, blue, white, black or #RRGGBB
+          when X1 Y1 X2 Y2 click                  something shows up that is not background: click it. A colour may stand before click, too
+          when X1 Y1 X2 Y2 hold right             hold a key for as long as something is there
+          react 120                               play by these rules for up to 120 s; it ends by itself when the picture stands still for 2.5 s (react 60 8: for 8 s)
+          react 240 again space                   starts the game with that key, starts it anew after every game over, and finds the best milliseconds by itself.
+                                                  The best way for runners: no reply of yours can time as well. Use it whenever a key starts the game anew
+          The zone is the way the things come, not where the hero is: for a runner it begins right at the hero's nose, goes far to the side the things come
+          from, is as high as the hero (what flies above its head needs no jump), and ends just above the ground line. For notes it ends at the line where they must be hit. Keep the score, the hero
+          and moving scenery out of it. Write all rules, start the game (key space, a click) and put react on the very next line, all in one reply: no wait, look or see between them.
+          Afterwards you get a report; the score is in the picture. To play again with the same rules, write only react again. To change them, write all when lines new.
+        - Chrome's dinosaur game: open Chrome, key ctrl+l, type "chrome://dino", key enter. Space starts it and starts it again. The best score stands behind HI.
         - Pause a real-time game only when you must study or are in danger. Never write long waits: the player dies meanwhile.
         - Minecraft Java: key f3+esc pauses without a menu, key esc resumes. Walk with hold w 1500 (hold ctrl+w to run, w+space to jump up),
           look with turn (about 600 is a quarter turn at normal sensitivity: check it once), dig with hold lmb 1500, place or use with key rmb,

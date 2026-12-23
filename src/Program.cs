@@ -34,7 +34,7 @@ static class Program
                     return r.Done ? 0 : 1;
                 });
             case "act" when args.Length > 1:
-                return Host.Run((_, engine) => { Console.WriteLine(engine.Batch(args.Skip(1), false).Text); return Task.FromResult(0); });
+                return Host.Run((_, engine) => { engine.Game = Environment.GetEnvironmentVariable("OPUSDIVE_GAME") == "1"; if (engine.Game) { engine.Batch(args.Skip(1).Take(1), true); args = [.. args.Skip(1)]; } Console.WriteLine(engine.Batch(args.Skip(1), false).Text); return Task.FromResult(0); });
             case "look":
                 return Host.Run((_, engine) => { Console.WriteLine(engine.Ui.Describe(engine.Read(), true)); return Task.FromResult(0); });
             case "doctor":
@@ -124,6 +124,8 @@ static class Program
                     Console.WriteLine(engine.Batch([$"dash \"{args[1]}\"{(args.Contains("play") ? " play" : "")}"], false).Text);
                     return Task.FromResult(0);
                 });
+            case "reflex-test": return Tests.PlayReflexes(!args.Contains("quick")); // development: the same eyes on simulated games
+            case "reflex-bench": return Bench.Reflexes(args.Skip(1).ToArray()); // development: small games in a browser window
             case "dash-test": return Tests.PlayDash(true);
             case "snake": return Tests.PlaySnake(args.Contains("show"));
             case "voice":

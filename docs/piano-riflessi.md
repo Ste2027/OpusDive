@@ -18,21 +18,27 @@ Occhi e mani sono già veloci. Il ritardo è la decisione. Immagini più piccole
 
 ## Tappe
 
-### 1. Banco di prova
+### 1. Banco di prova (fatto)
+
+`opusdive.exe reflex-bench`. Luce: 10 ms. Note: 60 su 60, errore medio 1,5 ms. Bersagli: 20 ms.
 
 Una pagina locale con giochi piccoli: luce che si accende, ostacoli da saltare, palla da seguire, note a tempo. Misura il ritardo vero tra pixel e tasto.
 
 - **Fatto quando:** un comando stampa ritardo mediano, caso peggiore e punteggio di ogni gioco.
 - **Perché prima:** senza misura non si sa se le tappe dopo migliorano qualcosa.
 
-### 2. Regole "quando succede questo, premi quello"
+### 2. Regole "quando succede questo, premi quello" (fatto)
+
+Comandi `when` e `react`. Dinosauro di Chrome a 280 Hz: con regole scritte a mano tre partite da circa 500, 2.122 e 1.422 punti. Claude da solo, a schermo intero: cinque partite da 297, 419, 293, 493 e 1.232 punti. Obiettivo di 3 su 5 non ancora raggiunto.
 
 Nuovo comando per Claude, per esempio: quando in questa zona compare qualcosa di scuro, premi spazio. Più regole insieme, con pausa minima tra due pressioni e una condizione di fine.
 
 - **Giochi:** dinosauro di Chrome, tessere del piano, prove di riflessi, giochi a tempo semplici.
 - **Fatto quando:** reazione mediana sotto 30 ms sul banco di prova e dinosauro oltre 1.000 punti in 3 partite su 5.
 
-### 3. Anticipo
+### 3. Anticipo (in parte)
+
+La velocità viene misurata, e il PC trova da solo muso, testa e millisecondi giusti giocando più partite. Mancano Flappy Bird e la prova a velocità doppia.
 
 Il PC misura la velocità degli oggetti e il ritardo del gioco, poi preme prima invece che dopo. La taratura del ritardo esiste già nel giocatore di Geometry Dash.
 

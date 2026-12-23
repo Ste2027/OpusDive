@@ -151,6 +151,14 @@ static unsafe class Native
     /// <summary>One key down or up, for players that keep their own time.</summary>
     public static void Press(ushort vk, bool up) => Send([Vk(vk, up)]);
 
+    /// <summary>A click that lasts longer than one frame of a game.</summary>
+    public static void Tap(int x, int y)
+    {
+        Send([MoveTo(x, y), Mouse(0x2)]);
+        Thread.Sleep(12);
+        Send([Mouse(0x4)]);
+    }
+
     /// <summary>Hold keys down for a while, as games need. They are released even when the user stops.</summary>
     public static void Hold(IReadOnlyList<ushort> vks, int ms, CancellationToken ct)
     {
@@ -239,6 +247,15 @@ static unsafe class Native
         for (int i = 0; i < 30 && GetForegroundWindow() != h; i++) Thread.Sleep(5);
         return GetForegroundWindow() == h;
     }
+
+    [DllImport("user32.dll")] static extern bool ClientToScreen(nint h, ref POINT p);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern nint FindWindowExW(nint parent, nint after, string? cls, string? title);
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(nint h);
+    [DllImport("user32.dll")] static extern bool PostMessageW(nint h, uint m, nint w, nint l);
+    /// <summary>Where the content of a window begins on the screen, and its scaling.</summary>
+    public static (int X, int Y, double Zoom) Client(nint h) { var p = new POINT(); nint page = FindWindowExW(h, 0, "Chrome_RenderWidgetHostHWND", null); ClientToScreen(page != 0 ? page : h, ref p); return (p.X, p.Y, GetDpiForWindow(h) / 96.0); }
+    public static void Close(nint h) => PostMessageW(h, 0x10, 0, 0);
+
 
     /// <summary>The part of the screen that the front window covers: what moves elsewhere does not matter to the task.</summary>
     public static RECT FrontArea()

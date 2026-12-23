@@ -188,7 +188,7 @@ sealed class Engine(IHuman human)
             }
 
             bool buttons = c.Verb == "key" && c.Keys.Any(k => k is 1 or 2);
-            if ((buttons || c.Verb is "turn" or "snake" or "dash") && !Game) return End(false, "only for games; use click");
+            if ((buttons || c.Verb is "turn" or "snake" or "dash" or "when" or "react") && !Game) return End(false, "only for games; use click");
             // Name what a bare click or Enter would hit, so the safety rules see it too.
             if (target == null && c.Verb == "click") { var (hx, hy) = Point(c.X, c.Y); target = Probe(() => AutomationElement.FromPoint(new System.Windows.Point(hx, hy))); }
             Element? judged = target ?? (c.Verb == "key" && c.Keys.Count == 1 && c.Keys[0] is (0x0D or 0x20) ? Probe(() => AutomationElement.FocusedElement) : null);
@@ -301,6 +301,20 @@ sealed class Engine(IHuman human)
             case "snake":
                 var (p1, p2) = (Point(c.X, c.Y), Point(c.X2, c.Y2));
                 return Snake.Play(new Native.RECT { L = p1.X, T = p1.Y, R = p2.X, B = p2.Y }, c.Cols, c.Rows, Brief);
+            case "when":
+                if (_ran) { _rules.Clear(); _ran = false; }
+                if (_rules.Count >= 12) throw new InvalidOperationException("no more than 12 rules");
+                var (z1, z2) = (Point(c.X, c.Y), Point(c.X2, c.Y2));
+                if (z2.X - z1.X < 4 || z2.Y - z1.Y < 4) throw new InvalidOperationException("the zone is too small");
+                _rules.Add(new(new() { L = z1.X, T = z1.Y, R = z2.X, B = z2.Y }, c.Kind, c.Cols, c.Color, c.Button, c.Keys.FirstOrDefault(), c.Rows));
+                return "";
+            case "react":
+                if (_rules.Count == 0) throw new InvalidOperationException("write the rules first, with when");
+                foreach (var r in _rules) Judge(r);
+                _ran = true;
+                if (c.Keys.Count > 0) Judge(_rules[0] with { Act = "key", Key = c.Keys[0] });
+                string did = Reflexes.Play(_rules, c.Count * 1000, c.Cols > 0 ? c.Cols * 1000 : c.Keys.Count > 0 ? 1500 : 2500, Brief, c.Keys.FirstOrDefault(), human.Status);
+                return Cut(true) is { Length: > 0 } stop ? $"{stop}. {did}" : did;
             case "dash": return DashScreen.Play(c.Text, c.Kind == "play", human.Status, Brief);
             case "turn": Native.Turn(c.X, c.Y, Brief); return Cut(true);
             case "scroll":
@@ -328,6 +342,24 @@ sealed class Engine(IHuman human)
             case "note": Notes.Add(c.Topic, c.Text); return "";
             default: return "";
         }
+    }
+
+    readonly List<Rule> _rules = [];
+    bool _ran; // the rules stay for another try; a new `when` after that starts a new set
+
+    /// <summary>Nobody is asked while reflexes run, so what they could hit is checked before.</summary>
+    static void Judge(Rule r)
+    {
+        nint front = Native.GetForegroundWindow();
+        var hits = new List<(int X, int Y)>();
+        if (r.Act == "click") for (int i = 0; i < 25; i++) hits.Add((r.Zone.L + r.Zone.W * (i % 5 * 2 + 1) / 10, r.Zone.T + r.Zone.H * (i / 5 * 2 + 1) / 10));
+        var c = r.Act == "click" ? new Command("click", "") : new Command("key", "") { Keys = [r.Key] };
+        if (r.Key is 1 or 2) hits.Add(Native.Cursor());
+        var found = hits.Select(p => Probe(() => AutomationElement.FromPoint(new System.Windows.Point(p.X, p.Y)))).ToList();
+        if (hits.Count == 0) found.Add(Probe(() => AutomationElement.FocusedElement));
+        foreach (var e in found)
+            if (Gate.Check(c, e, Native.ProcessName(front), Native.Title(front), false) is { Verdict: not Verdict.Allow } no) throw new InvalidOperationException("refused: " + no.Reason);
+        if (hits.Count == 0 && FocusIsSecret()) throw new InvalidOperationException("refused: a password field has the focus");
     }
 
     string Cut(bool timed) => timed && Brief.IsCancellationRequested && !Token.IsCancellationRequested ? _yield ? "cut short: the user took the mouse" : "cut short: the user started to talk" : "";
@@ -409,7 +441,7 @@ sealed class Engine(IHuman human)
         return moved || Brief.IsCancellationRequested;
     }
 
-    static bool Moved(byte[] a, byte[] b)
+    public static bool Moved(byte[] a, byte[] b)
     {
         int n = 0;
         for (int i = 0; i < a.Length; i++) if ((i & 3) != 3 && Math.Abs(a[i] - b[i]) > 8 && ++n > 30) return true;

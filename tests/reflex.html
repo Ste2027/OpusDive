@@ -1,0 +1,46 @@
+<!doctype html><meta charset="utf-8"><title>reflex</title>
+<style>html,body{margin:0;background:#fff;overflow:hidden}canvas{display:block}</style><canvas id="c" width="900" height="400"></canvas>
+<script>
+// Small games for `opusdive reflex-bench`. #light, #jump, #jump-fast, #notes, #targets; the result goes into the window title.
+const c=document.getElementById('c'),g=c.getContext('2d'),mode=location.hash.slice(1),T=()=>performance.now();
+let seed=7;const rnd=()=>(seed=(seed*1103515245+12345)&0x7fffffff)/0x7fffffff;
+const end=r=>{document.title='result '+JSON.stringify(r)},fill=(k,x,y,w,h)=>{g.fillStyle=k;g.fillRect(x,y,w,h)};
+const stat=a=>{const s=[...a].sort((x,y)=>x-y);return{n:a.length,median:+s[s.length>>1]?.toFixed(1),worst:+s[s.length-1]?.toFixed(1)}};
+let start=T()+1500,over=false;document.title='ready';
+if(mode==='light'){ // press space when the lamp turns green
+  let on=0,next=start+1000,got=[],early=0;
+  addEventListener('keydown',e=>{const t=T();if(on){got.push(t-on);on=0;next=t+600+rnd()*1200}else early++});
+  (function f(){const t=T();if(!on&&t>=next){on=t}fill(on?'#2ecc40':'#c0392b',0,0,900,400);fill('#333',0,390,900,10);
+    if(got.length>=25){end({...stat(got),early});return}requestAnimationFrame(f)})();
+}
+if(mode.startsWith('jump')){ // the rules of Chrome's dinosaur: speed grows, a short press makes a lower jump
+  let speed=mode==='jump-fast'?11:6,x=0,y=0,v=0,air=false,obs=[],last=start,gap=500,night=0;const K=1/16.6667;
+  addEventListener('keydown',e=>{if(e.code==='Space'&&!air){air=true;v=-10-speed/10}});
+  addEventListener('keyup',e=>{if(air&&y<-30&&v<-5)v=-5});
+  (function f(){const t=T(),d=Math.min(50,Math.max(0,t-last))*K;last=t;
+    if(t>start&&!over){x+=speed*d;speed=Math.min(13,speed+0.001*d);if(air){y+=v*d;v+=0.6*d;if(y<-63&&v<-5)v=-5;if(y>=0){y=0;v=0;air=false}}
+      gap-=speed*d;if(gap<=0){const big=rnd()<.5,n=1+(rnd()*(speed>7?3:2)|0),w=(big?25:17)*n;obs.push({x:900,w,h:big?50:35});gap=w+(w*speed+72)*(1+rnd()*.5)}
+      obs.forEach(o=>o.x-=speed*d);obs=obs.filter(o=>o.x>-90);
+      for(const o of obs)if(o.x+4<50+40&&o.x+o.w-4>50+6&&300+y>300-o.h+5){over=true;setTimeout(()=>end({points:Math.round(x*.025),speed:+speed.toFixed(1),y:Math.round(y),v:+v.toFixed(1),dx:Math.round(o.x),w:o.w,h:o.h}),200)}
+      if(x*.025>=2500){over=true;end({points:2500,speed:+speed.toFixed(1)})}}
+    const dark=(x*.025%1400)>700,a=dark?'#202124':'#fff',b=dark?'#ddd':'#535353';fill(a,0,0,900,400);fill(b,0,290,900,1);
+    for(let i=0;i<9;i++)fill(b,(i*113-x%113+900)%900,294,6,1);
+    fill('#dadada',700-(x*.2)%900,120,46,13);fill(b,50,300-47+y,44,47);obs.forEach(o=>fill(b,o.x,300-o.h,o.w,o.h));
+    fill(b,820,20,Math.min(60,x*.001),8);if(!over)requestAnimationFrame(f)})();
+}
+if(mode==='notes'){ // four lanes; press d f j k when a note is on the line. 60 notes, two speeds
+  const keys=['KeyD','KeyF','KeyJ','KeyK'];let notes=[],got=[],extra=0,t0=start+1200;
+  for(let i=0,t=t0;i<60;i++){notes.push({t,l:rnd()*4|0,v:i<30?.35:.7});t+=230+rnd()*260+(i===29?1500:0)}
+  addEventListener('keydown',e=>{const t=T(),l=keys.indexOf(e.code),n=notes.filter(n=>!n.hit&&n.l===l).sort((a,b)=>Math.abs(a.t-t)-Math.abs(b.t-t))[0];
+    if(n&&Math.abs(n.t-t)<150){n.hit=true;got.push(t-n.t)}else extra++});
+  (function f(){const t=T();fill('#101018',0,0,900,400);for(let l=0;l<4;l++)fill('#2a2a3a',200+l*120,0,2,400);fill('#ddd',200,340,480,3);
+    for(const n of notes)if(!n.hit){const y=340-(n.t-t)*n.v;if(y>-30&&y<420)fill('#4fc3f7',215+n.l*120,y-24,90,24)}
+    if(t>notes[59].t+800){const m=got.reduce((a,b)=>a+b,0)/got.length;end({hit:got.length,of:60,extra,mean:+m.toFixed(1),off:stat(got.map(a=>Math.abs(a-m)))});return}requestAnimationFrame(f)})();
+}
+if(mode==='targets'){ // click the discs
+  let d=null,got=[],miss=0;const put=()=>d={x:60+rnd()*780,y:60+rnd()*280,r:14+rnd()*22,t:0};setTimeout(put,start-T());
+  addEventListener('mousedown',e=>{if(d&&d.t&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<=d.r){got.push(T()-d.t);d=null;setTimeout(put,250+rnd()*400)}else miss++});
+  (function f(){const t=T();fill('#f4f4f4',0,0,900,400);if(d){d.t=d.t||t;g.fillStyle='#e0452a';g.beginPath();g.arc(d.x,d.y,d.r,0,7);g.fill()}
+    if(got.length>=25){end({...stat(got),miss});return}requestAnimationFrame(f)})();
+}
+</script>

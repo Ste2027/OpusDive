@@ -10,6 +10,10 @@ Claude drives your Windows PC: you talk or type, it uses the mouse and keyboard.
 
 <img src="docs/island.png" alt="The island: text box, work in progress, request for permission, result" width="560">
 
+[<img src="docs/dinosaur.gif" alt="Claude plays Chrome's dinosaur game and reaches 1232 points" width="100%">](docs/dinosaur.mp4)
+
+The whole request was "open Chrome's dinosaur game, go full screen and play for two minutes". Real speed, enlarged from a full-screen recording, with the score moved closer. This is the end of the best of five games; [the film](docs/dinosaur.mp4) shows all five (293 to 1232 points).
+
 **Status:** early version, tested on one PC (Windows 11). The on-screen island speaks Italian on an Italian Windows and English elsewhere (`OPUSDIVE_LANG=en` or `it` overrides it).
 
 ## Install
@@ -62,6 +66,7 @@ For voice, hold `Ctrl+Space`: the first time it asks to download the speech mode
 - **Plays games:** held keys, mouse look, and a queue. While a long move runs, Claude already plans the next one from the current picture. A move that changes nothing on the screen is given up after 0.9 s.
 - **Draws in paint programs:** curves and ovals with the brush, fills, shading, and a look at the result before it says done. Opus takes over for 3D or realistic pictures (a donut in Paint took 44 seconds).
 - **Plays Snake by reflex:** Claude finds the board, then this PC steers by itself, without waiting for the model.
+- **Reacts by itself in fast games:** Claude writes rules ("when something comes from the right here, press space"), this PC carries them out. In small test games it pressed 10 ms after a light changed and hit 60 of 60 falling notes, 1.5 ms off on average (medians, one PC). In runners it plays round after round and finds the right timing by itself. Chrome's dinosaur game on a 280 Hz screen: 1232 points in the film above, 2122 with rules we wrote by hand.
 - **Remembers:** the last 6 requests for 30 minutes, in memory only. What it learns about apps and games goes to plain text files in `notes`, which stay on your PC and out of git.
 
 ## Benchmark
@@ -93,7 +98,7 @@ Taken from each project's own page on 22 December 2026. A dash means the page do
 
 ## Limits
 
-- A decision in a game takes about 2.5 seconds. Reflex games are too fast for it, except Snake.
+- A decision in a game takes about 2.5 seconds. Reflex games need rules that run on the PC (`when` and `react`): that works for runners, falling notes, targets and Snake, not for games where every moment needs a new judgement.
 - Apps without UI Automation work from screenshots only, which is slower.
 - You talk, it writes: there is no spoken answer and no live conversation yet.
 - With the microphone always on, it also hears other people and videos. Claude ignores what is not meant for it, but each such sentence uses a little of your plan, and its text goes to Claude. Hold `Ctrl+Space` instead when others are talking.

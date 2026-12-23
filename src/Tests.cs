@@ -681,6 +681,121 @@ static class Tests
         return 0;
     }
 
+    /// <summary>
+    /// A runner with the rules of Chrome's dinosaur, drawn at 60 pictures a second and looked at about 200 times a second, 12 ms late. Returns the points.
+    /// </summary>
+    static double RunJump(int seed, int lead, int tap, double most, double speed = 6)
+    {
+        const int W = 604, H = 53;
+        var rnd = new Random(seed);
+        var eyes = new Reflexes([new(new() { L = 0, T = 0, R = W, B = H }, "left", lead, "", "jump", 0x20, tap)]);
+        var things = new List<(double X, int W, int H)>();
+        var keys = new Queue<(double At, bool Up)>();
+        double x = 0, y = 0, v = 0, gap = 500, look = 0;
+        bool air = false;
+        var px = new byte[W * H * 4];
+        for (int f = 0; x * 0.025 < most; f++)
+        {
+            double ms = f * 1000 / 60.0;
+            while (keys.TryPeek(out var k) && k.At <= ms)
+            {
+                keys.Dequeue();
+                if (!k.Up && !air) (air, v) = (true, -10 - speed / 10);
+                if (k.Up && air && y < -30 && v < -5) v = -5;
+            }
+            x += speed; speed = Math.Min(13, speed + 0.001);
+            if (air) { y += v; v += 0.6; if (y < -63 && v < -5) v = -5; if (y >= 0) (y, v, air) = (0, 0, false); }
+            if ((gap -= speed) <= 0)
+            {
+                bool big = rnd.Next(2) == 0;
+                int n = 1 + rnd.Next(speed > 7 ? 3 : 2), w = (big ? 25 : 17) * n;
+                things.Add((804, w, big ? 50 : 35));
+                gap = w + (w * speed + 72) * (1 + rnd.NextDouble() * 0.5);
+            }
+            for (int i = 0; i < things.Count; i++) things[i] = things[i] with { X = things[i].X - speed };
+            things.RemoveAll(t => t.X < -190);
+            // The zone begins at 96, the runner stands from 50 to 94.
+            if (things.Any(t => t.X + 4 < -6 && t.X + t.W - 4 > -40 && y > -t.H + 5)) return x * 0.025;
+            bool dark = x * 0.025 % 1400 > 700;
+            byte ground = dark ? (byte)32 : (byte)255, ink = dark ? (byte)221 : (byte)83;
+            for (int i = 0; i < px.Length; i++) px[i] = ground;
+            foreach (var t in things)
+                for (int yy = Math.Max(0, 65 - t.H); yy < H; yy++)
+                    for (int xx = Math.Max(0, (int)t.X); xx < Math.Min(W, (int)t.X + t.W); xx++) { int i = (yy * W + xx) * 4; px[i] = px[i + 1] = px[i + 2] = ink; }
+            for (; look < ms + 1000 / 60.0; look += 5) eyes.See(px, look, (_, up) => keys.Enqueue((look + 12, up)), (_, _) => { });
+        }
+        return most;
+    }
+
+    public static int PlayReflexes(bool show)
+    {
+        if (show)
+            foreach (var (lead, tap) in new[] { (110, 80), (130, 80), (150, 80), (150, 100) })
+            {
+                var all = Enumerable.Range(1, 12).AsParallel().Select(s => RunJump(s, lead, tap, 1500)).Order().ToList();
+                Console.WriteLine($"lead {lead}, press {tap}: {string.Join(' ', all.Select(p => $"{p:0}"))}");
+            }
+        var runs = Enumerable.Range(2, 4).AsParallel().Select(s => RunJump(s, 130, 80, 350)).ToList();
+        Check("reflexes: a runner jumps", runs.Count(p => p >= 350) >= 3, string.Join(' ', runs));
+
+        // Small pictures by hand: background, then things.
+        static List<string> Look(Rule rule, params (double Ms, uint Ground, (int X, int Y, int W, int H, uint C)[] Things)[] frames)
+        {
+            var eyes = new Reflexes([rule]);
+            var a = eyes.Area;
+            var did = new List<string>();
+            foreach (var (ms, ground, things) in frames)
+            {
+                var px = new byte[a.W * a.H * 4];
+                for (int i = 0; i < a.W * a.H; i++)
+                {
+                    uint c = ground;
+                    foreach (var t in things) if (i % a.W >= t.X && i % a.W < t.X + t.W && i / a.W >= t.Y && i / a.W < t.Y + t.H) c = t.C;
+                    (px[i * 4], px[i * 4 + 1], px[i * 4 + 2]) = ((byte)c, (byte)(c >> 8), (byte)(c >> 16));
+                }
+                eyes.See(px, ms, (k, up) => did.Add($"{(char)k}{(up ? '-' : '+')}{ms}"), (x, y) => did.Add($"{x},{y}@{ms}"));
+            }
+            eyes.Release((k, _) => did.Add($"{(char)k}-"));
+            return did;
+        }
+        var zone = new Native.RECT { L = 100, T = 50, R = 300, B = 150 };
+        const uint White = 0xffffff, Dark = 0x333333, Red = 0xd03020, Green = 0x30c040;
+        var none = Array.Empty<(int, int, int, int, uint)>();
+        (int, int, int, int, uint)[] At(int x, int y, uint c = Dark) => [(x, y, 20, 20, c)];
+        Check("reflexes: something shows up, once", Look(new(zone, "", 0, "", "key", 'A', 50), (0, White, none), (10, White, At(50, 50)), (20, White, At(60, 50)), (70, White, At(60, 50)), (80, White, none), (90, White, At(5, 5))).SequenceEqual(["A+10", "A-70", "A+90", "A-"]));
+        Check("reflexes: hold while it is there", Look(new(zone, "", 0, "", "hold", 'A', 50), (0, White, none), (10, White, At(50, 50)), (200, White, At(50, 50)), (210, White, none)).SequenceEqual(["A+10", "A-210"]));
+        Check("reflexes: a colour", Look(new(zone, "", 0, "green", "key", 'A', 50), (0, Red, none), (10, Red, At(5, 5, Dark)), (20, Green, none)).SequenceEqual(["A+20", "A-"]));
+        Check("reflexes: click the thing, then the other one", Look(new(zone, "", 0, "", "click", 0, 0), (0, White, none), (10, White, [(40, 40, 20, 20, Dark), (150, 10, 10, 10, Dark)]), (20, White, [(40, 40, 20, 20, Dark), (150, 10, 10, 10, Dark)]), (30, White, [(40, 40, 20, 20, Dark)])) is [var one, var two] && int.Parse(one[..3]) is >= 145 and <= 155 && int.Parse(two[..3]) is >= 250 and <= 260);
+        // 500 pixels per second towards the left edge: 50 ms away at 25 pixels.
+        var way = Enumerable.Range(0, 80).Select(i => (i * 5.0, White, At(Math.Max(-30, 190 - i * 5 / 2), 60))).ToArray();
+        var hit = Look(new(zone, "left", 50, "", "key", 'A', 50), way);
+        Check("reflexes: ahead of its arrival, once", hit.Count == 2 && double.Parse(hit[0][2..]) is >= 320 and <= 340, string.Join(' ', hit));
+        Check("reflexes: scenery that stands still", Look(new(zone, "left", 500, "", "key", 'A', 50), [.. Enumerable.Range(0, 60).Select(i => (i * 5.0, White, At(20, 60)))]).Count == 0);
+        // The zone begins 30 pixels in front of the hero, then 15 pixels inside it. Things pass by.
+        foreach (int begin in new[] { 130, 85 })
+        {
+            var nose = new Reflexes.Nose(new(new() { L = begin, T = 92, R = begin + 300, B = 140 }, "left", 100, "", "jump", 0x20, 80), new() { L = 0, T = 0, R = 900, B = 500 });
+            var b = nose.Area;
+            for (int f = 0; f < 60; f++)
+            {
+                var px = new byte[b.W * b.H * 4];
+                Array.Fill(px, (byte)255);
+                foreach (var (l, r, t, u) in new[] { (60, 100, 100, 138), (400 - f * 8, 420 - f * 8, 105, 138), (500 - f * 9, 540 - f * 9, 80, 97) })
+                    for (int y = Math.Max(b.T, t); y < u; y++) for (int x = Math.Max(b.L, l); x < Math.Min(b.R, r); x++) { int i = ((y - b.T) * b.W + x - b.L) * 4; px[i] = px[i + 1] = px[i + 2] = 60; }
+                nose.See(px, f * 16);
+            }
+            Check($"reflexes: the zone moves to the nose, from {begin}", nose.Zone() is { L: >= 100 and <= 104, T: >= 100 and <= 103, R: var far } && far == begin + 300, $"{nose.Zone()?.L} {nose.Zone()?.T}");
+        }
+        // A game that wants a shift of -90, with luck in every round.
+        var luck = new Random(3);
+        var tuner = new Reflexes.Tuner();
+        var last = 0;
+        for (int i = 0; i < 24; i++) { last = tuner.Next(); tuner.Add(last, Math.Max(3, 60 - Math.Abs(last + 90)) * (0.6 + luck.NextDouble() * 0.8)); }
+        Check("reflexes: finds the timing by playing", tuner.Seen.MaxBy(t => t.Rounds).Shift is >= -110 and <= -70 && Math.Abs(last + 90) <= 30, string.Join(", ", tuner.Seen));
+        Check("colour names", Reflexes.Is(0x2ecc40, "green") && Reflexes.Is(0xe0452a, "red") && Reflexes.Is(0x4fc3f7, "blue") && Reflexes.Is(0xffd800, "yellow") && !Reflexes.Is(0x808080, "green") && Reflexes.Is(0x102030, "#122030"));
+        return 0;
+    }
+
     public static int PlaySnake(bool show)
     {
         (string, Func<int, (int, string)>)[] looks =
@@ -806,6 +921,9 @@ static class Tests
         }
         finally { Blocked.FilePath = list; Routines.Folder = saved; System.IO.Directory.Delete(tmp, true); }
         PlaySnake(false);
+        PlayReflexes(false);
+        Check("when parses", P("when 100 50 400 90 left 130 jump space") is { Kind: "left", Cols: 130, Button: "jump", Rows: 200, X2: 400 } && P("when 1 2 30 40 green key f 90") is { Color: "green", Rows: 90 } && P("when 1 2 30 40 #2ecc40 click") is { Color: "#2ecc40", Button: "click" } && P("when 1 2 30 40 hold right") is { Button: "hold" } && P("react 120") is { Count: 120, Cols: 0 } && P("react 60 8") is { Cols: 8 } && P("react 240 again space") is { Count: 240, Cols: 0, Keys: [0x20] } && P("react 240 3 again up") is { Cols: 3, Keys: [0x26] });
+        Check("when refuses", new[] { "when 1 2 30 40 key enter", "when 1 2 30 40 key ctrl+w", "when 1 2 30 40 key delete", "when 1 2 30 40 key esc", "when 30 2 1 40 key a", "when 1 2 30 key a", "when 1 2 30 40 jump space", "when 1 2 30 40 left jump space", "when 1 2 30 40 click now", "react", "react now", "react 60 again enter", "react again space", "react 60 8 9" }.All(l => P(l) == null));
         Check("snake parses", P("snake 100 80 500 480 20 20") is { Cols: 20, Rows: 20, X2: 500 } && P("snake 100 80 500 480") is { Cols: 0 } && P("snake 5 5 1 1") == null);
         Check("route game", M("gioca a 2048") == "Sonnet" && Route.IsGame("prova a giocare a scacchi") && !Route.IsGame("apri il gioco"));
         Check("route forced", Route.Pick("/opus apri spotify") is { Tier.Name: "Opus", Request: "apri spotify", Forced: true });
@@ -1068,6 +1186,47 @@ static class Tests
 
 static class Bench
 {
+    /// <summary>Plays the small games of tests\\reflex.html with fixed rules, in a browser window with its own empty profile. Arguments: names of games.</summary>
+    public static int Reflexes(string[] only)
+    {
+        string? page = new[] { AppContext.BaseDirectory, Environment.CurrentDirectory }.SelectMany(d => new[] { d, System.IO.Path.Combine(d, "..") }).Select(d => System.IO.Path.GetFullPath(System.IO.Path.Combine(d, "tests", "reflex.html"))).FirstOrDefault(System.IO.File.Exists);
+        string edge = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\Edge\Application\msedge.exe");
+        if (page == null || !System.IO.File.Exists(edge)) { Console.WriteLine("needs tests\\reflex.html and Microsoft Edge"); return 1; }
+        string home = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "opusdive-bench");
+        var games = new (string Name, Func<int, int, double, List<Rule>> Rules)[]
+        {
+            ("light", (x, y, z) => [new(Zone(x, y, z, 100, 100, 400, 300), "", 0, "green", "key", 0x20, 40)]),
+            ("jump", (x, y, z) => [new(Zone(x, y, z, 96, 235, 700, 288), "left", 90, "", "jump", 0x20, 200)]),
+            ("jump-fast", (x, y, z) => [new(Zone(x, y, z, 96, 235, 700, 288), "left", 90, "", "jump", 0x20, 200)]),
+            ("notes", (x, y, z) => [.. Enumerable.Range(0, 4).Select(i => new Rule(Zone(x, y, z, 215 + i * 120, 40, 305 + i * 120, 340), "bottom", 12, "", "key", "DFJK"[i], 40))]),
+            ("targets", (x, y, z) => [new(Zone(x, y, z, 0, 0, 900, 400), "", 0, "", "click", 0, 40)]),
+        };
+        foreach (var (name, rules) in games.Where(g => only.Length == 0 || only.Contains(g.Name)))
+        {
+            var known = Native.Windows().Select(w => w.Handle).ToHashSet();
+            var start = new ProcessStartInfo(edge) { UseShellExecute = false };
+            foreach (string s in new[] { $"--user-data-dir={home}", "--no-first-run", "--no-default-browser-check", "--disable-sync", "--window-position=300,200", "--window-size=960,520", $"--app={new Uri(page).AbsoluteUri}#{name}" }) start.ArgumentList.Add(s);
+            Process.Start(start)?.Dispose();
+            nint window = 0;
+            for (var sw = Stopwatch.StartNew(); window == 0 && sw.ElapsedMilliseconds < 15000; Thread.Sleep(20)) window = Native.Windows().FirstOrDefault(w => !known.Contains(w.Handle) && w.Title.StartsWith("ready")).Handle;
+            if (window == 0) { Console.WriteLine($"{name}: the page did not open"); return 1; }
+            try
+            {
+                Native.Activate(window);
+                using var stop = new CancellationTokenSource(180000);
+                var (x, y, zoom) = Native.Client(window);
+                var watch = Task.Run(() => { while (!stop.IsCancellationRequested && !Native.Title(window).StartsWith("result")) Thread.Sleep(50); stop.Cancel(); });
+                string did = OpusDive.Reflexes.Play(rules(x, y, zoom), 180000, 8000, stop.Token);
+                watch.Wait(1000);
+                Console.WriteLine($"{name}: {Native.Title(window)}\n    {did}");
+            }
+            finally { Native.Close(window); Thread.Sleep(500); }
+        }
+        return 0;
+
+        static Native.RECT Zone(int x, int y, double zoom, int l, int t, int r, int b) => new() { L = x + (int)(l * zoom), T = y + (int)(t * zoom), R = x + (int)(r * zoom), B = y + (int)(b * zoom) };
+    }
+
     static void Row(string name, List<double> ms)
     {
         ms.Sort();
