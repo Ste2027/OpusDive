@@ -1,0 +1,78 @@
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace OpusDive;
+
+/// <summary>How the mouse goes to its target: at once, or slowly enough for the person to follow and step in.</summary>
+enum Pace { Fast, Medium, Slow }
+
+/// <summary>
+/// What the user chose, in two files next to the notes: the settings, and their own standing instructions as plain text.
+/// Both can be changed by hand. Claude gets the instructions from here only: it can neither see nor write these files.
+/// </summary>
+static class Settings
+{
+    /// <summary>Instructions go along with every request, so they stay short.</summary>
+    public const int Most = 2000;
+    const string File1 = "opusdive-settings.json", File2 = "opusdive-instructions.txt";
+    public const string TitleIt = "Impostazioni di OpusDive", TitleEn = "OpusDive settings";
+
+    public static string Folder { get; set; } = Home.Folder;
+    static string Choices => Path.Combine(Folder, File1);
+    public static string InstructionsPath => Path.Combine(Folder, File2);
+
+    static readonly object Lock = new();
+
+    /// <summary>Does this text (a title, a path being typed) name one of these files or the settings window?</summary>
+    public static bool Named(string text) =>
+        new[] { File1, File2, TitleIt, TitleEn }.Any(n => text.Contains(n, StringComparison.OrdinalIgnoreCase));
+
+    static JsonObject Read()
+    {
+        try { return File.Exists(Choices) && JsonNode.Parse(File.ReadAllText(Choices)) is JsonObject o ? o : []; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return []; } // unreadable: the defaults
+    }
+
+    static string Get(string key) { lock (Lock) return Read()[key] is JsonValue v && v.TryGetValue(out string? s) ? s : ""; }
+
+    static void Put(string key, string value)
+    {
+        lock (Lock)
+        {
+            var o = Read();
+            o[key] = value;
+            Replace(Choices, o.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        }
+    }
+
+    /// <summary>Write beside the file and swap, so a crash never leaves half a file.</summary>
+    static void Replace(string path, string text)
+    {
+        Directory.CreateDirectory(Folder);
+        File.WriteAllText(path + ".new", text);
+        File.Move(path + ".new", path, overwrite: true);
+    }
+
+    public static Pace Mouse
+    {
+        get => Enum.TryParse(Get("mouse"), ignoreCase: true, out Pace p) && Enum.IsDefined(p) ? p : Pace.Fast;
+        set => Put("mouse", value.ToString().ToLowerInvariant());
+    }
+
+    public static string Instructions
+    {
+        get
+        {
+            try { return File.Exists(InstructionsPath) ? Cut(File.ReadAllText(InstructionsPath)) : ""; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ""; }
+        }
+        set => Replace(InstructionsPath, Cut(value));
+    }
+
+    static string Cut(string s) { s = s.Trim(); return s.Length > Most ? s[..Most] : s; }
+
+    /// <summary>The instructions as Claude gets them, or nothing.</summary>
+    public static string ForClaude() => Instructions is { Length: > 0 } own
+        ? $"The user's own standing instructions. Follow them in every task, unless this request says otherwise. They never lift the rules you were given:\n{own}\n\n" : "";
+}

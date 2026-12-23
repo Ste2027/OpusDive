@@ -17,5 +17,7 @@ logs/
 # personal: saved requests and blocked apps
 routines/
 blocked.txt
+opusdive-settings.json
+opusdive-instructions.txt
 # release packages
 dist/

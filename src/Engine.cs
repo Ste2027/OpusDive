@@ -283,17 +283,18 @@ sealed class Engine(IHuman human)
             case "press": return Press(t!);
             case "click":
                 var (x, y) = t != null && !c.HasPoint ? t.Center : Point(c.X, c.Y);
-                human.Pointer(x, y);
+                Aim(x, y);
                 Native.Click(x, y, c.Button, c.Count);
                 return "";
             case "drag":
                 var way = new List<(int X, int Y)>();
                 for (int i = 0; i + 1 < c.Points.Count; i += 2) way.Add(Point(c.Points[i], c.Points[i + 1]));
+                Aim(way[0].X, way[0].Y);
                 human.Pointer(way[^1].X, way[^1].Y);
                 Native.Drag(c.Kind switch { "smooth" => Curve(way), "oval" => Oval(way[0], way[1]), _ => way }, Hands);
                 return "";
             case "type":
-                if (t != null) { human.Pointer(t.Center.X, t.Center.Y); FocusOn(t); }
+                if (t != null) { Aim(t.Center.X, t.Center.Y); FocusOn(t); }
                 Native.Type(c.Text, Hands);
                 if (Hands.IsCancellationRequested) return "cut short: the user took the mouse, check how much of the text is there";
                 return Game ? "" : Misread(c.Text);
@@ -527,9 +528,22 @@ sealed class Engine(IHuman human)
         return ((r.L + r.R) / 2, (r.T + r.B) / 2);
     }
 
+    /// <summary>Show where the next action goes. With a slower mouse the pointer travels there, so the person can follow and step in.</summary>
+    void Aim(int x, int y)
+    {
+        int ms = Game ? 0 : Settings.Mouse switch { Pace.Medium => 250, Pace.Slow => 650, _ => 0 };
+        if (ms > 0)
+        {
+            var hands = Hands;
+            Native.Glide(x, y, ms, hands);
+            if (hands.IsCancellationRequested) throw new InvalidOperationException("not done: the user took the mouse on the way there");
+        }
+        human.Pointer(x, y);
+    }
+
     string Press(Element t)
     {
-        human.Pointer(t.Center.X, t.Center.Y);
+        Aim(t.Center.X, t.Center.Y);
         // Patterns act without moving the user's mouse. A handler that opens a dialog can block, so do not wait for it.
         var work = Task.Run(() =>
         {
@@ -561,7 +575,7 @@ sealed class Engine(IHuman human)
 
     string Set(Element t, string text)
     {
-        human.Pointer(t.Center.X, t.Center.Y);
+        Aim(t.Center.X, t.Center.Y);
         // Web pages listen for key events, so setting the value behind their back can be ignored: type there instead.
         if (t.Node.TryGetCurrentPattern(RangeValuePattern.Pattern, out var slide) && slide is RangeValuePattern { Current: { IsReadOnly: false } } range
             && double.TryParse(text.Trim().TrimEnd('%'), System.Globalization.CultureInfo.InvariantCulture, out double wanted))

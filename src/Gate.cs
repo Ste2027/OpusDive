@@ -29,6 +29,9 @@ static partial class Gate
         // Apps the user put on the list. Leaving them is allowed.
         if (c.Verb is "open" or "url" or "focus" ? Blocked.Named(c.Text) : Blocked.Is(process, title))
             return (Verdict.Deny, "the user blocked this app; do not try another way in");
+        // A name typed into a save dialog would replace the file.
+        if (c.Verb is "type" or "set" && Blocked.Own(c.Text))
+            return (Verdict.Deny, "the user's own settings are changed by the user only");
         // Never touch the app that shows Claude's own permission prompts.
         if (process.Equals("claude", StringComparison.OrdinalIgnoreCase) && c.Verb is not ("open" or "url" or "focus"))
             return (Verdict.Deny, "the Claude app is off limits; focus another window first");

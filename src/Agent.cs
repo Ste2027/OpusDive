@@ -267,7 +267,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
 
         (var tier, request, bool forced) = Route.Pick(request, game);
         if (game && Try != null) tier = Try(tier);
-        string known = Past() + Notes.For(request, front) + _routine;
+        string known = Settings.ForClaude() + Past() + Notes.For(request, front) + _routine;
         var brain = Take(tier);
         int trouble = 0, since = 0;
         double latency = 2500; // from question to first line, averaged: tells when to ask for the next moves

@@ -152,7 +152,9 @@ static class Program
             case "gui" when args.Length > 1: return Host.Run((host, _) => Tests.Draw(host.Island, host.OnUi, args[1]));
             case "fixture": return Fixture.Show();
             case "bench": return Host.Run((_, engine) => Task.FromResult(Bench.Run(engine)));
-            case "test": return Host.Run(async (host, engine) => Math.Max(await Tests.Run(engine), await Tests.New(host, null)));
+            case "test":
+                Settings.Folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "opusdive-test-none"); // not what the user chose
+                return Host.Run(async (host, engine) => Math.Max(await Tests.Run(engine), await Tests.New(host, null)));
             case "panel":
                 FreeConsole();
                 return Host.Run(async (host, engine) =>

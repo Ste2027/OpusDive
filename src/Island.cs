@@ -25,10 +25,10 @@ sealed class Island
 
     static string T(string it, string en) => Lang.T(it, en);
     static Brush Solid(byte r, byte g, byte b, byte a = 255) { var x = new SolidColorBrush(Color.FromArgb(a, r, g, b)); x.Freeze(); return x; }
-    static readonly Brush Ink = Solid(0xF4, 0xF1, 0xEA), Soft = Solid(0xB4, 0xAF, 0xA4), Paper = Solid(0x1B, 0x1A, 0x18), Edge = Solid(0x45, 0x42, 0x3C),
+    internal static readonly Brush Ink = Solid(0xF4, 0xF1, 0xEA), Soft = Solid(0xB4, 0xAF, 0xA4), Paper = Solid(0x1B, 0x1A, 0x18), Edge = Solid(0x45, 0x42, 0x3C),
         Clay = Solid(0xD9, 0x77, 0x57), Good = Solid(0x8F, 0xC2, 0x7A), Bad = Solid(0xF0, 0x8F, 0x7E), Hover = Solid(0xFF, 0xFF, 0xFF, 0x1C);
-    static readonly FontFamily Face = new("Segoe UI Variable Text, Segoe UI"), Icons = new("Segoe Fluent Icons, Segoe MDL2 Assets");
-    const string MicIcon = "\uE720", StopIcon = "\uE71A", CloseIcon = "\uE711", PowerIcon = "\uE7E8", OkIcon = "\uE73E", CopyIcon = "\uE8C8", OpenIcon = "\uE95B";
+    internal static readonly FontFamily Face = new("Segoe UI Variable Text, Segoe UI"), Icons = new("Segoe Fluent Icons, Segoe MDL2 Assets");
+    const string MicIcon = "\uE720", StopIcon = "\uE71A", CloseIcon = "\uE711", PowerIcon = "\uE7E8", OkIcon = "\uE73E", CopyIcon = "\uE8C8", OpenIcon = "\uE95B", GearIcon = "\uE713";
 
     readonly Border _shell;
     readonly Grid _slot = new();
@@ -52,7 +52,7 @@ sealed class Island
     public Func<bool> RealClick { get; set; } = () => false;
 
     public event Action<string>? Submit;
-    public event Action? MicClicked, OpenClicked, ListenStop, Cancel, Quit;
+    public event Action? MicClicked, OpenClicked, SettingsClicked, ListenStop, Cancel, Quit;
 
     public Island()
     {
@@ -99,10 +99,11 @@ sealed class Island
             else if (e.Key == Key.Escape) { e.Handled = true; Cancel?.Invoke(); }
         };
         _last = Text(13, Soft); _last.TextWrapping = TextWrapping.Wrap;
-        Add(View.Type, 460, Column(
+        Add(View.Type, 492, Column(
             Row(new Grid { Children = { ghost, Box } }, Right(Line(_tier,
                 Icon(MicIcon, T("Parla. L'audio resta sul PC.", "Talk. The audio stays on this PC."), () => MicClicked?.Invoke()),
                 Icon(OpenIcon, T("Ascolto continuo (Ctrl+Alt+V). L'audio resta sul PC.", "Keep listening (Ctrl+Alt+V). The audio stays on this PC."), () => OpenClicked?.Invoke()),
+                Icon(GearIcon, T("Impostazioni", "Settings"), () => SettingsClicked?.Invoke()),
                 Icon(PowerIcon, T("Esci da OpusDive", "Quit OpusDive"), () => Quit?.Invoke())))),
             Scroll(_last, 160, new Thickness(3, 2, 8, 9))));
 
@@ -391,7 +392,7 @@ sealed class Island
         if (t.Parent is ScrollViewer s) s.Visibility = v;
     }
 
-    static TextBlock Text(double size, Brush color, string text = "") => new() { Text = text, FontSize = size, FontFamily = Face, Foreground = color, VerticalAlignment = VerticalAlignment.Center };
+    internal static TextBlock Text(double size, Brush color, string text = "") => new() { Text = text, FontSize = size, FontFamily = Face, Foreground = color, VerticalAlignment = VerticalAlignment.Center };
     static ScrollViewer Scroll(TextBlock t, double max, Thickness margin = default)
     {
         var s = new ScrollViewer { Content = t, MaxHeight = max, Margin = margin, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
@@ -409,8 +410,8 @@ sealed class Island
           </ControlTemplate></Setter.Value></Setter>
         </Style>
         """);
-    static StackPanel Column(params UIElement[] items) { var p = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; foreach (var i in items) p.Children.Add(i); return p; }
-    static StackPanel Line(params UIElement[] items) { var p = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center }; foreach (var i in items) p.Children.Add(i); return p; }
+    internal static StackPanel Column(params UIElement[] items) { var p = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; foreach (var i in items) p.Children.Add(i); return p; }
+    internal static StackPanel Line(params UIElement[] items) { var p = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center }; foreach (var i in items) p.Children.Add(i); return p; }
     static Border Right(UIElement e) { var b = new Border { Child = e }; DockPanel.SetDock(b, Dock.Right); return b; }
 
     /// <summary>Items left to right; the ones wrapped in Right go to the right edge, the last other one takes the free space.</summary>
@@ -462,7 +463,7 @@ sealed class Island
         return b;
     }
 
-    static Button Pill(string label, Brush back, Brush front) => new()
+    internal static Button Pill(string label, Brush back, Brush front) => new()
     {
         Content = label, FontFamily = Face, FontSize = 13, FontWeight = FontWeights.SemiBold, Padding = new Thickness(18, 8, 18, 8), Background = back, Foreground = front,
         Cursor = Cursors.Hand, FocusVisualStyle = null, Template = Rounded(12),

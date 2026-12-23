@@ -435,6 +435,7 @@ sealed class Host : IHuman
         _island.Submit += text => Go(text);
         _island.OpenClicked += SwitchOpen;
         ToggleOpen = SwitchOpen;
+        _island.SettingsClicked += () => { Leave(); SettingsWindow.Show(); };
         _island.Cancel += Leave;
         _island.Quit += () => { engine.Stop(T("chiuso", "closed")); Drop(); quit(); };
         _island.ListenStop += async () => { if (!pressed.IsRunning) await Hear(); };

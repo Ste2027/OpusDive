@@ -88,6 +88,19 @@ static unsafe class Native
         Send(CollectionsMarshal.AsSpan(list));
     }
 
+    /// <summary>Move the pointer to a point in about `ms`, slower at both ends. Ends early when the user takes the mouse.</summary>
+    public static void Glide(int x, int y, int ms, CancellationToken ct)
+    {
+        var (fromX, fromY) = Cursor();
+        if (fromX == x && fromY == y) return;
+        for (var sw = System.Diagnostics.Stopwatch.StartNew(); !ct.IsCancellationRequested; Thread.Sleep(8))
+        {
+            double p = Math.Min(1, sw.Elapsed.TotalMilliseconds / ms), e = p * p * (3 - 2 * p);
+            Send([MoveTo((int)Math.Round(fromX + (x - fromX) * e), (int)Math.Round(fromY + (y - fromY) * e))]);
+            if (p >= 1) return;
+        }
+    }
+
     /// <summary>Drag through all points. The button is released even when a stop comes in between.</summary>
     public static void Drag(IReadOnlyList<(int X, int Y)> p, CancellationToken ct)
     {

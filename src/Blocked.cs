@@ -58,7 +58,10 @@ static class Blocked
     }
 
     /// <summary>Does this text (a title, an app name, an address) name a blocked app? The list itself is out of reach too.</summary>
-    public static bool Named(string text) => text.Contains("blocked.txt", StringComparison.OrdinalIgnoreCase) || Items().Any(i => i.InTitle.IsMatch(text));
+    public static bool Named(string text) => Own(text) || Items().Any(i => i.InTitle.IsMatch(text));
+
+    /// <summary>The files and the window with the user's own choices.</summary>
+    public static bool Own(string text) => text.Contains("blocked.txt", StringComparison.OrdinalIgnoreCase) || Settings.Named(text);
 
     public static bool Is(string process, string title) => Items().Any(i => i.Name.Equals(process, StringComparison.OrdinalIgnoreCase)) || Named(title);
 

@@ -380,13 +380,55 @@ static class Tests
     public static async Task<int> New(Host host, string? picture)
     {
         Lang.It = true;
+        string own = Settings.Folder, tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "opusdive-test-" + Guid.NewGuid().ToString("N"));
+        Settings.Folder = tmp; // the checks must not depend on, or change, what the user chose
         var human = new FakeHuman(true);
         var engine = new Engine(human);
         using var app = Fixture.Start(engine);
-        try { await NewChecks(engine, human); await BoardChecks(host, picture); }
-        finally { try { app.Kill(); } catch (InvalidOperationException) { } }
+        try { SettingsChecks(host, engine); await NewChecks(engine, human); await BoardChecks(host, picture); }
+        finally
+        {
+            try { app.Kill(); } catch (InvalidOperationException) { }
+            Settings.Folder = own;
+            if (System.IO.Directory.Exists(tmp)) System.IO.Directory.Delete(tmp, true);
+        }
         Console.WriteLine($"{_pass} passed, {_fail} failed");
         return _fail == 0 ? 0 : 1;
+    }
+
+    static void SettingsChecks(Host host, Engine engine)
+    {
+        Check("nothing chosen: instant mouse, no instructions", Settings.Mouse == Pace.Fast && Settings.Instructions == "" && Settings.ForClaude() == "");
+        host.OnUi(() =>
+        {
+            var w = SettingsWindow.Show();
+            w.Fill("  Usa sempre Brave.  ", Pace.Slow);
+            Check("Claude cannot see the settings window", Blocked.Is(w.Handle) && Blocked.TitleOf(w.Handle) == "(private)", Native.Title(w.Handle));
+            w.ClickSave();
+            Check("saving closes the window", !SettingsWindow.IsOpen);
+        });
+        Check("settings are kept", Settings.Mouse == Pace.Slow && Settings.Instructions == "Usa sempre Brave.", $"{Settings.Mouse} {Settings.Instructions}");
+        Check("instructions go to Claude", Settings.ForClaude().Contains("Usa sempre Brave.") && Settings.ForClaude().Contains("never lift"));
+        Settings.Instructions = new string('x', 5000);
+        Check("instructions stay short", Settings.Instructions.Length == Settings.Most);
+        Verdict Typed(string line) => Gate.Check(Parser.Parse(line, out _)!, null, "notepad", "Salva con nome", false).Verdict;
+        Check("Claude cannot save over the settings", Typed("type \"C:\\x\\opusdive-instructions.txt\"") == Verdict.Deny && Typed("type \"OPUSDIVE-settings.json\"") == Verdict.Deny && Typed("type \"blocked.txt\"") == Verdict.Deny && Typed("type \"instructions.txt\"") == Verdict.Allow);
+        System.IO.File.WriteAllText(System.IO.Path.Combine(Settings.Folder, "opusdive-settings.json"), "{ broken");
+        Check("a broken file means the defaults", Settings.Mouse == Pace.Fast);
+
+        // The slower mouse travels, reaches the target, and does not act when the user takes over on the way.
+        var (hx, hy) = Native.Cursor();
+        int tx = hx > 900 ? hx - 400 : hx + 400, ty = hy > 500 ? hy - 200 : hy + 200;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Native.Glide(tx, ty, 250, default);
+        var (ax, ay) = Native.Cursor();
+        Check("the slower mouse arrives", Math.Abs(ax - tx) <= 1 && Math.Abs(ay - ty) <= 1 && sw.ElapsedMilliseconds is >= 240 and < 500, $"{ax},{ay} for {tx},{ty} in {sw.ElapsedMilliseconds} ms");
+        using var taken = new CancellationTokenSource(80);
+        Native.Glide(hx, hy, 650, taken.Token);
+        var (bx, by) = Native.Cursor();
+        Check("the user stops it on the way", Math.Abs(bx - hx) + Math.Abs(by - hy) > 100, $"{bx},{by}");
+        Settings.Instructions = "";
+        Settings.Mouse = Pace.Fast;
     }
 
     /// <summary>Draw every state of the island to PNG files.</summary>
@@ -415,6 +457,9 @@ static class Tests
         await Shot("9-lungo", () => island.Result(true, string.Concat(Enumerable.Repeat("Il riassunto spiega come funziona la pagina e che cosa conviene leggere per primo. ", 14)), "Sonnet · medium · 8.4 s"));
         await Shot("10-errore", () => island.Result(false, "Nessun microfono trovato.", ""));
         await Shot("12-correggi-scrivendo", () => { island.Box.Text = ""; island.Type("Claude è in pausa. Invio corregge, Esc ferma tutto."); });
+        ui(() => { var w = SettingsWindow.Show(); w.Fill(Lang.T("Usa sempre Brave.\nRispondi in due righe.", "Always use Brave.\nAnswer in two lines."), Pace.Medium); });
+        await Task.Delay(400);
+        ui(() => { var w = SettingsWindow.Show(); w.Picture(System.IO.Path.Combine(folder, "13-impostazioni.png")); w.Close(); });
         await Shot("11-scrivi-dopo", () => { island.Box.Text = ""; island.Type(); });
         return 0;
     }
