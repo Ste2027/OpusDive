@@ -205,6 +205,11 @@ static unsafe class Native
 
     static readonly System.Collections.Concurrent.ConcurrentDictionary<(nint, uint), string> Processes = new();
 
+    [DllImport("user32.dll", SetLastError = true)] static extern nint OpenInputDesktop(uint flags, bool inherit, uint access);
+    [DllImport("user32.dll")] static extern bool CloseDesktop(nint h);
+    /// <summary>The PC is locked, or Windows asks for a permission: no program can press keys there.</summary>
+    public static bool Locked { get { nint d = OpenInputDesktop(0, false, 0x0100); if (d == 0) return true; CloseDesktop(d); return false; } }
+
     static readonly HashSet<string> Browsers = new(StringComparer.OrdinalIgnoreCase) { "chrome", "brave", "msedge", "firefox", "opera", "vivaldi", "chromium", "arc", "zen", "librewolf", "waterfox" };
     public static bool IsBrowser(string process) => Browsers.Contains(process);
 

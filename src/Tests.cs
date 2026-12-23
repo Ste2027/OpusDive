@@ -352,6 +352,57 @@ static class Tests
     }
 
     /// <summary>Clauses, drawings and requests that start before the sentence ends.</summary>
+    /// <summary>What needs no window, no mouse and no Claude.</summary>
+    public static int Words(bool alone = false)
+    {
+        int before = _fail;
+        // How much of the plan is used
+        Check("asked for the usage", Usage.Asks("Quanto ho consumato?") && Usage.Asks("quanto mi resta del piano") && Usage.Asks("How much of my plan have I used?") && Usage.Asks("consumi")
+            && !Usage.Asks("quanto ho speso su amazon") && !Usage.Asks("apri i consumi della batteria") && !Usage.Asks("quanto ho usato il telefono"));
+        string State(double h, double w, int minutes) => $"{{\"type\":\"rate_limit_event\",\"rate_limit_info\":{{\"unifiedWindows\":{{\"five_hour\":{{\"utilization\":{h.ToString(System.Globalization.CultureInfo.InvariantCulture)},\"resetsAt\":{DateTimeOffset.Now.AddMinutes(minutes).ToUnixTimeSeconds()}}},\"seven_day\":{{\"utilization\":{w.ToString(System.Globalization.CultureInfo.InvariantCulture)},\"resetsAt\":{DateTimeOffset.Now.AddDays(3).ToUnixTimeSeconds()}}}}}}}}}";
+        Usage.Clear();
+        Check("nothing known about the plan yet", Usage.Now == 0 && Usage.Report().Length > 0 && Usage.Warning() == "" && !Usage.Note("{\"type\":\"rate_limit_event\"") && !Usage.Note("{\"type\":\"result\"}"));
+        Check("the plan in percent", Usage.Note(State(0.59, 0.3, 40)) && Usage.Now == 0.59 && Usage.Report().Contains("59%") && Usage.Report().Contains("30%") && Usage.Warning() == "", Usage.Report());
+        Usage.Note(State(0.83, 0.3, 40));
+        string first = Usage.Warning();
+        Check("one warning at 80%", first.Contains("83%") && !first.Contains("30%") && Usage.Warning() == "", first);
+        Usage.Note(State(0.95, 0.3, -1));
+        Check("a window that has ended counts as empty", Usage.Now == 0 && Usage.Warning() == "");
+        Usage.Begin(); Usage.Add(0.03); Usage.End("riassumi la pagina"); Usage.Begin(); Usage.Add(0.01); Usage.End("apri spotify"); Usage.Begin(); Usage.End("niente");
+        Check("the heaviest task", Usage.Report().Contains("«riassumi la pagina» 75%") && !Usage.Report().Contains("niente"), Usage.Report());
+        Usage.Clear();
+
+        // Requests that start by themselves
+        var noon = new DateTime(2026, 12, 23, 12, 0, 0); // a Wednesday
+        string J(string r) => Schedule.Parse(r, noon) is { } j ? $"{j.What}|{j.Days}|{j.At:hh\\:mm}" : "-";
+        var said = new[]
+        {
+            ("Fai lavoro ogni mattina alle 9", "Fai lavoro|1234567|09:00"), ("ogni sera alle 9 e mezza apri Spotify", "apri Spotify|1234567|21:30"), ("alle 18:30 di ogni venerdì fai il backup", "fai il backup|5|18:30"),
+            ("apri la posta nei giorni feriali alle otto", "apri la posta|12345|08:00"), ("fai lavoro ogni lunedì e giovedì alle 7.45", "fai lavoro|14|07:45"), ("do work every weekday at 9 am", "do work|12345|09:00"),
+            ("open the news every sunday at 6 pm", "open the news|7|18:00"), ("tutti i giorni a mezzogiorno leggi le notizie", "leggi le notizie|1234567|12:00"),
+            ("prenota il dentista lunedì alle 9", "-"), ("scrivi a Marco che ci vediamo ogni giorno alle 9", "-"), ("imposta una sveglia ogni giorno alle 7", "-"), ("apri spotify", "-"), ("cosa danno in tv ogni sera alle 21", "-"), ("fai lavoro ogni mattina alle 25", "-"),
+        };
+        Check("words for a schedule", said.All(x => J(x.Item1) == x.Item2), string.Join(" / ", said.Where(x => J(x.Item1) != x.Item2).Select(x => $"{x.Item1}: {J(x.Item1)}")));
+        string home = Settings.Folder;
+        Settings.Folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "opusdive-plan-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string made = Schedule.Manage("Fai lavoro ogni mattina alle 9", noon)!;
+            Schedule.Manage("apri la posta nei giorni feriali alle 14", noon);
+            Check("a schedule is kept and listed", made.Contains("09:00") && Schedule.All.Count == 2 && Schedule.Manage("quali orari ho?", noon)!.Contains("apri la posta") && Settings.Named(Schedule.FileName), made);
+            DateTime D(int day, int h, int m) => new(2026, 12, day, h, m, 0);
+            Check("due at its time only", Schedule.Due(noon) == null && Schedule.Due(D(23, 13, 59)) == null && Schedule.Due(D(23, 14, 0))?.What == "apri la posta" && Schedule.Due(D(23, 14, 29)) != null && Schedule.Due(D(23, 14, 31)) == null
+                && Schedule.Missed(D(23, 14, 31))?.What == "apri la posta" && Schedule.Missed(D(23, 14, 20)) == null);
+            Schedule.Done(Schedule.Due(D(23, 14, 1))!, D(23, 14, 1));
+            Check("once a day, and not on a day off", Schedule.Due(D(23, 14, 2)) == null && Schedule.Missed(D(23, 20, 0)) == null && Schedule.Due(D(24, 9, 0))?.What == "Fai lavoro" && Schedule.Due(D(24, 14, 5)) != null && Schedule.Due(D(26, 14, 5)) == null && Schedule.Due(D(26, 9, 5)) != null);
+            Check("a schedule is removed", Schedule.Manage("togli l'orario di lavoro", noon)!.Contains("lavoro") && Schedule.All.Count == 1 && Schedule.Manage("togli l'orario di pippo", noon)!.Contains("Non c'è") && Schedule.Manage("togli tutti gli orari", noon) != null && Schedule.All.Count == 0);
+        }
+        finally { if (System.IO.Directory.Exists(Settings.Folder)) System.IO.Directory.Delete(Settings.Folder, true); Settings.Folder = home; }
+        Check("the PC is not locked", !Native.Locked);
+        if (alone) Console.WriteLine($"{_pass} passed, {_fail} failed");
+        return _fail - before;
+    }
+
     static async Task NewChecks(Engine live, FakeHuman human)
     {
         Command? P(string s) => Parser.Parse(s, out _);
@@ -369,6 +420,8 @@ static class Tests
             && Parser.Untag("</invoke>") == "" && Parser.Untag("type \"<b>ciao</b>\"") == "type \"<b>ciao</b>\"" && Parser.Untag("<invoke name=\"format\">") == "");
         Check("asked to wait", Route.IsWait("avvisami quando finisce il download") && Route.IsWait("tell me when it is done") && !Route.IsWait("apri la tabella e dimmi la città con più visitatori") && !Route.IsWait("open the shop and order two lamps")
             && !Route.IsWait("apri il sito e dimmi quando apre il museo") && !Route.IsWait("cerca quando è nato Dante") && !Route.IsWait("sposta la finestra sul secondo monitor") && Route.IsWait("dimmi quando è finito"));
+
+        Words();
 
         // Waiting for nothing, thoughts between the steps, and a reply that does not end
         async Task<(AgentResult R, ScriptBrain B)> Do(string request, int gap, params string[] replies)

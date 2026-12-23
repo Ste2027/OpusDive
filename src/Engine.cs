@@ -111,6 +111,8 @@ sealed class Engine(IHuman human)
 
     /// <summary>The user did something with the real mouse or keyboard.</summary>
     public void Touch() => Volatile.Write(ref _touched, Environment.TickCount64);
+    /// <summary>For how long the person has not touched mouse or keyboard, in ms.</summary>
+    public long Untouched => Environment.TickCount64 - Volatile.Read(ref _touched);
 
     /// <summary>The user takes the mouse: let go of everything at once, wait until they are done, then go on.</summary>
     public void Yield(string reason)

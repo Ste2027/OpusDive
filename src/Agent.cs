@@ -101,6 +101,9 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         - Never type passwords, card numbers or codes. Use the user's language in say and done.
         """;
 
+    /// <summary>The next request comes from a schedule, not from the person.</summary>
+    public bool Planned { get; set; }
+
     /// <summary>In games, plan the next moves while the current ones still run.</summary>
     public bool Ahead { get; set; } = true;
     /// <summary>Development: another model or effort, to compare.</summary>
@@ -212,7 +215,10 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
     {
         AgentResult r;
         if (_live && (Routines.Find(request) != null || Memory.Concerns(request))) while (await Next(request, wait: true) is { } all) request = all;
+        bool byItself = Planned;
+        Planned = false;
         if (Routines.Manage(request) is { } told) return new(true, told, 0, 0, 0, null);
+        if (!byItself && Schedule.Manage(request, DateTime.Now) is { } planned) return new(true, planned, 0, 0, 0, null);
         engine.Said = () => _asked;
         if (Memory.Manage(request, all => { engine.Reset(); return engine.Human.Confirm(all, Lang.T("Dimentico tutto questo. Non si può annullare.", "All of this will be forgotten. It cannot be undone."), engine.Token); }) is { } known)
             return new(known.Ok, known.Text, 0, 0, 0, null);
@@ -228,6 +234,20 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             Offers = (false, _book?.CanUndo == true);
             return new(true, _book?.Report() ?? Lang.T("Non ho ancora fatto niente.", "I have not done anything yet."), 0, 0, 0, null);
         }
+        if (Usage.Asks(request))
+        {
+            // The number comes with an answer of Claude: ask for the shortest one when the last is old.
+            if (DateTime.Now - Usage.At > TimeSpan.FromMinutes(2))
+                try
+                {
+                    await using var small = newBrain(Tier.All[0], "Reply with: ok");
+                    using var limit = CancellationTokenSource.CreateLinkedTokenSource(engine.Token);
+                    limit.CancelAfter(20000);
+                    await foreach (string _ in small.Ask("ok", null, limit.Token)) { }
+                }
+                catch (Exception e) when (e is OperationCanceledException or StalledException or InvalidOperationException or System.IO.IOException) { }
+            return new(true, Usage.Report(), 0, 0, 0, null);
+        }
         if (Journal.AsksUndo(request)) return await Undo(request, maxTurns);
         _routine = "";
         if (Routines.Find(request) is { } saved)
@@ -235,11 +255,15 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             request = saved.Request;
             if (saved.Steps.Length > 0) _routine = $"The user saved this request as a routine. Steps that worked last time; names replace element numbers, positions may have changed. Repeat them in as few replies as you can:\n{saved.Steps}\n\n";
         }
+        if (byItself) _routine += "This was started by a schedule of the user, who may be away: do not ask them anything, and leave alone what is not part of it.\n\n";
         _steps.Clear();
         var book = engine.Book = new Journal(request);
+        Usage.Begin();
         try { r = await Work(request, maxTurns); }
         finally { engine.Book = null; engine.Teaching = false; lock (_talk) { _open = false; _turn = null; _fixes.Clear(); } }
         request = _asked;
+        Usage.End(request);
+        if (Usage.Warning() is { Length: > 0 } full) r = r with { Summary = $"{r.Summary}\n{full}" };
         // One key by voice, such as "undo" or "louder", must not push out the task before it.
         if (book.Count > 0 && (r.Turns > 0 || Instant.Match(request)?.StartsWith("open") == true))
         {
@@ -501,6 +525,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                 if (more != null)
                 {
                     request = _asked = more;
+                    if (Schedule.Parse(more, DateTime.Now) != null && !_talking) return new(true, Schedule.Manage(more, DateTime.Now)!, turn, steps, sw.Elapsed.TotalMilliseconds, first, tier.Label);
                     if (Teacher.After(more, engine.Teaching) is var teach && teach != engine.Teaching) { engine.Teaching = teach; if (teach) feedback.Append(Teacher.Rule); }
                     if (!game && Route.IsGame(request)) { game = engine.Game = true; if (own) maxTurns = 400; }
                     trouble = 0;

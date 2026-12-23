@@ -15,7 +15,7 @@ static class Settings
 {
     /// <summary>Instructions go along with every request, so they stay short.</summary>
     public const int Most = 2000;
-    const string File1 = "opusdive-settings.json", File2 = "opusdive-instructions.txt", File3 = "opusdive-memory.txt";
+    const string File1 = "opusdive-settings.json", File2 = "opusdive-instructions.txt", File3 = "opusdive-memory.txt", File4 = Schedule.FileName;
     public const string TitleIt = "Impostazioni di OpusDive", TitleEn = "OpusDive settings";
 
     public static string Folder { get; set; } = Home.Folder;
@@ -27,7 +27,7 @@ static class Settings
 
     /// <summary>Does this text (a title, a path being typed) name one of these files or the settings window?</summary>
     public static bool Named(string text) =>
-        new[] { File1, File2, File3, TitleIt, TitleEn }.Any(n => text.Contains(n, StringComparison.OrdinalIgnoreCase));
+        new[] { File1, File2, File3, File4, TitleIt, TitleEn }.Any(n => text.Contains(n, StringComparison.OrdinalIgnoreCase));
 
     static JsonObject Read()
     {

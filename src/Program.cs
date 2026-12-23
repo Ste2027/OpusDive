@@ -141,6 +141,7 @@ static class Program
                     }
                     return 0;
                 }
+            case "test-words": return Tests.Words(alone: true); // needs neither screen nor mouse
             case "test-new": return Host.Run((host, _) => Tests.New(host, args.ElementAtOrDefault(1)));
             case "snake" when args.Length > 1 && System.IO.Directory.Exists(args[1]): return Tests.WatchSnake(args[1]); // development: recorded frames, named <n>_<ms>.png
             case "dash" when args.Length > 1: // the game must be in front, with the level running

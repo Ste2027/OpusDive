@@ -5,6 +5,7 @@ using System.Text;
 using System.Threading.Channels;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace OpusDive;
 
@@ -141,9 +142,18 @@ sealed class ClaudeCli : IBrain
     /// <summary>One reader for the whole life of the process, so breaking off a reply cannot lose half a line.</summary>
     async Task Pump()
     {
-        try { while (await _p.StandardOutput.ReadLineAsync() is { } line) _out.Writer.TryWrite(line); }
+        try { while (await _p.StandardOutput.ReadLineAsync() is { } line) { if (!Usage.Note(line)) Spend(line); _out.Writer.TryWrite(line); } }
         catch (Exception e) when (e is IOException or InvalidOperationException or ObjectDisposedException) { }
         _out.Writer.TryComplete();
+    }
+
+    double _spent; // Claude Code adds up the cost over the whole session
+    void Spend(string line)
+    {
+        if (!line.Contains("\"type\":\"result\"") || Regex.Match(line, "\"total_cost_usd\":([0-9.eE+-]+)") is not { Success: true } m
+            || !double.TryParse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture, out double all)) return;
+        Usage.Add(all - _spent);
+        _spent = all;
     }
 
     void Interrupt()

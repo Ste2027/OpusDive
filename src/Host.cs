@@ -488,6 +488,45 @@ sealed class Host : IHuman
             try { mic = new Mic(); return true; } catch (InvalidOperationException e) { Fail(e.Message); return false; }
         }
 
+        // Requests that start by themselves.
+        async void Clock()
+        {
+            Schedule.Job? asking = null;
+            bool Free() => !busy && mic == null && !_catch && _island.Now is Island.View.Hidden or Island.View.Open or Island.View.Result;
+            while (true)
+            {
+                await Task.Delay(10000);
+                try
+                {
+                    var now = DateTime.Now;
+                    if (busy || Native.Locked) continue;
+                    if (Schedule.Missed(now) is { } late && Free() && engine.Untouched < 60000 && late != asking)
+                    {
+                        // The person is back: it is their choice now.
+                        asking = late;
+                        Schedule.Done(late, now);
+                        _island.Ask(late.What, T($"Era per le {late.At:hh\\:mm}, ma il PC era spento, bloccato o in uso.", $"It was due at {late.At:hh\\:mm}, but the PC was off, locked or in use."),
+                            yes => { if (yes) { agent.Planned = true; Go(late.What); } else _island.Close(); }, T("Lo faccio adesso?", "Shall I do it now?"));
+                        continue;
+                    }
+                    if (Schedule.Due(now) is not { } job || !Free() || engine.Untouched < 60000) continue;
+                    Schedule.Done(job, now);
+                    if (Usage.Now >= 0.9) { _island.Result(false, T($"«{job.What}» non è partito: il piano Claude è oltre il 90%.", $"\"{job.What}\" did not start: the Claude plan is above 90%."), ""); continue; }
+                    busy = true;
+                    engine.Reset();
+                    _island.Begin(job.What);
+                    for (int i = 10; i > 0 && !engine.Token.IsCancellationRequested; i--) { _island.Step(T($"Comincio tra {i} s. Esc per saltare", $"Starting in {i} s. Esc to skip")); await Task.Delay(1000); }
+                    busy = false;
+                    if (engine.Token.IsCancellationRequested) { _island.Result(false, T("Saltato per oggi.", "Skipped for today."), ""); continue; }
+                    if (next is { } said) { next = null; Go(said); continue; }
+                    agent.Planned = true;
+                    Go(job.What);
+                }
+                catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { }
+            }
+        }
+        Clock();
+
         _island.Submit += text => Go(text);
         _island.ReportClicked += () => { if (!busy) Go(T("Cosa hai fatto?", "What did you do?")); };
         _island.UndoClicked += () => { if (!busy) Go(T("Annulla quello che hai fatto", "Undo what you did")); };
