@@ -84,10 +84,12 @@ For voice, hold `Ctrl+Space`: the first time it asks to download the speech mode
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmark-dark.svg">
-  <img src="docs/benchmark-light.svg" alt="Median seconds per task. Web form: OpusDive 10.1, Open Skydive with Sonnet 43.6. Table: 16.8 and 54.6. Calculator: 9.4 and 27.8." width="880">
+  <img src="docs/benchmark-light.svg" alt="Median seconds per task. Web form: OpusDive 5.2, Claude Code with OpusDive 9.1, Claude Code with localdive 17.9, Open Skydive 27.1. Table: OpusDive 4.0, Claude Code with OpusDive 5.5, Claude Code with localdive 13.7, Open Skydive 68.9. Calculator: OpusDive 7.1, Claude Code with OpusDive 11.9, Claude Code with localdive 39.8, Open Skydive 40.5. Shop order: OpusDive 11.0, Claude Code with OpusDive 16.5, Claude Code with localdive 46.8, Open Skydive 89.6. Shapes: OpusDive 6.8, Claude Code with OpusDive 7.7, Claude Code with localdive not measured, Open Skydive 20.3." width="880">
 </picture>
 
-Against [Open Skydive](https://github.com/Anil-matcha/open-skydive) 0.1.5, the one alternative found that also runs on a Claude plan without an API key. Three rounds on one PC, run by the author of OpusDive, so treat it as an indication. Every run, the exact tasks and the rules are in [docs/benchmark.json](docs/benchmark.json). OpenAI's Skydive was not tested.
+Five tasks, three rounds, the same PC, the same Claude plan and the same model (Sonnet 5.5) for everyone. The bars show the median of the runs with the right result. Wrong results: OpusDive 0 of 15, Claude Code with OpusDive 0 of 15, Claude Code with [localdive](https://github.com/EschatiaLabs/localdive) 1 of 12, [Open Skydive](https://github.com/Anil-matcha/open-skydive) 2 of 15.
+
+Read it with care: the author of OpusDive made the test, ran it, and had used the same five tasks to fix OpusDive before. localdive ran without the parts that need a local model, and not on the shapes. OpenAI's Skydive was not measured (not on personal plans in Italy), nor were the projects that do not work on a Claude plan. Every run and the rules are in [docs/benchmark.json](docs/benchmark.json). To try any agent on the same tasks: `python bench/server.py`.
 
 ## Compared with others
 

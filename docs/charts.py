@@ -32,7 +32,7 @@ def draw(m):
             far=max(r['seconds'] for r in runs(a,k))
             for r in runs(a,k): o.append(f'<circle cx="{sx(r["seconds"]):.1f}" cy="{yy+h/2}" r="4" fill="{c["ink"]}" stroke="{c["bg"]}" stroke-width="2"/>')
             t(f'{sx(max(v,far))+12:.1f}',yy+15,f'{v:.1f} s',14,w=600)
-            if good<al: t(f'{sx(max(v,far))+66:.1f}',yy+15,f'only {good} of {al} correct',13,c['soft'])
+            if good<al: t(f'{sx(max(v,far))+66:.1f}',yy+15,f'{good} of {al} right',13,c['soft'])
         y+=132
     H=bottom+72
     ok=[(name.split(',')[0]+(' '+name.split(', ')[1] if ', ' in name else ''),sum(r['ok'] for r in D['runs'] if r['agent']==a),sum(1 for r in D['runs'] if r['agent']==a)) for a,name in AG]

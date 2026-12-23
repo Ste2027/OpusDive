@@ -107,10 +107,12 @@ Altri comandi: `voice`, `block`, `unblock`, `doctor`, `mic`, `look`, `act "riga"
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmark-dark.svg">
-  <img src="docs/benchmark-light.svg" alt="Secondi per compito, mediana. Modulo web: OpusDive 10,1, Open Skydive con Sonnet 43,6. Tabella: 16,8 e 54,6. Calcolatrice: 9,4 e 27,8." width="880">
+  <img src="docs/benchmark-light.svg" alt="Secondi per compito, mediana. Modulo web: OpusDive 5,2, Claude Code con OpusDive 9,1, Claude Code con localdive 17,9, Open Skydive 27,1. Tabella: OpusDive 4,0, Claude Code con OpusDive 5,5, Claude Code con localdive 13,7, Open Skydive 68,9. Calcolatrice: OpusDive 7,1, Claude Code con OpusDive 11,9, Claude Code con localdive 39,8, Open Skydive 40,5. Ordine nel negozio: OpusDive 11,0, Claude Code con OpusDive 16,5, Claude Code con localdive 46,8, Open Skydive 89,6. Figure: OpusDive 6,8, Claude Code con OpusDive 7,7, Claude Code con localdive non misurato, Open Skydive 20,3." width="880">
 </picture>
 
-Contro [Open Skydive](https://github.com/Anil-matcha/open-skydive) 0.1.5, l'unica alternativa trovata che usa anche lei un piano Claude senza chiave API. Tre giri su un solo PC, fatti dall'autore di OpusDive: è un'indicazione. Prove, compiti e regole sono in [docs/benchmark.json](docs/benchmark.json). Skydive di OpenAI non è stato provato. La tabella delle funzioni è nel [README inglese](README.md#compared-with-others).
+Cinque compiti, tre giri, stesso PC, stesso piano Claude e stesso modello (Sonnet 5.5) per tutti. Le barre mostrano la mediana delle prove con risultato giusto. Risultati sbagliati: OpusDive 0 su 15, Claude Code con OpusDive 0 su 15, Claude Code con [localdive](https://github.com/EschatiaLabs/localdive) 1 su 12, [Open Skydive](https://github.com/Anil-matcha/open-skydive) 2 su 15.
+
+Da leggere con cautela: il test l'ha fatto ed eseguito l'autore di OpusDive, che prima aveva usato gli stessi cinque compiti per correggere OpusDive. localdive è stato usato senza le parti che richiedono un modello locale, e non sulle figure. Skydive di OpenAI non è stato misurato (in Italia non c'è sui piani personali), e nemmeno i progetti che non funzionano con un piano Claude. Prove e regole sono in [docs/benchmark.json](docs/benchmark.json). Per provare qualsiasi agente sugli stessi compiti: `python bench/server.py`. La tabella delle funzioni è nel [README inglese](README.md#compared-with-others).
 
 ## Sicurezza
 
