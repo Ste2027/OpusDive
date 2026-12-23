@@ -270,7 +270,7 @@ sealed class Engine(IHuman human)
                 return End(false, $"nothing on the screen changed, so it was let go after {IdleMs} ms: wrong place, wrong direction or blocked");
             }
             _idle = "";
-            if (c.Mutates) Book?.Before(c, target);
+            if (c.Mutates) Book?.Before(c, target, Ui.Last?.Elements);
             string note = Do(c, target);
             _launched = c.Verb is "open" or "url";
             _scrolled = c.Verb == "scroll";

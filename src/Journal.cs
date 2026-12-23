@@ -19,9 +19,10 @@ sealed partial class Journal(string request)
         public readonly AutomationElement Node = node;
         public readonly string Name = name;
         public readonly nint Window = window;
-        public readonly char Kind = kind; // t text, s slider, x tick
-        public readonly string Before = before;
+        public readonly char Kind = kind; // t text, s slider, x tick, r one of several
+        public readonly string Before = before; // r: the place in the group, empty when none was chosen
         public string? After;
+        public Element[] Group = [];
     }
 
     sealed class Opened(nint window, string what) { public readonly nint Window = window; public readonly string What = what; public string Title = ""; }
@@ -52,7 +53,7 @@ sealed partial class Journal(string request)
     // ------------------------------------------------------------------ writing it down
 
     /// <summary>Just before a step runs: remember how the thing it touches looks now.</summary>
-    public void Before(Command c, Element? target)
+    public void Before(Command c, Element? target, IReadOnlyList<Element>? around = null)
     {
         _on = null;
         if (Game) return;
@@ -63,7 +64,13 @@ sealed partial class Journal(string request)
         {
             var node = target?.Node ?? (c.Verb is "type" or "key" ? AutomationElement.FocusedElement : null);
             if (node == null) return null;
-            if (_things.FirstOrDefault(t => Automation.Compare(t.Node, node)) is { } known) return known;
+            if (_things.FirstOrDefault(t => Automation.Compare(t.Node, node) || t.Group.Any(g => Automation.Compare(g.Node, node))) is { } known) return known;
+            if (target?.Role == "radiobutton" && c.Verb is "press" or "click" && around != null && Choices(target, around) is { Length: > 1 } group)
+            {
+                var choice = new Thing(node, target.Name, window, 'r', Chosen(group)) { Group = group };
+                _things.Add(choice);
+                return choice;
+            }
             if (Look(node, c.Verb is "press" or "click") is not { } now) return null;
             var thing = new Thing(node, target?.Name is { Length: > 0 } n ? n : node.Current.Name ?? "", window, now.Kind, now.Value);
             _things.Add(thing);
@@ -87,11 +94,32 @@ sealed partial class Journal(string request)
     public void Close()
     {
         At = DateTime.Now;
-        foreach (var t in _things) t.After = Quick(() => Look(t.Node, t.Kind == 'x')?.Value);
+        foreach (var t in _things) t.After = Quick(() => Now(t));
         _things.RemoveAll(t => t.After == null || t.After == t.Before);
         _opened.RemoveAll(o => !Native.Exists(o.Window));
         foreach (var o in _opened) o.Title = Native.Title(o.Window);
     }
+
+    /// <summary>The options that belong together: they stand next to each other in the window, with nothing but labels between them.</summary>
+    static Element[] Choices(Element target, IReadOnlyList<Element> all)
+    {
+        int at = -1;
+        for (int i = 0; i < all.Count && at < 0; i++) if (all[i].Id == target.Id) at = i;
+        if (at < 0) return [];
+        int from = at, to = at;
+        while (from > 0 && all[from - 1].Role is "radiobutton" or "text") from--;
+        while (to < all.Count - 1 && all[to + 1].Role is "radiobutton" or "text") to++;
+        return [.. all.Skip(from).Take(to - from + 1).Where(e => e.Role == "radiobutton")];
+    }
+
+    static string Chosen(Element[] group)
+    {
+        for (int i = 0; i < group.Length; i++)
+            if (group[i].Node.TryGetCurrentPattern(SelectionItemPattern.Pattern, out var p) && ((SelectionItemPattern)p).Current.IsSelected) return i.ToString();
+        return "";
+    }
+
+    static string? Now(Thing t) => t.Kind == 'r' ? Chosen(t.Group) : Look(t.Node, t.Kind == 'x')?.Value;
 
     /// <summary>The value of a field, slider or tick; null for everything else and for passwords.</summary>
     static (char Kind, string Value)? Look(AutomationElement n, bool pressed)
@@ -124,6 +152,7 @@ sealed partial class Journal(string request)
     static string About(Thing t) => t.Kind switch
     {
         'x' => Lang.T("la casella ", "the box ") + Named(t.Name, Lang.T("senza nome", "without a name")),
+        'r' => Lang.T("la scelta ", "the choice ") + Named(t.Name, Lang.T("senza nome", "without a name")),
         's' => Lang.T("il cursore ", "the slider ") + Named(t.Name, Lang.T("senza nome", "without a name")),
         _ => Lang.T("il testo in ", "the text in ") + Named(t.Name, Lang.T("un campo", "a field")),
     };
@@ -172,10 +201,11 @@ sealed partial class Journal(string request)
         {
             if (stop.IsCancellationRequested) break;
             if (!Native.Exists(t.Window) || Blocked.Is(t.Window)) { kept.Add(About(t) + Lang.T(": la finestra non c'è più", ": the window is gone")); continue; }
-            string? now = Quick(() => Look(t.Node, t.Kind == 'x')?.Value);
+            string? now = Quick(() => Now(t));
             if (now == t.Before) { back.Add(About(t)); continue; }
             if (now == null) { kept.Add(About(t) + Lang.T(": non lo trovo più", ": I cannot find it any more")); continue; }
             if (now != t.After) { kept.Add(About(t) + mine); continue; }
+            if (t.Kind == 'r' && t.Before.Length == 0) { kept.Add(About(t) + Lang.T(": prima non era scelto niente, e questo non si può rimettere", ": nothing was chosen before, and that cannot be put back")); continue; }
             if (Put(t, stop)) back.Add(About(t)); else more = true;
         }
         foreach (var o in Enumerable.Reverse(_opened))
@@ -206,6 +236,12 @@ sealed partial class Journal(string request)
             {
                 for (int i = 0; i < 2 && Look(t.Node, true)?.Value != t.Before; i++) { ((TogglePattern)t.Node.GetCurrentPattern(TogglePattern.Pattern)).Toggle(); Thread.Sleep(60); }
                 return Look(t.Node, true)?.Value == t.Before;
+            }
+            if (t.Kind == 'r')
+            {
+                ((SelectionItemPattern)t.Group[int.Parse(t.Before)].Node.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+                Thread.Sleep(60);
+                return Chosen(t.Group) == t.Before;
             }
             if (t.Kind == 's')
             {
