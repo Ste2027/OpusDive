@@ -6,6 +6,10 @@
 
 Claude drives your Windows PC: you talk or type, it uses the mouse and keyboard. It can play games too. C# / .NET 10, speech recognition on your own PC.
 
+[<img src="docs/demo.gif" alt="Claude works out 18% of 249 in the calculator, draws a house with a sun in Paint and plays the dinosaur game" width="100%">](docs/demo.mp4)
+
+Real speed, nothing sped up ([the film](docs/demo.mp4), 54 s). The two requests were typed by a script for the recording; the rest is Claude. PC in Italian.
+
 > Unofficial project. Not affiliated with or endorsed by Anthropic or OpenAI. Claude and Opus are names used by Anthropic.
 
 <img src="docs/island.png" alt="The island: text box, work in progress, request for permission, result" width="560">

@@ -6,6 +6,10 @@
 
 Claude controlla il tuo PC Windows: parli o scrivi, lui usa mouse e tastiera. Sa anche giocare. C# / .NET 10, voce locale.
 
+[<img src="docs/demo.gif" alt="Claude calcola il 18% di 249 con la calcolatrice, disegna una casa con il sole in Paint e gioca al dinosauro" width="100%">](docs/demo.mp4)
+
+Velocità reale, niente è accelerato ([il video](docs/demo.mp4), 54 s). Le due richieste le ha scritte uno script per la ripresa; il resto è Claude.
+
 > Progetto non ufficiale. Non è affiliato ad Anthropic né a OpenAI, e nessuna delle due lo approva. Claude e Opus sono nomi di Anthropic.
 
 <img src="docs/island.png" alt="L'isola: campo di testo, lavoro in corso, richiesta di permesso, risultato" width="560">
