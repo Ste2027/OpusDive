@@ -148,6 +148,9 @@ static unsafe class Native
         return Key(vk, (ushort)MapVirtualKeyW(vk, 0), f);
     }
 
+    /// <summary>One key down or up, for players that keep their own time.</summary>
+    public static void Press(ushort vk, bool up) => Send([Vk(vk, up)]);
+
     /// <summary>Hold keys down for a while, as games need. They are released even when the user stops.</summary>
     public static void Hold(IReadOnlyList<ushort> vks, int ms, CancellationToken ct)
     {
@@ -159,10 +162,10 @@ static unsafe class Native
         finally { for (int i = vks.Count - 1; i >= 0; i--) Send([Vk(vks[i], true)]); }
     }
 
-    public static void Type(string text)
+    public static void Type(string text, CancellationToken ct = default)
     {
         // Chunks keep apps with a slow input queue from dropping characters.
-        for (int at = 0; at < text.Length; at += 64)
+        for (int at = 0; at < text.Length && !ct.IsCancellationRequested; at += 64)
         {
             var list = new List<INPUT>(130);
             foreach (char c in text.AsSpan(at, Math.Min(64, text.Length - at)))

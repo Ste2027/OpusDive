@@ -74,6 +74,23 @@ static class Program
                     Console.WriteLine($"correction {(taken ? "taken" : "too late")}; {(r.Done ? "ok" : "ERR")}: {r.Summary}  [{r.Model}, {r.Turns} turns, {r.Steps} steps, total {r.Ms:0} ms]");
                     return r.Done ? 0 : 1;
                 });
+            // Live check: a request; some milliseconds after the first action the user "takes the mouse", goes to another window and lets go.
+            case "takeover" when args.Length == 3:
+                return Host.Run(async (_, engine) =>
+                {
+                    nint other = Native.GetForegroundWindow();
+                    await using var agent = new Agent(engine, Claude) { Trace = Console.WriteLine };
+                    var run = agent.Run(args[2]);
+                    while (!engine.Acting && !run.IsCompleted) await Task.Delay(5);
+                    await Task.Delay(int.Parse(args[1]));
+                    bool late = run.IsCompleted;
+                    engine.Yield("the user took the mouse");
+                    Native.Activate(other);
+                    for (int i = 0; i < 15; i++) { engine.Touch(); await Task.Delay(100); }
+                    var r = await run;
+                    Console.WriteLine($"{(late ? "too late; " : "")}{(r.Done ? "ok" : "ERR")}: {r.Summary}  [{r.Model}, {r.Turns} turns, {r.Steps} steps, total {r.Ms:0} ms]");
+                    return r.Done ? 0 : 1;
+                });
             // Development: how fast and how well each setting answers test pictures. Folder with <pixels to the tree>.jpg files.
             case "speed" when args.Length > 1: return Speed.Run(args[1], Claude).GetAwaiter().GetResult();
             case "cut" when args.Length > 1: return Speed.Cut(args[1], Claude).GetAwaiter().GetResult(); // development: how long a broken-off reply takes to end
@@ -99,6 +116,15 @@ static class Program
                 }
             case "test-new": return Host.Run((host, _) => Tests.New(host, args.ElementAtOrDefault(1)));
             case "snake" when args.Length > 1 && System.IO.Directory.Exists(args[1]): return Tests.WatchSnake(args[1]); // development: recorded frames, named <n>_<ms>.png
+            case "dash" when args.Length > 1: // the game must be in front, with the level running
+                return Host.Run((_, engine) =>
+                {
+                    if (Environment.GetEnvironmentVariable("OPUSDIVE_TRACE") == "1") DashScreen.Trace = Console.Error.WriteLine;
+                    engine.Game = true;
+                    Console.WriteLine(engine.Batch([$"dash \"{args[1]}\"{(args.Contains("play") ? " play" : "")}"], false).Text);
+                    return Task.FromResult(0);
+                });
+            case "dash-test": return Tests.PlayDash(true);
             case "snake": return Tests.PlaySnake(args.Contains("show"));
             case "voice":
                 if (!Voice.Installed) Voice.Download(p => Console.Write($"\r{p}%"), default).GetAwaiter().GetResult();

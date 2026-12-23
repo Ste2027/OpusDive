@@ -58,7 +58,7 @@ static class Mcp
                     {
                         ["protocolVersion"] = (string?)msg["params"]?["protocolVersion"] ?? "2025-06-18",
                         ["capabilities"] = new JsonObject { ["tools"] = new JsonObject() },
-                        ["serverInfo"] = new JsonObject { ["name"] = "opusdive", ["version"] = "0.1.0" },
+                        ["serverInfo"] = new JsonObject { ["name"] = "opusdive", ["version"] = typeof(Mcp).Assembly.GetName().Version!.ToString(3) },
                         ["instructions"] = Instructions,
                     });
                     break;

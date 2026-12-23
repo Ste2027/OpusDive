@@ -552,6 +552,118 @@ static class Tests
         void Feed() { do apple = (rnd.Next(cols), rnd.Next(rows)); while (body.Contains(apple)); born = next - step; }
     }
 
+    /// <summary>A small Geometry Dash in memory: a cube that jumps over spikes and onto platforms, and a stretch that is flown as a ship.</summary>
+    sealed class DashSim : IDashLevel
+    {
+        const double Speed = 10.386, Gravity = 95, Jump = 20.2, Dt = 1 / 240.0;
+        readonly List<(double X, double Y)> _spikes = [], _blocks = [];
+        readonly double _shipFrom, _shipTo, _end;
+        readonly Random _rnd;
+        readonly List<(double At, State S)> _marks = [];
+        record struct State(double T, double Y, double V, bool Ground);
+        public double Lag { get; set; }
+        /// <summary>Seconds the real game would have needed.</summary>
+        public double Spent;
+        public double End => _end;
+
+        public DashSim(int seed, double seconds, bool ship)
+        {
+            _rnd = new Random(seed);
+            _end = seconds;
+            (_shipFrom, _shipTo) = ship ? (seconds * 0.4, seconds * 0.7) : (1e9, 1e9);
+            for (double x = 17; x < seconds * Speed - 6;)
+            {
+                double t = x / Speed;
+                if (t > _shipFrom - 0.8 && t < _shipTo + 0.5)
+                {
+                    if (t > _shipFrom + 0.6 && t < _shipTo - 0.3)
+                    {
+                        double gap = 1 + _rnd.NextDouble() * 4;
+                        for (double y = 0; y < 10; y++) if (y + 1 <= gap || y >= gap + 4) _blocks.Add((x, y));
+                    }
+                    x += 9;
+                }
+                else if (_rnd.Next(3) == 0)
+                {
+                    int len = _rnd.Next(5, 10);
+                    for (int i = 0; i < len; i++) _blocks.Add((x + i, 0));
+                    if (_rnd.Next(2) == 0) _spikes.Add((x + len - 2, 1));
+                    x += len + 5 + _rnd.NextDouble() * 5;
+                }
+                else
+                {
+                    int n = _rnd.Next(1, 4);
+                    for (int i = 0; i < n; i++) _spikes.Add((x + i, 0));
+                    x += n + 4 + _rnd.NextDouble() * 8;
+                }
+            }
+        }
+
+        public void Drop() => _marks.RemoveAt(_marks.Count - 1);
+        public double Run(IReadOnlyList<Press> plan, double? mark)
+        {
+            const double lag = 0.012; // the picture is late, and a restart is only seen in the next picture
+            var s = _marks.Count > 0 ? _marks[^1].S : new State(0, 0, 0, true);
+            double seen = _rnd.NextDouble() * 0.007 + lag, from = _marks.Count > 0 ? _marks[^1].At + Lag : 0, real = s.T;
+            double Named(double t) => from + (t - real) - seen; // what the player takes for the time
+            Spent += 1;
+            for (; s.T < _end; s.T += Dt)
+            {
+                double now = Named(s.T);
+                bool held = plan.Any(p => p.At <= now && now < p.End && p.At > from - 0.02);
+                if (mark is { } m && now >= m) { _marks.Add((m, s)); mark = null; }
+                double x = s.T * Speed;
+                bool ship = s.T > _shipFrom && s.T < _shipTo;
+                if (ship) { s.V = Math.Clamp(s.V + (held ? 26 : -22) * Dt, -9, 9); s.Ground = false; }
+                else { if (held && s.Ground) (s.V, s.Ground) = (Jump, false); s.V -= Gravity * Dt; }
+                double before = s.Y;
+                s.Y += s.V * Dt;
+                if (ship && s.Y > 9) (s.Y, s.V) = (9, 0);
+                s.Ground = false;
+                if (s.Y <= 0) (s.Y, s.V, s.Ground) = (0, 0, true);
+                bool dead = false;
+                foreach (var b in _blocks)
+                {
+                    if (b.X > x + 1 || b.X < x - 1) continue;
+                    if (s.V <= 0 && before >= b.Y + 1 - 0.3 && s.Y <= b.Y + 1 && s.Y > b.Y + 0.3) (s.Y, s.V, s.Ground) = (b.Y + 1, 0, true);
+                    else if (Math.Abs(b.X - x) < 0.65 && Math.Abs(b.Y - s.Y) < 0.65) dead = true;
+                }
+                foreach (var p in _spikes) if (Math.Abs(p.X - x) < 0.6 && s.Y < p.Y + 0.6 && s.Y > p.Y - 0.8) dead = true;
+                if (dead) { Spent += s.T - real; return Named(s.T) + lag + _rnd.NextDouble() * 0.007; }
+            }
+            Spent += s.T - real;
+            throw new LevelDone();
+        }
+        public void Clear() => _marks.Clear();
+        /// <summary>The whole level in one go, without checkpoints.</summary>
+        public double Whole(IReadOnlyList<Press> plan) { _marks.Clear(); try { return Run(plan, null); } catch (LevelDone) { return _end; } }
+    }
+
+    public static int PlayDash(bool show)
+    {
+        foreach (var (name, ship, seconds) in new[] { ("cube", false, 40.0), ("cube and ship", true, 40.0) })
+        {
+            var got = Enumerable.Range(1, 6).AsParallel().AsOrdered().Select(seed =>
+            {
+                var sim = new DashSim(seed, seconds, ship);
+                using var stop = new CancellationTokenSource(8000);
+                var learner = new DashLearner(sim, stop.Token);
+                bool done = false;
+                try { done = learner.Learn([]); } catch (OperationCanceledException) { }
+                double spent = sim.Spent;
+                var whole = Enumerable.Range(0, 5).Select(_ => sim.Whole(learner.Route)).ToList();
+                sim.Clear(); sim.Spent = 0;
+                var player = new DashLearner(sim, default);
+                bool good = done && player.Perform(learner.Route, 60);
+                var after = Enumerable.Range(0, 5).Select(_ => sim.Whole(player.Route)).ToList();
+                return (Done: good, Text: $"{(done ? "done" : $"stopped at {learner.Reached:0.0} s")}, {learner.Tries} tries, {spent / 60:0.0} min, lag {sim.Lag * 1000:0} ms, whole runs reach {string.Join(" ", whole.Select(w => $"{w:0.0}"))}; performed {good} in {player.Tries} runs, {sim.Spent / 60:0.0} min, then {string.Join(" ", after.Select(w => $"{w:0.0}"))}");
+            }).ToList();
+            Check("dash: " + name, got.Count(g => g.Done) >= 5, string.Join("; ", got.Select(g => g.Text)));
+            if (show) foreach (var g in got) Console.WriteLine($"{name}: {g.Text}");
+        }
+        return _fail;
+    }
+
     public static int WatchSnake(string folder)
     {
         var watcher = new Snake.Watcher(new Native.RECT { L = 660, T = 234, R = 1260, B = 666 }, 0, 0);
@@ -873,6 +985,41 @@ static class Tests
                 engine.Resume();
                 Check("a correction before the first reply counts", (await run).Summary == "dopo");
             }
+            // The user takes the mouse while Claude works, uses it for a while and lets go.
+            had = Count();
+            engine.QuietMs = 500;
+            var after = new ScriptBrain(300, _ => four, m => m.Contains("took the mouse") && m.Contains("ok: press") && m.Contains("Screenshot attached") ? "done \"ripreso\"" : "done \"perso\"");
+            await using (var agent = new Agent(engine, (_, _) => after))
+            {
+                var run = Task.Run(() => agent.Run("premi quattro volte"));
+                await Task.Delay(450);
+                engine.Yield("mouse");
+                await Task.Delay(100);
+                int held = Count();
+                for (int i = 0; i < 8; i++) { engine.Touch(); await Task.Delay(100); }
+                Check("nothing runs while the user has the mouse", Count() == held && held < had + 4 && !run.IsCompleted, $"{had} {held} {Count()}");
+                var a = await run;
+                Check("the task goes on when the user lets go", a.Done && a.Summary == "ripreso" && Count() == held, $"{a} {after.Got[^1][..Math.Min(400, after.Got[^1].Length)]}");
+            }
+            await using (var agent = new Agent(engine, (_, _) => new ScriptBrain(300, _ => four)))
+            {
+                var run = Task.Run(() => agent.Run("premi quattro volte"));
+                await Task.Delay(400);
+                engine.Yield("mouse");
+                await Task.Delay(100);
+                engine.Stop("fermato");
+                Check("esc still stops while the user has the mouse", await run is { Done: false, Summary: "fermato" });
+                engine.GiveUpMs = 600;
+                run = Task.Run(() => agent.Run("premi quattro volte"));
+                await Task.Delay(400);
+                engine.Yield("mouse");
+                for (int i = 0; i < 12 && !run.IsCompleted; i++) { engine.Touch(); await Task.Delay(100); }
+                Check("a user who keeps the mouse ends the task", await run is { Done: false, Summary: "mouse" });
+            }
+            (engine.QuietMs, engine.GiveUpMs) = (2500, 120000);
+            engine.Reset();
+            engine.Yield("mouse");
+            Check("without a task that can go on it is a stop", engine.StopReason == "mouse");
             Fixture.Front();
             var clock = Stopwatch.StartNew();
             engine.Reset();

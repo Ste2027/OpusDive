@@ -48,24 +48,78 @@ sealed class Engine(IHuman human)
         lock (_stopLock) { if (_stop.IsCancellationRequested) return; StopReason = reason; _stoppedAt = Environment.TickCount64; _stop.Cancel(); }
     }
 
-    public void Reset() { lock (_stopLock) { _stop = new(); StopReason = null; _brief = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token); if (!_go.IsSet) _brief.Cancel(); } }
+    public void Reset() { lock (_stopLock) { _stop = new(); StopReason = null; _talk = _yield = false; Fresh(); if (_paused) { _talk = true; Hold(); } } }
 
     readonly ManualResetEventSlim _go = new(true);
-    CancellationTokenSource _brief = new();
+    CancellationTokenSource _brief = new(), _hands = new();
+    bool _paused, _talk, _yield; // paused: asked for by speech, also between two tasks
+    long _touched;
+
+    void Fresh()
+    {
+        _brief = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+        _hands = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+        _go.Set();
+    }
+    void Hold() { _go.Reset(); _brief.Cancel(); }
+
     /// <summary>For waits and held keys: ends at a stop and also when the user starts to talk.</summary>
     CancellationToken Brief { get { lock (_stopLock) return _brief.Token; } }
 
     /// <summary>The user starts to talk: finish the step that is running, release held keys, start nothing new.</summary>
-    public void Pause() { lock (_stopLock) { _go.Reset(); _brief.Cancel(); } }
+    public void Pause() { lock (_stopLock) { _paused = _talk = true; Hold(); } }
 
     public void Resume()
     {
         lock (_stopLock)
         {
-            if (_go.IsSet) return;
-            _brief = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
-            _go.Set();
+            _paused = _talk = false;
+            if (!_go.IsSet && !_yield) Fresh();
         }
+    }
+
+    // ---- the user takes the mouse
+    /// <summary>For drags: ends at a stop and when the user takes the mouse, but not when they only talk.</summary>
+    CancellationToken Hands { get { lock (_stopLock) return _hands.Token; } }
+    /// <summary>Set while a task runs that can look again and go on. Without it, taking the mouse is a stop.</summary>
+    public Action? Yielded { get; set; }
+    /// <summary>How long the user must leave mouse and keyboard alone before the task goes on, and when to give it up.</summary>
+    public int QuietMs { get; set; } = 2500;
+    public int GiveUpMs { get; set; } = 120000;
+
+    /// <summary>The user did something with the real mouse or keyboard.</summary>
+    public void Touch() => Volatile.Write(ref _touched, Environment.TickCount64);
+
+    /// <summary>The user takes the mouse: let go of everything at once, wait until they are done, then go on.</summary>
+    public void Yield(string reason)
+    {
+        if (Yielded is not { } tell) { Stop(reason); return; }
+        lock (_stopLock)
+        {
+            if (_yield || _stop.IsCancellationRequested) return;
+            _yield = true;
+            Touch();
+            Hold();
+            _hands.Cancel();
+        }
+        var token = Token;
+        long since = Environment.TickCount64;
+        _ = Task.Run(async () =>
+        {
+            tell();
+            for (int round = 0; !token.IsCancellationRequested; round++)
+            {
+                if (round < 2) human.Status(Lang.T("Hai il mouse tu: continuo quando lo lasci (Esc per fermare)", "You have the mouse: I go on when you let go (Esc to stop)")); // twice: the step that ran may have written its own line
+                await Task.Delay(Math.Min(200, QuietMs));
+                long now = Environment.TickCount64;
+                if (now - Volatile.Read(ref _touched) >= QuietMs)
+                {
+                    lock (_stopLock) { if (token != _stop.Token) return; _yield = false; if (!_talk) Fresh(); }
+                    return;
+                }
+                if (now - since > GiveUpMs) { Stop(reason); return; }
+            }
+        });
     }
 
     /// <summary>Hold here while the user talks. A stop ends the wait.</summary>
@@ -134,7 +188,7 @@ sealed class Engine(IHuman human)
             }
 
             bool buttons = c.Verb == "key" && c.Keys.Any(k => k is 1 or 2);
-            if ((buttons || c.Verb is "turn" or "snake") && !Game) return End(false, "only for games; use click");
+            if ((buttons || c.Verb is "turn" or "snake" or "dash") && !Game) return End(false, "only for games; use click");
             // Name what a bare click or Enter would hit, so the safety rules see it too.
             if (target == null && c.Verb == "click") { var (hx, hy) = Point(c.X, c.Y); target = Probe(() => AutomationElement.FromPoint(new System.Windows.Point(hx, hy))); }
             Element? judged = target ?? (c.Verb == "key" && c.Keys.Count == 1 && c.Keys[0] is (0x0D or 0x20) ? Probe(() => AutomationElement.FocusedElement) : null);
@@ -235,17 +289,19 @@ sealed class Engine(IHuman human)
                 var way = new List<(int X, int Y)>();
                 for (int i = 0; i + 1 < c.Points.Count; i += 2) way.Add(Point(c.Points[i], c.Points[i + 1]));
                 human.Pointer(way[^1].X, way[^1].Y);
-                Native.Drag(c.Kind switch { "smooth" => Curve(way), "oval" => Oval(way[0], way[1]), _ => way }, Token);
+                Native.Drag(c.Kind switch { "smooth" => Curve(way), "oval" => Oval(way[0], way[1]), _ => way }, Hands);
                 return "";
             case "type":
                 if (t != null) { human.Pointer(t.Center.X, t.Center.Y); FocusOn(t); }
-                Native.Type(c.Text);
+                Native.Type(c.Text, Hands);
+                if (Hands.IsCancellationRequested) return "cut short: the user took the mouse, check how much of the text is there";
                 return Game ? "" : Misread(c.Text);
             case "set": return Set(t!, c.Text);
             case "key": if (c.Count > 1 || Game) Native.Hold(c.Keys, Math.Max(c.Count, 40), Brief); else Native.Chord(c.Keys); return Cut(c.Count > 1);
             case "snake":
                 var (p1, p2) = (Point(c.X, c.Y), Point(c.X2, c.Y2));
                 return Snake.Play(new Native.RECT { L = p1.X, T = p1.Y, R = p2.X, B = p2.Y }, c.Cols, c.Rows, Brief);
+            case "dash": return DashScreen.Play(c.Text, c.Kind == "play", human.Status, Brief);
             case "turn": Native.Turn(c.X, c.Y, Brief); return Cut(true);
             case "scroll":
                 var (sx, sy) = t != null ? t.Center : c.HasPoint ? Point(c.X, c.Y) : WindowCenter();
@@ -274,7 +330,7 @@ sealed class Engine(IHuman human)
         }
     }
 
-    string Cut(bool timed) => timed && Brief.IsCancellationRequested && !Token.IsCancellationRequested ? "cut short: the user started to talk" : "";
+    string Cut(bool timed) => timed && Brief.IsCancellationRequested && !Token.IsCancellationRequested ? _yield ? "cut short: the user took the mouse" : "cut short: the user started to talk" : "";
 
     (int X, int Y) Point(int x, int y)
     {

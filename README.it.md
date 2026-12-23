@@ -97,7 +97,8 @@ Contro [Open Skydive](https://github.com/Anil-matcha/open-skydive) 0.1.5, l'unic
 
 ## Sicurezza
 
-- `Esc` ferma tutto. Muovere il mouse durante un'azione la interrompe.
+- `Esc` ferma tutto.
+- Prendi pure il mouse quando ti serve: Claude lo lascia subito, aspetta che mouse e tastiera siano fermi da 2,5 secondi, riguarda lo schermo e continua. Dopo due minuti rinuncia. Dentro Claude (MCP) prendere il mouse ferma tutto.
 - Chiede "Consenti" solo per: pagamenti, eliminazioni e disinstallazioni, messaggi e pubblicazioni, permessi ad app, comandi in un terminale. Vale solo un clic vero del mouse.
 - App vietate (gestori di password e home banking già in elenco, più le tue con `opusdive.exe block "La mia banca"`): non vengono lette, sono nere negli screenshot e non si possono aprire né usare. Il controllo guarda nome del programma e titolo della finestra: un sito che non si nomina nel titolo può sfuggire.
 - Campi password rifiutati. L'app Claude non è controllabile, quindi non può approvare i propri permessi.
@@ -120,8 +121,9 @@ node tests\mcp-smoke.mjs build\opusdive.exe
 Per arrivare alle funzioni di [Skydive](https://learn.chatgpt.com/docs/features/skydive), una alla volta:
 
 - istruzioni fisse tue, scorciatoia e velocità del mouse
-- ripresa da solo dopo che hai preso il mouse per un momento
 - risposte a voce
+
+Per i giochi: [piano dei riflessi](docs/piano-riflessi.md). In `src/Dash.cs` c'è un giocatore di Geometry Dash che impara a tentativi, non finito: Claude non lo usa ancora.
 
 ## Crediti e licenza
 

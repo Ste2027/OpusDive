@@ -105,6 +105,7 @@ sealed class Host : IHuman
         if (code >= 0 && (w == 0x100 || w == 0x104))
         {
             var k = Marshal.PtrToStructure<Native.KBDLL>(l);
+            if ((k.flags & 0x10) == 0) _engine?.Touch();
             // Bit 0x10 marks injected keys: only a real key press may stop or take over.
             if ((k.flags & 0x10) == 0 && k.vk == 0x1B)
             {
@@ -121,6 +122,7 @@ sealed class Host : IHuman
 
     nint OnMouse(int code, nint w, nint l)
     {
+        if (code >= 0 && (Marshal.PtrToStructure<Native.MSLL>(l).flags & 1) == 0) _engine?.Touch();
         if (code >= 0 && w == 0x200)
         {
             var m = Marshal.PtrToStructure<Native.MSLL>(l);
@@ -130,7 +132,7 @@ sealed class Host : IHuman
                 if (_engine?.Acting == true && !_asking)
                 {
                     _moved += Math.Abs(m.pt.X - _last.X) + Math.Abs(m.pt.Y - _last.Y);
-                    if (_moved > 120) _engine.Stop(T("l'utente ha preso il mouse", "the user took the mouse"));
+                    if (_moved > 120) _engine.Yield(T("l'utente ha preso il mouse", "the user took the mouse"));
                 }
                 else _moved = 0;
             }

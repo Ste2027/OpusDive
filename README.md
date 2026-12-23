@@ -47,7 +47,8 @@ For voice, hold `Ctrl+Space`: the first time it asks to download the speech mode
 - Either way it starts while you are still talking: "Open the calculator, and then..." opens the calculator before you finish. Risky steps wait for the end of the sentence.
 - "Show me where..." makes it draw on the screen: circles, boxes, arrows, short labels. `Esc`, scrolling or moving the window removes them.
 - Hold it again while Claude works to correct it ("no, the other window"). It pauses, then goes on from there.
-- `Esc` stops everything. So does moving the mouse during an action.
+- `Esc` stops everything.
+- Take the mouse whenever you need it: Claude lets go at once, waits until you have left mouse and keyboard alone for 2.5 seconds, looks again and goes on. After two minutes it gives up. Inside Claude (MCP), taking the mouse is a stop.
 - `opusdive.exe autostart on|off` starts the island with Windows.
 - "Save this as *work*" keeps the last finished request as a routine. "Do *work*" repeats it. "Which routines do I have?" and "delete the routine *work*" manage them.
 - `opusdive.exe block "My Bank"` adds an app or site name that Claude can neither see nor use, `unblock` removes it, `block` alone lists them.
@@ -116,13 +117,14 @@ node tests\mcp-smoke.mjs build\opusdive.exe   needs Italian Windows (opens "Calc
 
 ## Roadmap
 
-Done: type or talk, correct it while it works, take over with the mouse, stop at any time, routines, blocked apps, continuous listening, acting while you talk, drawing on the screen.
+Done: type or talk, correct it while it works, take the mouse and let it go on afterwards, stop at any time, routines, blocked apps, continuous listening, acting while you talk, drawing on the screen.
 
 Next, one at a time, to match [Skydive](https://learn.chatgpt.com/docs/features/skydive):
 
 - your own standing instructions, shortcut and mouse speed
-- going on by itself after you took the mouse for a moment
 - spoken answers
+
+For games: more reflexes that run on the PC, with the model only setting the goal ([plan, in Italian](docs/piano-riflessi.md)). An unfinished player that learns Geometry Dash levels by trying is in `src/Dash.cs`; Claude does not use it yet.
 
 ## Credits and license
 

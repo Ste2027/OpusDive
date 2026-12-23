@@ -108,6 +108,8 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         }
     }
 
+    bool _took; // the user had the mouse during this turn
+
     /// <summary>Corrections that came in, or null. When `last`, the task closes in the same moment, so none can get lost.</summary>
     string? Fixes(bool last)
     {
@@ -252,7 +254,8 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         var brain = Take(tier);
         int trouble = 0, since = 0;
         double latency = 2500; // from question to first line, averaged: tells when to ask for the next moves
-        lock (_talk) { _fixes.Clear(); _open = true; }
+        lock (_talk) { _fixes.Clear(); _open = true; _took = false; }
+        engine.Yielded = () => { lock (_talk) { _took = true; _turn?.Cancel(); } };
         try
         {
         engine.Ui.Forget();
@@ -372,6 +375,16 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             engine.WaitGo(); // the user may be talking right now: hear them out before calling it done
             if (engine.Token.IsCancellationRequested) return Stopped(turn);
             if (acted) engine.Settle();
+            bool took;
+            lock (_talk) (took, _took) = (_took, false);
+            if (took && done == null)
+            {
+                if (history.Count > before) feedback.Append($"Run in this turn:\n{string.Join('\n', history.Skip(before))}\n");
+                feedback.Append("The user took the mouse for a moment. Your last action may be half done and the lines after it did not run. They have let go now. "
+                    + "The window in front may be another one: go back to the one you need, check what is there, keep what the user changed, then go on with the task.\n");
+                (see, trouble) = (true, 0);
+                if (!live) continue;
+            }
             if (live)
             {
                 string? more = await Next(request, wait: done != null || later);
@@ -480,7 +493,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         }
         return new(false, Lang.T($"non finito dopo {maxTurns} turni", $"not finished after {maxTurns} turns"), maxTurns, steps, sw.Elapsed.TotalMilliseconds, first, tier.Label);
         }
-        finally { await brain.DisposeAsync(); }
+        finally { engine.Yielded = null; await brain.DisposeAsync(); }
 
         AgentResult Stopped(int turns) => new(false, engine.StopReason ?? Lang.T("fermato", "stopped"), turns, steps, sw.Elapsed.TotalMilliseconds, first);
     }

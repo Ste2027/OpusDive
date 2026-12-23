@@ -8,6 +8,7 @@ models/
 
 # what the agent learned on this PC: personal
 notes/
+dash/
 logs/
 *.log
 *.wav

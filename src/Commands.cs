@@ -46,6 +46,7 @@ static class Plain
             "open" => T("Apro ", "Open ") + Cut(c.Text),
             "url" => T("Apro ", "Open ") + (Uri.TryCreate(c.Text, UriKind.Absolute, out var u) ? u.Host : Cut(c.Text)),
             "focus" => T("Passo a", "Switch to") + $" «{Cut(c.Text)}»",
+            "dash" => T("Gioco a Geometry Dash", "Play Geometry Dash"),
             "snake" => T("Gioco a Snake", "Play Snake"),
             "wait" => T("Aspetto", "Wait"),
             "draw" => c.Kind == "clear" ? T("Tolgo i disegni", "Wipe the drawings") : T("Indico", "Point at") + (on.Length > 0 ? on : T(" sullo schermo", " the screen")),
@@ -88,7 +89,7 @@ static class Parser
         done "summary"        the task is complete
         """;
 
-    static readonly HashSet<string> Verbs = ["press", "click", "type", "set", "key", "hold", "turn", "scroll", "drag", "open", "url", "focus", "wait", "see", "look", "say", "note", "done", "hard", "snake", "draw"];
+    static readonly HashSet<string> Verbs = ["press", "click", "type", "set", "key", "hold", "turn", "scroll", "drag", "open", "url", "focus", "wait", "see", "look", "say", "note", "done", "hard", "snake", "dash", "draw"];
     static readonly HashSet<string> Extras = ["left", "right", "middle", "double", "triple", "smooth", "oval"];
     static readonly HashSet<string> Colors = ["red", "green", "blue", "yellow", "white", "black", "orange"];
 
@@ -173,6 +174,7 @@ static class Parser
                 return c with { X = nums[0], Y = nums[1], X2 = nums[^2], Y2 = nums[^1], HasPoint = true, Points = nums, Kind = words.Contains("oval") && nums.Count == 4 ? "oval" : words.Contains("smooth") ? "smooth" : "" };
             case "snake" when nums.Count is 4 or 6 && nums[2] > nums[0] && nums[3] > nums[1]:
                 return c with { X = nums[0], Y = nums[1], X2 = nums[2], Y2 = nums[3], HasPoint = true, Cols = nums.Count == 6 ? Math.Clamp(nums[4], 0, 120) : 0, Rows = nums.Count == 6 ? Math.Clamp(nums[5], 0, 120) : 0 };
+            case "dash" when text is { Length: > 0 and <= 60 }: return c with { Kind = words.Contains("play") ? "play" : "" };
             case "open" or "focus" when text is { Length: > 0 and <= 120 }: return c;
             case "url" when text != null:
                 if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) { error = "url needs http or https"; return null; }
