@@ -36,6 +36,33 @@ sealed class Host : IHuman
     public Island Island => _island;
     public Board Board => _board;
     Action? OnTalkKeyUp, OnWriteKeyUp;
+    // The user types a correction while Claude goes on working: their keys go to the island, Claude's go to the app.
+    volatile bool _catch;
+    bool _shift, _altGr, _ctrl;
+    readonly HashSet<uint> _eaten = [];
+
+    /// <summary>A real key while the user types aside. True: the app in front must not get it.</summary>
+    public bool Catch(uint vk, uint scan, bool down)
+    {
+        if (!down)
+        {
+            if (vk is 0x10 or 0xA0 or 0xA1) _shift = false; else if (vk == 0xA5) _altGr = false; else if (vk is 0x11 or 0xA2 or 0xA3) _ctrl = false;
+            return _eaten.Remove(vk);
+        }
+        if (!_catch) return false;
+        bool Eat(Action? a = null) { _eaten.Add(vk); if (a != null) Ui(() => { if (_catch) a(); }); return true; }
+        if (vk is 0x10 or 0xA0 or 0xA1) { _shift = true; return Eat(); }
+        if (vk == 0xA5) { _altGr = true; return Eat(); }
+        if (vk is 0x11 or 0xA2 or 0xA3) { if (scan == 0x21D) return Eat(); _ctrl = true; return false; } // Windows adds a Ctrl to AltGr; the real one belongs to shortcuts
+        if (Native.Down(0xA4) || Native.Down(0x5B) || Native.Down(0x5C) || vk is 0xA4 or 0x5B or 0x5C) return false; // Alt+Tab and the Windows key still work
+        if (_ctrl) return vk != 0x20 && !_keys.Holds(vk) && Eat(vk is 'A' or 'V' ? () => _island.Edit(vk) : null);
+        if (vk == 0x0D) return Eat(_island.Enter);
+        if (vk == 0x08) return Eat(() => _island.Write(null));
+        if (vk is 0x23 or 0x24 or 0x25 or 0x27 or 0x2E) return Eat(() => _island.Edit(vk));
+        if (Native.Letters(vk, scan, _shift, _altGr) is { Length: > 0 } letters) return Eat(() => _island.Write(letters));
+        return vk is 0x09 or 0x26 or 0x28 && Eat(); // the rest, such as volume keys, does what it always does
+    }
+
     /// <summary>Tests: the keys for dictation go down and up.</summary>
     public Action? WriteDown { get; private set; }
     public Action? WriteUp => OnWriteKeyUp;
@@ -112,10 +139,12 @@ sealed class Host : IHuman
         {
             var k = Marshal.PtrToStructure<Native.KBDLL>(l);
             if ((k.flags & 0x10) == 0) _engine?.Touch();
+            if ((k.flags & 0x10) == 0 && k.vk != 0x1B && Catch(k.vk, k.scan, true)) return 1;
             // Bit 0x10 marks injected keys: only a real key press may stop or take over.
             if ((k.flags & 0x10) == 0 && k.vk == 0x1B)
             {
                 _engine?.Stop(T("fermato dall'utente (Esc)", "stopped by the user (Esc)"));
+                if (_catch) { _catch = false; Ui(() => _island.Back()); return 1; }
                 Ui(_board.Clear);
                 if (Speaker.Talking) Task.Run(Speaker.Hush); // not inside the hook: Windows drops slow hooks
                 if (OnEscape?.Invoke() == true) return 1;
@@ -123,6 +152,7 @@ sealed class Host : IHuman
             // While the user holds the keys to talk, Claude may type: the held keys must not reach the app.
             if (_holding && (k.flags & 0x10) == 0 && _keys.Holds(k.vk)) return 1;
         }
+        else if (code >= 0 && Marshal.PtrToStructure<Native.KBDLL>(l) is var gone && (gone.flags & 0x10) == 0 && Catch(gone.vk, gone.scan, false)) return 1;
         else if (code >= 0 && OnTalkKeyUp != null && Marshal.PtrToStructure<Native.KBDLL>(l) is var up && (up.flags & 0x10) == 0 && (_keys.Holds(up.vk) || _write.Holds(up.vk))) { if (_keys.Holds(up.vk)) OnTalkKeyUp(); if (_write.Holds(up.vk)) OnWriteKeyUp?.Invoke(); }
         return Native.CallNextHookEx(0, code, w, l);
     }
@@ -156,6 +186,8 @@ sealed class Host : IHuman
                 if (w == 0x201)
                 {
                     _realDown = Environment.TickCount64;
+                    // They turn to another window: the keys go there again.
+                    if (_catch && Native.WindowAt(m.pt.X, m.pt.Y) != _island.Handle) { _catch = false; Ui(() => { if (_island.Now == Island.View.Type) _island.Back(); }); }
                     if (_island.OnStop(m.pt.X, m.pt.Y)) { _engine?.Stop(T("fermato dall'utente", "stopped by the user")); _eatUp = true; return 1; }
                 }
             }
@@ -256,7 +288,9 @@ sealed class Host : IHuman
         async void Go(string request, bool live = false, bool open = false)
         {
             request = request.Trim();
+            if (_catch && request.Length == 0) { Leave(); return; }
             if (request.Length == 0) return;
+            _catch = false;
             agent.OpenMic = open;
             if (busy) { _island.Box.Clear(); Amend(request); return; }
             busy = true;
@@ -276,9 +310,13 @@ sealed class Host : IHuman
             if (r.Done && r.Summary == Agent.NotForMe) { _island.Close(); _ = Task.Run(() => agent.Warm(Tier.All[0])); if (next is { } later) { next = null; Go(later); } return; }
             asked = Environment.TickCount64;
             string said = _island.Said;
+            bool typing = _catch && _island.Box.Text.Length > 0;
+            _catch = false;
             _island.Result(r.Done, (said.Length > 0 ? said + "\n" : "") + r.Summary, $"{(r.Model.Length > 0 ? r.Model + " · " : "")}{r.Ms / 1000:0.0} s");
             _ = Task.Run(() => agent.Warm(Tier.All[0]));
             if (next is { } more) { next = null; Go(more); return; }
+            // Half a correction is on the way and the task is over: it goes on as a new request, with the answer below.
+            if (typing) { Remember(); _island.Type(keep: true); }
             if (mic == null || mic == door) Aloud((said.Length > 0 ? said + "\n" : "") + r.Summary);
         }
 
@@ -300,6 +338,7 @@ sealed class Host : IHuman
         {
             bool active = _island.Window.IsActive;
             Speaker.Hush();
+            _catch = false;
             Drop();
             if (busy) _island.Back(); else _island.Close();
             if (active && target != 0) Native.Activate(target);
@@ -493,7 +532,15 @@ sealed class Host : IHuman
             if (held >= 350) { await Hear(); return; }
             Drop();
             if (_island.Now == Island.View.Transcribe) return;
-            if (_island.Now == Island.View.Type && _island.Window.IsActive) Leave();
+            if (_island.Now == Island.View.Type && (_island.Window.IsActive || _catch)) Leave();
+            else if (busy && Settings.GoOn)
+            {
+                Remember();
+                _island.TypeAside(T("Claude continua a lavorare. Invio corregge, Esc ferma tutto.", "Claude goes on working. Enter corrects, Esc stops everything."));
+                (_shift, _altGr, _ctrl) = (false, false, false);
+                _catch = true;
+                engine.Resume();
+            }
             else { Remember(); _island.Type(busy ? T("Claude è in pausa. Invio corregge, Esc ferma tutto.", "Claude is paused. Enter corrects, Esc stops everything.") : null); }
         });
 
@@ -509,6 +556,7 @@ sealed class Host : IHuman
             var m = mic!;
             await Task.Delay(350);
             if (mic != m || !pressed.IsRunning) return;
+            _catch = false;
             _island.Listen(byKey: true, fix: busy);
             if (!busy)
             {

@@ -265,6 +265,36 @@ static class Tests
             await Until(() => Now() == Island.View.Result, 5000);
             Check("typed correction reaches Claude", got.Count == 2 && got[1].Contains("solo due"), $"{got.Count} {Now()}");
 
+            // By typing while Claude goes on: the letters reach the island and not the app
+            Settings.GoOn = true;
+            await Begin();
+            host.OnUi(host.TalkDown!); host.OnUi(host.TalkUp!);
+            await Until(() => Now() == Island.View.Type, 2000);
+            int steps = island.StepsShown;
+            bool behind = Native.GetForegroundWindow() != island.Handle, eaten = true;
+            foreach (char k in "SOLO TRR") { eaten &= host.Catch(k == ' ' ? 0x20u : k, 0, true); eaten &= host.Catch(k == ' ' ? 0x20u : k, 0, false); }
+            eaten &= host.Catch(0x08, 0, true) && host.Catch(0xA0, 0, true) && host.Catch('E', 0, true);
+            bool free = !host.Catch(0xAF, 0, true) && !host.Catch(0xA2, 0, true) && !host.Catch(0x20, 0, true); // volume, and Ctrl+Space
+            host.Catch(0xA2, 0, false); host.Catch(0xA0, 0, false);
+            await Task.Delay(400);
+            string typed = ""; host.OnUi(() => typed = island.Box.Text);
+            Check("letters go to the island, Claude keeps the app", behind && eaten && free && typed.Equals("solo trE", StringComparison.OrdinalIgnoreCase), $"{behind} {eaten} {free} \"{typed}\"");
+            Check("Claude went on meanwhile", island.StepsShown > steps, $"{steps} {island.StepsShown}");
+            host.OnUi(() => host.Catch(0x0D, 0, true));
+            await Until(() => got.Count > 1, 5000);
+            await Until(() => Now() == Island.View.Result, 5000);
+            Check("a correction typed aside reaches Claude", got.Count == 2 && got[1].Contains("solo tre", StringComparison.OrdinalIgnoreCase) && !host.Catch('A', 0, true), $"{got.Count} {Now()}");
+            // The task ends while the user is still typing
+            await Begin();
+            host.OnUi(host.TalkDown!); host.OnUi(host.TalkUp!);
+            await Until(() => Now() == Island.View.Type, 2000);
+            host.Catch('X', 0, true); host.Catch('X', 0, false);
+            await Until(() => island.Window.Dispatcher.Invoke(() => island.Window.IsActive), 25000);
+            host.OnUi(() => typed = island.Box.Text);
+            Check("words begun when the task ends are kept", typed.Equals("x", StringComparison.OrdinalIgnoreCase) && Now() == Island.View.Type, $"\"{typed}\" {Now()}");
+            host.OnUi(() => { island.Close(); island.Box.Clear(); });
+            Settings.GoOn = false;
+
             // Only noise: Claude goes on by itself
             host.Recording = () => new float[32000];
             await Begin();

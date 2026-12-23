@@ -306,7 +306,27 @@ static unsafe class Native
     }
 
     /// <summary>Let go of Ctrl for the apps although the user still holds it: with Ctrl down, typed text would turn into shortcuts.</summary>
+    [DllImport("user32.dll")] static extern short GetKeyState(int vk);
+    [DllImport("user32.dll")] static extern nint GetKeyboardLayout(uint thread);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ToUnicodeEx(uint vk, uint scan, byte* state, char* text, int size, uint flags, nint layout);
+
+    /// <summary>The letters a key stands for in the keyboard layout of the window in front; empty for keys that write nothing.</summary>
+    public static string Letters(uint vk, uint scan, bool shift, bool altGr)
+    {
+        byte* state = stackalloc byte[256];
+        new Span<byte>(state, 256).Clear();
+        if (shift) state[0x10] = state[0xA0] = 0x80;
+        if (altGr) state[0x11] = state[0x12] = state[0xA2] = state[0xA5] = 0x80;
+        if ((GetKeyState(0x14) & 1) != 0) state[0x14] = 1;
+        char* text = stackalloc char[8];
+        // Flag 4 leaves the accent that a dead key keeps waiting in the app alone.
+        int n = ToUnicodeEx(vk, scan, state, text, 8, 4, GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), out _)));
+        return n > 0 && !char.IsControl(text[0]) ? new string(text, 0, n) : "";
+    }
+
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+    public static bool Down(int vk) => GetAsyncKeyState(vk) < 0;
+
     /// <summary>Is a key of the shortcut still down? Text typed now would turn into shortcuts.</summary>
     public static bool Held(Shortcut s) => s.Modifiers.Append((ushort)s.Key).Any(k => k != 0 && GetAsyncKeyState(k) < 0);
 

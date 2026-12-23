@@ -73,6 +73,9 @@ static class Settings
     /// <summary>May Claude tidy up dictated text?</summary>
     public static bool Tidy { get => Get("tidy") != "off"; set => Put("tidy", value ? "on" : "off"); }
 
+    /// <summary>Does Claude go on while the user types a correction?</summary>
+    public static bool GoOn { get => Get("typing") == "goes on"; set => Put("typing", value ? "goes on" : "pauses"); }
+
     /// <summary>Read answers aloud?</summary>
     public static bool Speak { get => Get("speak") == "on"; set => Put("speak", value ? "on" : "off"); }
 

@@ -218,14 +218,53 @@ sealed class Island
 
     public void Transcribe() => Show(View.Transcribe);
 
-    /// <summary>Open the text field. The last answer stays readable below it.</summary>
-    public void Type(string? note = null)
+    bool _aside; // the text field is open, but the keyboard focus stays with the app that Claude uses
+    /// <summary>Open the text field without taking the keyboard: Edit and Write bring in what the user types.</summary>
+    public void TypeAside(string note)
     {
+        _last.Text = note;
+        Box.Clear();
+        _aside = true;
+        Show(View.Type);
+    }
+
+    /// <summary>Letters typed by the user, or null for Backspace, at the place of the caret.</summary>
+    public void Write(string? letters)
+    {
+        if (letters == null && Box.SelectionLength == 0) { if (Box.CaretIndex == 0) return; Box.Select(Box.CaretIndex - 1, 1); }
+        int at = Box.SelectionStart;
+        Box.SelectedText = letters ?? "";
+        Box.Select(at + (letters?.Length ?? 0), 0);
+        Box.ScrollToHorizontalOffset(Box.CaretIndex == Box.Text.Length ? double.MaxValue : Box.HorizontalOffset);
+    }
+
+    /// <summary>The other keys of a text field.</summary>
+    public void Edit(uint vk)
+    {
+        int at = Box.CaretIndex, end = Box.Text.Length;
+        switch (vk)
+        {
+            case 0x25: Box.Select(Math.Max(0, at - 1), 0); break;
+            case 0x27: Box.Select(Math.Min(end, at + Math.Max(1, Box.SelectionLength)), 0); break;
+            case 0x24: Box.Select(0, 0); break;
+            case 0x23: Box.Select(end, 0); break;
+            case 0x2E: if (Box.SelectionLength == 0 && at < end) Box.Select(at, 1); Write(""); break;
+            case 'A': Box.SelectAll(); break;
+            case 'V': try { if (Clipboard.ContainsText()) Write(Clipboard.GetText().ReplaceLineEndings(" ")); } catch (System.Runtime.InteropServices.COMException) { } break;
+        }
+    }
+
+    /// <summary>Open the text field. The last answer stays readable below it.</summary>
+    public void Type(string? note = null, bool keep = false)
+    {
+        _aside = false;
+        if (Now == View.Type) Now = View.Hidden; // it was open aside: take the keyboard this time
         if (note != null) _last.Text = note;
         Show(View.Type);
         Native.Activate(Handle);
         Window.Activate();
-        Box.Focus(); Box.SelectAll();
+        Box.Focus();
+        if (keep) Box.Select(Box.Text.Length, 0); else Box.SelectAll();
     }
 
     /// <summary>Begin a task: title on top, steps below.</summary>
@@ -235,8 +274,11 @@ sealed class Island
         Show(View.Work);
     }
 
+    /// <summary>How many steps were reported so far (tests).</summary>
+    public int StepsShown { get; private set; }
     public void Step(string text)
     {
+        StepsShown++;
         _step.Text = text;
         if (Free) Show(View.Work);
     }
@@ -336,7 +378,7 @@ sealed class Island
         {
             // Keyboard only for typing; clicks go through while Claude works.
             int style = Native.GetWindowLongW(Handle, -20) & ~(0x08000000 | 0x20) | 0x80;
-            if (view != View.Type) style |= 0x08000000;
+            if (view != View.Type || _aside) style |= 0x08000000;
             if (view is View.Work or View.Transcribe) style |= 0x20;
             Native.SetWindowLongW(Handle, -20, style);
             foreach (var (k, v) in _views) v.Visibility = k == view ? Visibility.Visible : Visibility.Collapsed;

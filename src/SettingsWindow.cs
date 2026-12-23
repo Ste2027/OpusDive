@@ -17,7 +17,7 @@ sealed class SettingsWindow
 
     readonly Window _window;
     readonly TextBox _own, _known;
-    readonly CheckBox _keep, _speak, _tidy;
+    readonly CheckBox _keep, _speak, _tidy, _goOn;
     readonly string _knew; // the memory as it was when the window opened
     readonly Dictionary<Pace, RadioButton> _paces = [];
     readonly Dictionary<Shortcut, RadioButton> _keys = [], _writes = [];
@@ -61,6 +61,7 @@ sealed class SettingsWindow
         static CheckBox Tick(string label, bool on) => new() { Content = label, IsChecked = on, FontSize = 14, FontFamily = Island.Face, Foreground = Island.Ink, Margin = new Thickness(0, 8, 0, 0), VerticalContentAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand };
         _keep = Tick(T("Ricorda le mie abitudini", "Remember my habits"), Settings.Memory);
         _speak = Tick(T("Leggi le risposte ad alta voce", "Read answers aloud"), Settings.Speak);
+        _goOn = Tick(T("Claude continua a lavorare mentre scrivo una correzione", "Claude goes on working while I type a correction"), Settings.GoOn);
         _tidy = Tick(T("Claude sistema punteggiatura ed errori", "Claude fixes punctuation and errors"), Settings.Tidy);
 
         RadioButton Choice(string group, string label, bool on) => new() { Content = label, GroupName = group, IsChecked = on, FontSize = 14, FontFamily = Island.Face, Foreground = Island.Ink, Margin = new Thickness(0, 0, 22, 6), VerticalContentAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand };
@@ -81,7 +82,7 @@ sealed class SettingsWindow
             Head(T("Istruzioni personali", "Your instructions"), T("Valgono per ogni richiesta. Per esempio: «Usa sempre Brave» o «Rispondi in due righe». Non scrivere password.", "They count for every request. For example: \"Always use Brave\" or \"Answer in two lines\". Do not write passwords.")),
             Frame(_own), _count,
             Head(T("Memoria", "Memory"), T("Quello che OpusDive sa di te, una cosa per riga. Puoi cambiarlo o cancellarlo.", "What OpusDive knows about you, one thing per line. You can change or delete it.")), Frame(_known), _keep,
-            Head(T("Scorciatoia", "Shortcut"), T("Tienila premuta per parlare, toccala per scrivere.", "Hold it to talk, tap it to type.")), keys,
+            Head(T("Scorciatoia", "Shortcut"), T("Tienila premuta per parlare, toccala per scrivere.", "Hold it to talk, tap it to type.")), keys, _goOn,
             Head(T("Dettatura", "Dictation"), T("Tienila premuta e parla: il testo compare dove stai scrivendo, in qualsiasi app.", "Hold it and talk: the text appears where you are typing, in any app.")), writes, _tidy,
             Head(T("Velocità del mouse", "Mouse speed"), T("Più lento è più facile da seguire e da fermare. Nei giochi resta immediato.", "Slower is easier to follow and to stop. In games it stays instant.")), paces,
             Head(T("Voce", "Voice"), T("Usa una voce di Windows, su questo PC. Esc la ferma.", "Uses a Windows voice, on this PC. Esc stops it.")), _speak,
@@ -118,6 +119,7 @@ sealed class SettingsWindow
             Settings.Keys = keys;
             Settings.WriteKeys = writes;
             Settings.Tidy = _tidy.IsChecked == true;
+            Settings.GoOn = _goOn.IsChecked == true;
             Settings.Instructions = _own.Text;
             Settings.Memory = _keep.IsChecked == true;
             Settings.Speak = _speak.IsChecked == true;
