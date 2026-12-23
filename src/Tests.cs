@@ -1167,8 +1167,50 @@ static class Tests
             Check("a failed move empties the queue", bad.R.Summary == "ripreso" && bad.R.Steps == 2 && bad.B.Got[^1].Contains("failed: press #9999"), $"{bad.R} {string.Join(" / ", bad.B.Got.Select(g => g[..Math.Min(80, g.Length)]))}");
             var chat = await Play(true, "The tree is 100 px away.\n<invoke name=\"x\">\nhold shift 300", "done \"ok\"");
             Check("a thought between moves does not stop them in a game", chat.R.Summary == "ok" && chat.R.Steps == 1 && !chat.B.Got.Any(g => g.Contains("rejected")), chat.R.ToString());
+            // Something flickers behind the window: it shows through the border and the round corners and is not movement in the game.
+            Window? flicker = null;
+            var ui = Application.Current.Dispatcher;
+            Fixture.Front();
+            var at = Native.FrontArea();
+            ui.Invoke(() =>
+            {
+                flicker = new Window { WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowActivated = false, ShowInTaskbar = false, Title = "flicker", Left = 0, Top = 0, Width = 100, Height = 100 };
+                flicker.Show();
+                Native.SetWindowPos(new System.Windows.Interop.WindowInteropHelper(flicker).Handle, 0, at.L - 30, at.T - 30, at.W + 60, at.H + 60, 0x0014);
+                var beat = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+                bool on = false;
+                beat.Tick += (_, _) => flicker.Background = (on = !on) ? System.Windows.Media.Brushes.Red : System.Windows.Media.Brushes.Lime;
+                flicker.Closed += (_, _) => beat.Stop();
+                beat.Start();
+            });
+            byte[] Outer() => Screen.Grab(at, at.W, at.H, smooth: false);
+            byte[] seen = Outer(); bool shows = false;
+            for (int i = 0; i < 20 && !shows; i++) { await Task.Delay(40); shows = Engine.Moved(seen, Outer()); }
+            Check("the flicker behind the window shows at its edge", shows);
             var dull = await Play(true, "hold f9 4000\nhold shift 500", "hold f9 1500", "done \"ok\"");
             Check("a move without effect ends early and empties the queue", dull.R.Summary == "ok" && dull.B.Got[1].Contains("nothing on the screen changed") && dull.R.Ms < 6500, $"{dull.R} {dull.B.Got[1]}");
+            var idle = await Play(true, "wait 8000", "done \"ok\"");
+            Check("a wait ends early when the game stands still", idle.R.Summary == "ok" && idle.R.Ms < 5000 && idle.B.Got[1].Contains("stands still") && !idle.B.Got[1].Contains("Still running"), $"{idle.R} {idle.B.Got[1]}");
+            var missed = await Play(true, "key f9\nwait 8000", "done \"ok\"");
+            Check("Claude hears that a move did nothing", missed.B.Got[1].Contains("nothing on the screen has changed since key f9"), missed.B.Got[1]);
+            ui.Invoke(() => flicker!.Close());
+            // Pictures by the clock: which one is on the screen at which moment.
+            (string Why, double Ms) Rest(Func<double, int> at, int max, bool patient = false, int? was = null)
+            {
+                byte[] Picture(int x) { var p = new byte[320 * 180 * 4]; for (int y = 60; y < 100; y++) p.AsSpan((y * 320 + x) * 4, 160).Fill(200); return p; }
+                var watch = Stopwatch.StartNew();
+                return (Engine.AwaitRest(() => Picture(at(watch.Elapsed.TotalMilliseconds)), was is int x ? Picture(x) : null, max, patient, default), watch.Elapsed.TotalMilliseconds);
+            }
+            var turn = await Task.WhenAll(
+                Task.Run(() => Rest(ms => (int)Math.Min(ms, 1500) / 10, 9000)),
+                Task.Run(() => Rest(ms => (int)ms / 10 % 200, 2500)),
+                Task.Run(() => Rest(_ => 50, 9000, was: 100)),
+                Task.Run(() => Rest(ms => ms < 2000 ? 50 : 100, 9000, patient: true)),
+                Task.Run(() => Rest(_ => 50, 2500, patient: true)));
+            Check("a wait ends when the movement ends", turn[0].Why.Contains("came to rest") && turn[0].Ms is > 2500 and < 3400, $"{turn[0]}");
+            Check("a wait lasts while something moves", turn[1].Why == "" && turn[1].Ms >= 2490, $"{turn[1]}");
+            Check("what moved before the wait counts", turn[2].Why.Contains("came to rest") && turn[2].Ms < 2000, $"{turn[2]}");
+            Check("a repeated wait lasts until the other one moves", turn[3].Why.Contains("came to rest") && turn[3].Ms is > 3100 and < 4000 && turn[4].Ms >= 2490, $"{turn[3]} {turn[4]}");
             var blind = await Play(true, "hold shift 900", "look", "done \"ok\"");
             Check("look waits for the running move", blind.R.Summary == "ok" && blind.R.Steps == 1, blind.R.ToString());
             used.Clear();

@@ -62,6 +62,9 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
           and moving scenery out of it. Write all rules, start the game (key space, a click) and put react on the very next line, all in one reply: no wait, look or see between them.
           Afterwards you get a report; the score is in the picture. To play again with the same rules, write only react again. To change them, write all when lines new.
         - Chrome's dinosaur game: open Chrome, key ctrl+l, type "chrome://dino", key enter. Space starts it and starts it again. The best score stands behind HI.
+        - Turn-based games and games with animations: wait 10000 after a move that starts something ends by itself as soon as the picture comes to rest,
+          so write one generous wait, never several in a row, and nothing after it that depends on the result. When the game stands still it is waiting for
+          you: never wait then, act. When you are told that nothing changed after a click, it missed: try another place or key, not the same one again.
         - Pause a real-time game only when you must study or are in danger. Never write long waits: the player dies meanwhile.
         - Minecraft Java: key f3+esc pauses without a menu, key esc resumes. Walk with hold w 1500 (hold ctrl+w to run, w+space to jump up),
           look with turn (about 600 is a quarter turn at normal sensitivity: check it once), dig with hold lmb 1500, place or use with key rmb,
@@ -329,6 +332,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                     if (acted && c.Id is int id && (engine.Ui.Find(id) == null || Native.GetForegroundWindow() != engine.Ui.Last?.Window)) { engine.Settle(); engine.Read(); }
                     string? on = c.Id is int target ? engine.Ui.Find(target)?.Name : null;
                     var r = engine.Run(c);
+                    lock (queue) runsUntil = 0; // it may have ended long before its time
                     steps++;
                     if (r.Ok && c.Mutates && c.Raw.Length <= 400) _steps.Add(c.Id is int n ? c.Raw.Replace("#" + n, $"\"{on}\"") : c.Raw);
                     history.Add($"{(r.Ok ? "ok" : "failed")}: {(c.Raw.Length > 160 && c.Verb != "say" ? c.Raw[..160] + "…" : c.Raw)}");
@@ -346,8 +350,8 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                 {
                     // Ask as late as possible, for a fresh picture, but early enough that the answer is there when the last move ends.
                     double left;
-                    while ((left = Left()) > latency && !Over()) await Task.Delay(20, turnStop.Token);
-                    if (left < 400 || Over()) break;
+                    while ((left = Left()) > latency && !Over() && !Waits()) await Task.Delay(20, turnStop.Token);
+                    if (left < 400 || Over() || Waits()) break; // after a wait everything may look different: plan from the picture at its end
                     engine.WaitGo();
                     var shot = engine.Screenshot();
                     string next;
@@ -502,6 +506,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
 
             string Log() => string.Join('\n', history.Where((h, i) => i >= history.Count - 40 || h.StartsWith("ok: say")));
             double Left() { lock (queue) return Math.Max(0, runsUntil - Environment.TickCount64) + queue.Sum(q => q.Ms); }
+            bool Waits() { lock (queue) return (queue.Count > 0 ? queue[^1].Raw : running).TrimStart().StartsWith("wait", StringComparison.OrdinalIgnoreCase); }
             bool Over() => failed || early || see || done != null || hard != null || turnStop.IsCancellationRequested;
             void Fail(string why) { lock (queue) { failed = true; feedback.Append(why); } }
         }

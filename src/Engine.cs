@@ -209,6 +209,7 @@ sealed class Engine(IHuman human)
             }
 
             if (c.Mutates) Mark();
+            if (Game && c.Mutates) (_beforeMove, _lastMove, _dull) = (Small(), c.Raw.Length > 60 ? c.Raw[..60] : c.Raw, "");
             _acting = c.Mutates && c.Verb is not ("open" or "url"); // waiting for an app is no reason to stop when the mouse moves
             if (Game && c.Verb == "key" && c.Count > IdleMs && c.Keys.Any(k => k is not (0xA0 or 0xA2 or 0xA4)) && c.Raw != _idle)
             {
@@ -329,6 +330,16 @@ sealed class Engine(IHuman human)
                 if (Blocked.Is(w.Handle)) throw new InvalidOperationException("refused: the user blocked this app");
                 return Native.Activate(w.Handle) ? "" : throw new InvalidOperationException("Windows kept another window in front");
             case "wait":
+                if (Game && c.Text.Length == 0 && c.Count > RestMs)
+                {
+                    bool again = _dull == c.Raw;
+                    string rest = AwaitRest(Small, _beforeMove, c.Count, again, Brief);
+                    _beforeMove = null;
+                    _dull = rest == Still ? c.Raw : "";
+                    if (Cut(true) is { Length: > 0 } cutShort) return cutShort;
+                    return rest != Still ? rest : (_lastMove.Length > 0 ? $"nothing on the screen has changed since {_lastMove}: it missed or does nothing there. " : "")
+                        + "The game stands still, so it is most likely waiting for you: act, do not wait. Only if someone else really has to move first, write the same wait once more.";
+                }
                 if (c.Text.Length == 0) { Brief.WaitHandle.WaitOne(c.Count); return Cut(true); }
                 for (var sw = Stopwatch.StartNew(); sw.ElapsedMilliseconds < 8000 && !Brief.IsCancellationRequested;)
                 {
@@ -429,7 +440,7 @@ sealed class Engine(IHuman human)
     bool HoldWatched(Command c)
     {
         // Real pixels: in a scaled picture a thin moving line disappears, and a walk over an empty field would look like standing still.
-        var area = Native.FrontArea();
+        var area = Native.FrontInside();
         int w = area.W, h = area.H;
         byte[] before = Screen.Grab(area, w, h, smooth: false);
         using var give = CancellationTokenSource.CreateLinkedTokenSource(Brief);
@@ -439,6 +450,45 @@ sealed class Engine(IHuman human)
         if (!moved && !Brief.IsCancellationRequested) give.Cancel();
         hold.Wait();
         return moved || Brief.IsCancellationRequested;
+    }
+
+    public const int RestMs = 1200;
+    public const string Still = "still";
+    byte[]? _beforeMove;
+    string _lastMove = "", _dull = "";
+
+    /// <summary>A small picture of the front window, averaged so that film grain and tiny flicker vanish.</summary>
+    static byte[] Small() => Screen.Grab(Native.FrontInside(), 320, 180, smooth: true);
+
+    /// <summary>
+    /// Waits in a game for as long as something moves, at most maxMs: nobody can know beforehand how long an animation or the other player takes.
+    /// Returns Still when nothing has moved at all since the last action; a patient wait (asked for once more) then goes on until something does.
+    /// </summary>
+    public static string AwaitRest(Func<byte[]> look, byte[]? before, int maxMs, bool patient, CancellationToken ct)
+    {
+        var sw = Stopwatch.StartNew();
+        byte[] last = look();
+        bool moved = before != null && Stirred(before, last);
+        double since = 0;
+        while (sw.ElapsedMilliseconds < maxMs && !ct.WaitHandle.WaitOne(80))
+        {
+            byte[] now = look();
+            double t = sw.Elapsed.TotalMilliseconds;
+            // Always against the picture of the last change, so that slow movement adds up.
+            if (Stirred(last, now)) { (moved, since, last) = (true, t, now); continue; }
+            if (t - since < RestMs) continue;
+            if (moved) return $"the picture came to rest after {since / 1000:0.0} s, so the wait ended there";
+            if (!patient) return Still;
+        }
+        return moved || patient || ct.IsCancellationRequested ? "" : Still;
+    }
+
+    /// <summary>More than one point in 700 has clearly changed. A still game stays below that, a moving hand or chess piece is above.</summary>
+    static bool Stirred(byte[] a, byte[] b)
+    {
+        int n = 0, need = a.Length / 4 / 700;
+        for (int i = 0; i + 3 < a.Length; i += 4) if (Math.Abs(a[i] + a[i + 1] + a[i + 2] - b[i] - b[i + 1] - b[i + 2]) > 72 && ++n > need) return true;
+        return false;
     }
 
     public static bool Moved(byte[] a, byte[] b)

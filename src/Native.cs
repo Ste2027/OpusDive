@@ -249,6 +249,7 @@ static unsafe class Native
     }
 
     [DllImport("user32.dll")] static extern bool ClientToScreen(nint h, ref POINT p);
+    [DllImport("user32.dll")] static extern bool GetClientRect(nint h, out RECT r);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern nint FindWindowExW(nint parent, nint after, string? cls, string? title);
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(nint h);
     [DllImport("user32.dll")] static extern bool PostMessageW(nint h, uint m, nint w, nint l);
@@ -265,6 +266,21 @@ static unsafe class Native
         if (h == 0 || !GetWindowRect(h, out var w)) return m;
         var r = new RECT { L = Math.Max(w.L, m.L), T = Math.Max(w.T, m.T), R = Math.Min(w.R, m.R), B = Math.Min(w.B, m.B) };
         return r.W < 80 || r.H < 60 ? m : r;
+    }
+
+    /// <summary>
+    /// The inside of the front window. Its outer rectangle has a see-through border and round corners: what moves behind the window shows there
+    /// and must not count as movement in it.
+    /// </summary>
+    public static RECT FrontInside()
+    {
+        const int Corner = 8;
+        nint h = GetForegroundWindow();
+        var area = FrontArea();
+        var o = new POINT();
+        if (h == 0 || !GetClientRect(h, out var c) || !ClientToScreen(h, ref o)) return area;
+        var r = new RECT { L = Math.Max(o.X, area.L) + Corner, T = Math.Max(o.Y, area.T) + Corner, R = Math.Min(o.X + c.R, area.R) - Corner, B = Math.Min(o.Y + c.B, area.B) - Corner };
+        return r.W < 80 || r.H < 60 ? area : r;
     }
 
     [DllImport("user32.dll")] static extern nint MonitorFromPoint(POINT p, uint flags);
