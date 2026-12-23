@@ -8,6 +8,7 @@ static class Program
 
     static int Main(string[] args)
     {
+        Apps.CleanEnvironment();
         try { if (args.Length == 0 || args[0] != "mcp") Console.OutputEncoding = System.Text.Encoding.UTF8; }
         catch (System.IO.IOException) { } // started without a console
         static IBrain Claude(Tier tier, string system) => new ClaudeCli(tier, system);

@@ -850,6 +850,22 @@ static class Tests
 
         Check("instant it", Instant.Match("Scorri giù.") == "scroll down 5" && Instant.Match("nuova scheda") == "key ctrl+t");
         Check("instant open", Instant.Match("apri il blocco note")?.StartsWith("open ") == true);
+        {
+            // The same number twice in one window once ended a whole task ("An item with the same key has already been added").
+            var ui = new Ui(); var seen = new Dictionary<int, Element>();
+            Element El(int id, string name, int x) => new(id, "button", name, "", true, false, false, new Native.RECT { L = x, T = 0, R = x + 20, B = 20 }, null!);
+            var single = new[] { El(101, "Oval", 0), El(101, "Oval", 0), El(101, "Line", 40), El(102, "Red", 80), El(101, "Line", 40) }.Select(e => ui.Single(e, seen)).OfType<Element>().ToList();
+            string shown = ui.Describe(new Snapshot(0, "t", "p", single, false, false, 0), full: true);
+            Check("an element listed twice keeps one number", single.Count == 3 && single.Select(e => e.Id).Distinct().Count() == 3 && shown.Contains("Oval") && shown.Contains("Line"), shown);
+        }
+        Environment.SetEnvironmentVariable("NoDefaultCurrentDirectoryInExePath", "1");
+        Environment.SetEnvironmentVariable("CLAUDE_CODE_TEST", "1");
+        Apps.CleanEnvironment();
+        using (var child = Process.Start(new ProcessStartInfo("cmd.exe", "/c set") { UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true })!)
+        {
+            string set = child.StandardOutput.ReadToEnd();
+            Check("apps do not inherit Claude Code's variables", set.Contains("PATH", StringComparison.OrdinalIgnoreCase) && !set.Contains("NoDefaultCurrentDirectory") && !set.Contains("CLAUDE_"));
+        }
         Check("words that stop", Instant.IsStop("No, fermati!") && Instant.IsStop("Basta.") && Instant.IsStop("annulla tutto") && !Instant.IsStop("ferma la musica") && !Instant.IsStop("no, l'altra finestra"));
         Check("instant leaves tasks to the model", Instant.Match("apri chrome e cerca gatti") == null && Instant.Match("scrivi una mail") == null);
 

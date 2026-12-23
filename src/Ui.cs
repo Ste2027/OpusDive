@@ -94,6 +94,7 @@ sealed class Ui
             Native.GetWindowRect(window, out var frame);
             var acts = new List<Element>();
             var texts = new List<Element>();
+            var seen = new Dictionary<int, Element>();
             if (found != null)
                 foreach (AutomationElement node in found)
                 {
@@ -101,7 +102,7 @@ sealed class Ui
                     // The window can change or close while it is being read: skip that element, keep the rest.
                     try { e = Convert(node, frame); }
                     catch (Exception x) when (x is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException) { continue; }
-                    if (e != null) (e.Text ? texts : acts).Add(e);
+                    if (e != null && Single(e, seen) is { } one) (one.Text ? texts : acts).Add(one);
                 }
             // A button's own caption arrives again as a text child: drop the copy.
             var names = acts.Select(a => a.Name).Where(n => n.Length > 0).ToHashSet();
@@ -123,6 +124,21 @@ sealed class Ui
             if (window != _window) { _window = window; _ids.Clear(); _next = 1; _shown = []; }
             return Last = new Snapshot(window, "private", "blocked", [], false, false, 0, Private: true);
         }
+    }
+
+    /// <summary>
+    /// Some apps list one element twice, or give two elements the same identity, while their window changes. The copy is dropped (null),
+    /// another element gets a number of its own: every number stands for one thing.
+    /// </summary>
+    internal Element? Single(Element e, Dictionary<int, Element> seen)
+    {
+        if (seen.TryAdd(e.Id, e)) return e;
+        var first = seen[e.Id];
+        if (first.Role == e.Role && first.Name == e.Name && first.Box.Equals(e.Box)) return null;
+        string key = $"{e.Id}/{e.Role}|{e.Name}|{e.Box.L},{e.Box.T}";
+        if (!_ids.TryGetValue(key, out int id)) _ids[key] = id = _next++;
+        e = e with { Id = id };
+        return seen.TryAdd(id, e) ? e : null;
     }
 
     Element? Convert(AutomationElement node, Native.RECT frame)

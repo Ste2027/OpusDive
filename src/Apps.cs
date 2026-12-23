@@ -53,6 +53,17 @@ static class Apps
     }
 
     /// <summary>Launch by the id Windows gave us. The model's text only selects an entry, it is never executed.</summary>
+    /// <summary>
+    /// Started from a Claude Code session, this program inherits its variables and hands them on to every app it opens. One of them keeps programs
+    /// from finding files in their own folder: with it the Paradox launcher cannot start its games ("spawn hoi4.exe ENOENT").
+    /// </summary>
+    public static void CleanEnvironment()
+    {
+        foreach (string k in Environment.GetEnvironmentVariables().Keys.Cast<string>().ToList())
+            if (k.Equals("NoDefaultCurrentDirectoryInExePath", StringComparison.OrdinalIgnoreCase) || k.StartsWith("CLAUDE", StringComparison.OrdinalIgnoreCase))
+                Environment.SetEnvironmentVariable(k, null);
+    }
+
     public static void Launch(string id) => Process.Start(new ProcessStartInfo("shell:AppsFolder\\" + id) { UseShellExecute = true })?.Dispose();
     public static void Browse(string url) => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
 }
