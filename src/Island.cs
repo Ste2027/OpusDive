@@ -176,6 +176,16 @@ sealed class Island
         Show(View.Listen);
     }
 
+    /// <summary>Recording words to write into another app.</summary>
+    public void Dictate()
+    {
+        _hint.Text = T("Rilascia per scrivere", "Release to write");
+        _views[View.Listen].Width = 292;
+        _level = 0; Level(0);
+        _hears.Text = T("Detta", "Dictate");
+        Show(View.Listen);
+    }
+
     /// <summary>The words understood so far, while the user is still talking.</summary>
     public void Hear(string words)
     {
@@ -400,7 +410,7 @@ sealed class Island
     }
 
     internal static TextBlock Text(double size, Brush color, string text = "") => new() { Text = text, FontSize = size, FontFamily = Face, Foreground = color, VerticalAlignment = VerticalAlignment.Center };
-    static ScrollViewer Scroll(TextBlock t, double max, Thickness margin = default)
+    internal static ScrollViewer Scroll(UIElement t, double max, Thickness margin = default)
     {
         var s = new ScrollViewer { Content = t, MaxHeight = max, Margin = margin, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
         s.Resources.Add(typeof(ScrollBar), ThinBar);

@@ -1,7 +1,7 @@
 namespace OpusDive;
 
 /// <summary>
-/// The keys that open the island and that are held to talk. A fixed choice: a combination that apps need, such as Ctrl+C, must not end up here.
+/// The keys that open the island and are held to talk, and those held to dictate. A fixed choice: a combination that apps need, such as Ctrl+C, must not end up here.
 /// </summary>
 sealed record Shortcut(string Id, string It, string En, uint Mods, uint Key)
 {
@@ -16,11 +16,15 @@ sealed record Shortcut(string Id, string It, string En, uint Mods, uint Key)
         new("f9", "F9", "F9", 0, 0x78),
     ];
 
+    /// <summary>To dictate into any app: with Shift, the words are written instead of done.</summary>
+    public static readonly Shortcut[] Writing = [All[1], All[2], new("f8", "F8", "F8", 0, 0x77), All[4], new("off", "Spenta", "Off", 0, 0)];
+
+    public bool Off => Key == 0;
     public string Name => Lang.T(It, En);
     public bool HasAlt => (Mods & Alt) != 0;
 
     /// <summary>The unknown or missing choice is the first one.</summary>
-    public static Shortcut Of(string id) => All.FirstOrDefault(s => s.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) ?? All[0];
+    public static Shortcut Of(string id, Shortcut[]? from = null) => (from ?? All).FirstOrDefault(s => s.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) ?? (from ?? All)[0];
 
     /// <summary>Is this virtual key one of those held down?</summary>
     public bool Holds(uint vk) => vk == Key || vk switch

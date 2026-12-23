@@ -270,7 +270,8 @@ sealed partial class Voice
     /// <summary>Load the model and run it once: the first run prepares the graphics card.</summary>
     public async Task Warm() { if (Installed) await Transcribe(new float[16000]); }
 
-    public async Task<string> Transcribe(float[] audio)
+    /// <summary>`dictated`: ordinary text, not a request with app names.</summary>
+    public async Task<string> Transcribe(float[] audio, bool dictated = false)
     {
         if (!Installed) throw new InvalidOperationException(Lang.T("Manca il modello vocale.", "The speech model is missing."));
         if (!Runtime) throw new InvalidOperationException(Lang.T("Manca Microsoft Visual C++ Redistributable x64. Scaricalo da aka.ms/vs/17/release/vc_redist.x64.exe", "Microsoft Visual C++ Redistributable x64 is missing. Get it from aka.ms/vs/17/release/vc_redist.x64.exe"));
@@ -280,7 +281,7 @@ sealed partial class Voice
         {
             string lang = Lang.It ? "it" : System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName is var ui && ui != "it" ? ui : "en";
             await using var p = factory.CreateBuilder().WithLanguage(lang).WithNoContext().WithThreads(6)
-                .WithPrompt(Lang.T("Apri Spotify. Cerca su Chrome. Apri WhatsApp, Discord, Steam, YouTube, Blocco note, Esplora file.", "Open Spotify. Search in Chrome. Open WhatsApp, Discord, Steam, YouTube, Notepad, File Explorer.")).Build();
+                .WithPrompt(dictated ? Lang.T("Ciao, come stai? Ti scrivo per dirti che domani arrivo alle nove.", "Hi, how are you? I am writing to say that I arrive at nine tomorrow.") : Lang.T("Apri Spotify. Cerca su Chrome. Apri WhatsApp, Discord, Steam, YouTube, Blocco note, Esplora file.", "Open Spotify. Search in Chrome. Open WhatsApp, Discord, Steam, YouTube, Notepad, File Explorer.")).Build();
             // Whisper needs at least a second of sound.
             if (audio.Length < 17600) Array.Resize(ref audio, 17600);
             var sb = new StringBuilder();

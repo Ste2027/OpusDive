@@ -306,6 +306,11 @@ static unsafe class Native
     }
 
     /// <summary>Let go of Ctrl for the apps although the user still holds it: with Ctrl down, typed text would turn into shortcuts.</summary>
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+    /// <summary>Is a key of the shortcut still down? Text typed now would turn into shortcuts.</summary>
+    public static bool Held(Shortcut s) => s.Modifiers.Append((ushort)s.Key).Any(k => k != 0 && GetAsyncKeyState(k) < 0);
+
+    /// <summary>Let go of the held modifier keys in the eyes of the other apps.</summary>
     public static void Free(Shortcut s)
     {
         // Alt let go on its own opens the menu of the app in front; an unused key in between prevents that.

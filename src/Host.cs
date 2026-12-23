@@ -22,7 +22,7 @@ sealed class Host : IHuman
     readonly Window _pointer;
     readonly Island _island;
     readonly Board _board;
-    volatile Shortcut _keys = Settings.Keys;
+    volatile Shortcut _keys = Settings.Keys, _write = Shortcut.Writing[^1];
     volatile bool _holding; // the talk key is down and the recording runs
     readonly Native.HookProc _keyProc, _mouseProc; // kept alive: Windows calls them
     Engine? _engine;
@@ -35,14 +35,17 @@ sealed class Host : IHuman
     public Application App => _app;
     public Island Island => _island;
     public Board Board => _board;
-    Action? OnTalkKeyUp;
+    Action? OnTalkKeyUp, OnWriteKeyUp;
+    /// <summary>Tests: the keys for dictation go down and up.</summary>
+    public Action? WriteDown { get; private set; }
+    public Action? WriteUp => OnWriteKeyUp;
     Func<bool>? OnEscape; // true when the key was used up
     /// <summary>Tests: the shortcut goes down and up, and what was "said".</summary>
     public Action? TalkDown { get; private set; }
     public Action? TalkUp => OnTalkKeyUp;
     public Func<float[]>? Recording { get; set; }
-    /// <summary>Takes other keys for the island; false when another app has them.</summary>
-    public Func<Shortcut, bool>? ChangeKeys { get; private set; }
+    /// <summary>Takes other keys, to talk and to dictate; tells which ones another app has, and then keeps the old ones.</summary>
+    public Func<Shortcut, Shortcut, Shortcut?>? ChangeKeys { get; private set; }
     /// <summary>Switches the open microphone on or off.</summary>
     public Action? ToggleOpen { get; private set; }
 
@@ -120,7 +123,7 @@ sealed class Host : IHuman
             // While the user holds the keys to talk, Claude may type: the held keys must not reach the app.
             if (_holding && (k.flags & 0x10) == 0 && _keys.Holds(k.vk)) return 1;
         }
-        else if (code >= 0 && OnTalkKeyUp != null && Marshal.PtrToStructure<Native.KBDLL>(l) is var up && (up.flags & 0x10) == 0 && _keys.Holds(up.vk)) OnTalkKeyUp();
+        else if (code >= 0 && OnTalkKeyUp != null && Marshal.PtrToStructure<Native.KBDLL>(l) is var up && (up.flags & 0x10) == 0 && (_keys.Holds(up.vk) || _write.Holds(up.vk))) { if (_keys.Holds(up.vk)) OnTalkKeyUp(); if (_write.Holds(up.vk)) OnWriteKeyUp?.Invoke(); }
         return Native.CallNextHookEx(0, code, w, l);
     }
 
@@ -240,6 +243,7 @@ sealed class Host : IHuman
 
         void Remember() { nint front = Native.GetForegroundWindow(); if (front != _island.Handle) target = front; }
 
+        bool writing = false;    // this recording is dictation
         Mic? door = null;        // the microphone that stays open
         bool early = false;      // the recording that runs has already started a task
         string sent = "";        // the words that task got
@@ -287,7 +291,7 @@ sealed class Host : IHuman
         void Drop()
         {
             var m = mic; mic = null; take++;
-            early = _holding = false;
+            early = _holding = writing = false;
             if (m == null) return;
             if (m == door) m.Finish(); else m.Dispose();
         }
@@ -469,7 +473,7 @@ sealed class Host : IHuman
             var m = mic!;
             Follow(m);
             for (int t = 0; t < 30000 && mic == m && m.QuietMs < 800 && !(m.QuietMs < 0 && t > 6000); t += 50) { _island.Level(m.Level); await Task.Delay(50); }
-            if (mic == m) await Hear();
+            if (mic == m && !writing) await Hear();
         };
 
         OnEscape = () =>
@@ -495,7 +499,7 @@ sealed class Host : IHuman
 
         async void Hold()
         {
-            if (pressed.IsRunning || _island.Now == Island.View.Transcribe) return;
+            if (pressed.IsRunning || writing || _island.Now == Island.View.Transcribe) return;
             // At once: with Ctrl or Alt held down, keys that Claude presses would turn into shortcuts.
             if (busy) engine.Pause();
             Speaker.Hush();
@@ -522,6 +526,69 @@ sealed class Host : IHuman
         }
 
         TalkDown = Hold;
+
+        // ---- dictation: the same microphone, but the words go into the app in front
+        var pen = new Dictation(agent.Other);
+        _app.Exit += (_, _) => pen.DisposeAsync().AsTask().Wait(2000);
+        nint paper = 0;
+        var since = new System.Diagnostics.Stopwatch();
+        async void Write()
+        {
+            if (busy || pressed.IsRunning || writing || mic != null && mic != door || _island.Now is Island.View.Transcribe or Island.View.Ask) return;
+            paper = Native.GetForegroundWindow();
+            if (paper == _island.Handle) return; // the text field has its own microphone
+            Speaker.Hush();
+            if (mic == door) mic = null;
+            if (!Listen()) return;
+            var m = mic!;
+            writing = true;
+            take++;
+            since.Restart();
+            if (Settings.Tidy && !Blocked.Is(paper)) _ = Task.Run(pen.Warm);
+            await Task.Delay(250);
+            if (mic != m || !writing) return;
+            _island.Dictate();
+            while (mic == m && writing)
+            {
+                _island.Level(m.Level);
+                if (m.Seconds > 120) { Written(); return; }
+                await Task.Delay(50);
+            }
+        }
+
+        async void Written()
+        {
+            if (!writing || mic is not { } m) return;
+            mic = null; take++;
+            float[] audio = m.Finish();
+            bool tap = since.ElapsedMilliseconds < 300;
+            if (Recording != null) audio = Recording();
+            if (tap || Voice.Quiet(audio) < 0)
+            {
+                writing = false;
+                if (tap) _island.Close(); else Fail(T("Non ho sentito una voce.", "I heard no voice."));
+                return;
+            }
+            _island.Transcribe();
+            string text = "", wrong = "";
+            try
+            {
+                text = await Task.Run(() => voice.Transcribe(audio, dictated: true));
+                text = await Task.Run(() => pen.Tidy(text, Settings.Tidy && !Blocked.Is(paper)));
+                for (int i = 0; i < 40 && Native.Held(_write); i++) await Task.Delay(25);
+                if (text.Length == 0) wrong = T("Non ho capito, ripeti.", "I did not get that, say it again.");
+                else if (Native.GetForegroundWindow() != paper) wrong = T("La finestra è cambiata: copia il testo da qui.", "The window has changed: copy the text from here.");
+                else if (await Task.Run(Dictation.Obstacle) is { Length: > 0 } why) wrong = why + " " + T("Copia il testo da qui.", "Copy the text from here.");
+                else await Task.Run(() => { Native.Free(_write); Native.Type(text + " "); });
+            }
+            catch (Exception e) { wrong = e.Message; }
+            writing = false;
+            if (wrong.Length == 0) _island.Close();
+            else _island.Result(false, text.Length > 0 ? text : wrong, text.Length > 0 ? wrong : "");
+        }
+        WriteDown = Write;
+        OnWriteKeyUp = () => Ui(Written);
+
         const int id = 1;
         nint handle = _island.Handle;
         string? note = null;
@@ -533,29 +600,36 @@ sealed class Host : IHuman
             _island.Pinned = true;
         }
         _island.Keys(_keys.Name);
+        const int id3 = id + 2;
+        if (Settings.WriteKeys is { Off: false } w3 && Grab(id3, w3.Mods, w3.Key, 3)) _write = w3;
         // From the settings window: take the new keys, or keep the old ones when another app has them.
-        ChangeKeys = to =>
+        ChangeKeys = (to, write) =>
         {
-            if (to == _keys && !_island.Pinned) return true;
+            bool had = !_island.Pinned;
             Native.UnregisterHotKey(handle, id);
-            if (!Grab(id, to.Mods, to.Key, 0))
+            Native.UnregisterHotKey(handle, id3);
+            Shortcut? taken = !Grab(id, to.Mods, to.Key, 0) ? to : !write.Off && !Grab(id3, write.Mods, write.Key, 0) ? write : null;
+            if (taken != null)
             {
-                if (!_island.Pinned) Grab(id, _keys.Mods, _keys.Key, 0);
-                return false;
+                Native.UnregisterHotKey(handle, id);
+                if (had) Grab(id, _keys.Mods, _keys.Key, 0);
+                if (!_write.Off) Grab(id3, _write.Mods, _write.Key, 0);
+                return taken;
             }
-            _keys = to;
+            (_keys, _write) = (to, write);
             _island.Pinned = false;
             _island.Keys(to.Name);
-            return true;
+            return null;
         };
         HwndSource.FromHwnd(handle)!.AddHook((nint h, int msg, nint w, nint l, ref bool handled) =>
         {
             if (msg == 0x0312 && w == id) { Hold(); handled = true; }
+            if (msg == 0x0312 && w == id3) { Write(); handled = true; }
             if (msg == 0x0312 && w == id + 1) { Remember(); SwitchOpen(); handled = true; }
             return 0;
         });
         Grab(id + 1, 0x1 | 0x2, 0x56, 3); // Ctrl+Alt+V; if another app has it, the island has a button
-        _app.Exit += (_, _) => { Native.UnregisterHotKey(handle, id); Native.UnregisterHotKey(handle, id + 1); };
+        _app.Exit += (_, _) => { Native.UnregisterHotKey(handle, id); Native.UnregisterHotKey(handle, id + 1); Native.UnregisterHotKey(handle, id3); };
         Remember();
         if (!quiet || note != null) _island.Type(note);
         // A first start without Claude Code would fail at the first request: say it now.

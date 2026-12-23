@@ -67,6 +67,12 @@ static class Settings
     /// <summary>May habits be kept and used?</summary>
     public static bool Memory { get => Get("memory") != "off"; set => Put("memory", value ? "on" : "off"); }
 
+    /// <summary>The keys to dictate. Never the same as the others.</summary>
+    public static Shortcut WriteKeys { get => Shortcut.Of(Get("dictation"), Shortcut.Writing) is var s && s != Keys ? s : Shortcut.Writing[^1]; set => Put("dictation", value.Id); }
+
+    /// <summary>May Claude tidy up dictated text?</summary>
+    public static bool Tidy { get => Get("tidy") != "off"; set => Put("tidy", value ? "on" : "off"); }
+
     /// <summary>Read answers aloud?</summary>
     public static bool Speak { get => Get("speak") == "on"; set => Put("speak", value ? "on" : "off"); }
 

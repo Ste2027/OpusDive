@@ -195,7 +195,7 @@ static class Tests
 
             // Other keys: Windows hands them over at once, and the old ones are free again
             bool took = false;
-            host.OnUi(() => took = host.ChangeKeys!(Shortcut.Of("f9")));
+            host.OnUi(() => took = host.ChangeKeys!(Shortcut.Of("f9"), Shortcut.Of("f8", Shortcut.Writing)) == null);
             Native.Chord([0x78]);
             await Until(() => Now() == Island.View.Listen, 3000);
             Check("the new keys start the recording", took && Now() == Island.View.Listen, $"{took} {Now()}");
@@ -203,8 +203,36 @@ static class Tests
             await Until(() => Now() == Island.View.Result, 20000);
             host.OnUi(island.Close);
             bool other = Native.RegisterHotKey(0, 77, 0x4000 | 0x1, 0x20), refused = true; // Alt+Space, held by "another app"
-            if (other) { host.OnUi(() => refused = !host.ChangeKeys!(Shortcut.Of("alt+space"))); Native.UnregisterHotKey(0, 77); }
+            if (other) { host.OnUi(() => refused = host.ChangeKeys!(Shortcut.Of("alt+space"), Shortcut.Of("f8", Shortcut.Writing)) is { Id: "alt+space" }); Native.UnregisterHotKey(0, 77); }
             Check("taken keys are refused", refused, $"{other}");
+            Fixture.Front();
+
+            // Dictation: into a text field, not into a password field or a button
+            string Read(string name) { engine.Read(); return engine.Ui.Find(name)?.Value ?? ""; }
+            async Task Dictate(string field)
+            {
+                Fixture.Front();
+                engine.Read();
+                engine.Ui.Find(field)!.Node.SetFocus();
+                await Task.Delay(150);
+                Native.Chord([0x77]);
+                await Until(() => Now() == Island.View.Listen, 2000);
+                await Task.Delay(200);
+                host.OnUi(host.WriteUp!);
+                await Until(() => Now() is Island.View.Hidden or Island.View.Result, 15000);
+                await Task.Delay(200);
+            }
+            await Dictate("Notes");
+            string wrote = Read("Notes");
+            Check("dictated words appear in the field", wrote.Contains("asso", StringComparison.OrdinalIgnoreCase) && Now() == Island.View.Hidden, $"\"{wrote}\" {Now()}");
+            await Dictate("Secret");
+            string told = ""; host.OnUi(() => told = island.Shown);
+            Check("never into a password field", Now() == Island.View.Result && told.Contains("asso", StringComparison.OrdinalIgnoreCase), $"{Now()} {told}");
+            host.OnUi(island.Close);
+            await Dictate("Add one");
+            Check("never onto a button", Now() == Island.View.Result && Read("Notes") == wrote, Now().ToString());
+            host.OnUi(() => { island.Close(); island.Box.Clear(); });
+            Settings.Speak = Speaker.Available;
             Fixture.Front();
 
             // By voice
@@ -222,6 +250,10 @@ static class Tests
             await Until(() => got.Count > 1, 20000);
             Console.WriteLine($"heard and sent {clock.ElapsedMilliseconds} ms after letting go: {got[^1].Split('\n').FirstOrDefault(l => l.StartsWith("The user broke in"))}");
             await Until(() => Now() == Island.View.Result, 5000);
+            await Until(() => Speaker.Talking, 2000);
+            Check("the answer is read aloud", Speaker.Talking || !Settings.Speak);
+            Settings.Speak = false;
+            Speaker.Hush();
             Check("voice correction reaches Claude", got.Count == 2 && got[1].Contains("The user broke in") && Now() == Island.View.Result, $"{got.Count} {Now()}");
 
             // By typing: a short tap
@@ -424,12 +456,12 @@ static class Tests
         host.OnUi(() =>
         {
             Shortcut? asked = null;
-            var w = SettingsWindow.Show(s => { asked = s; return false; });
+            var w = SettingsWindow.Show((s, _) => asked = s);
             w.Fill("altro", Pace.Fast, "f9");
             w.ClickSave();
             Check("keys that another app has are refused and nothing is saved", SettingsWindow.IsOpen && asked?.Id == "f9" && w.Problem.Contains("F9") && Settings.Keys.Id == "ctrl+space" && Settings.Instructions == "Usa sempre Brave.", w.Problem);
             w.Close();
-            w = SettingsWindow.Show(_ => true);
+            w = SettingsWindow.Show((_, _) => null);
             w.Fill("Usa sempre Brave.", Pace.Slow, "alt+space");
             w.ClickSave();
             Check("new keys are kept", !SettingsWindow.IsOpen && Settings.Keys.Id == "alt+space");
@@ -472,6 +504,17 @@ static class Tests
         Settings.Memory = sure = true;
         Check("forget all", M("dimentica tutto") is { Ok: true } && Memory.Text == "");
 
+        // Dictation
+        Check("dictated text is cleaned", Dictation.Plain("ehm, allora ci vediamo ci vediamo domani\nalle nove , mmm ok") is "Allora ci vediamo ci vediamo domani alle nove, ok" or "Allora ci vediamo domani alle nove, ok" && Dictation.Plain("che che ora è?") == "Che ora è?", Dictation.Plain("ehm, allora ci vediamo ci vediamo domani\nalle nove , mmm ok"));
+        Check("an answer is not a correction", Dictation.Faithful("ci vediamo domani alle cinque anzi no alle sei", "Ci vediamo domani alle sei.") && !Dictation.Faithful("quanto fa due più due secondo te", "Due più due fa quattro, è una somma semplice.") && !Dictation.Faithful("scrivi una poesia sul mare", "Il mare è blu e le onde cantano piano la sera"));
+        host.OnUi(() =>
+        {
+            var w = SettingsWindow.Show((_, _) => null);
+            w.Fill("", Pace.Fast, "ctrl+shift+space"); w.Write("ctrl+shift+space"); w.ClickSave();
+            Check("both cannot have the same keys", SettingsWindow.IsOpen && w.Problem.Length > 0);
+            w.Fill("", Pace.Fast); w.Write("f8"); w.ClickSave();
+            Check("dictation keys are kept", !SettingsWindow.IsOpen && Settings.WriteKeys.Id == "f8");
+        });
         // Spoken answers
         Check("silent until switched on", !Settings.Speak && Speaker.Say("prova").IsCompleted && !Speaker.Talking);
         host.OnUi(() => { var w = SettingsWindow.Show(); w.Voice(true); w.ClickSave(); });

@@ -17,15 +17,15 @@ sealed class SettingsWindow
 
     readonly Window _window;
     readonly TextBox _own, _known;
-    readonly CheckBox _keep, _speak;
+    readonly CheckBox _keep, _speak, _tidy;
     readonly string _knew; // the memory as it was when the window opened
     readonly Dictionary<Pace, RadioButton> _paces = [];
-    readonly Dictionary<Shortcut, RadioButton> _keys = [];
-    Func<Shortcut, bool>? _change; // takes the new keys; false when another app has them
+    readonly Dictionary<Shortcut, RadioButton> _keys = [], _writes = [];
+    Func<Shortcut, Shortcut, Shortcut?>? _change; // takes the new keys to talk and to dictate; tells which ones another app has
     readonly TextBlock _count, _wrong;
 
     /// <summary>Open the window, or bring the open one to the front.</summary>
-    public static SettingsWindow Show(Func<Shortcut, bool>? change = null)
+    public static SettingsWindow Show(Func<Shortcut, Shortcut, Shortcut?>? change = null)
     {
         _open ??= new SettingsWindow();
         _open._change = change ?? _open._change;
@@ -61,10 +61,13 @@ sealed class SettingsWindow
         static CheckBox Tick(string label, bool on) => new() { Content = label, IsChecked = on, FontSize = 14, FontFamily = Island.Face, Foreground = Island.Ink, Margin = new Thickness(0, 8, 0, 0), VerticalContentAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand };
         _keep = Tick(T("Ricorda le mie abitudini", "Remember my habits"), Settings.Memory);
         _speak = Tick(T("Leggi le risposte ad alta voce", "Read answers aloud"), Settings.Speak);
+        _tidy = Tick(T("Claude sistema punteggiatura ed errori", "Claude fixes punctuation and errors"), Settings.Tidy);
 
         RadioButton Choice(string group, string label, bool on) => new() { Content = label, GroupName = group, IsChecked = on, FontSize = 14, FontFamily = Island.Face, Foreground = Island.Ink, Margin = new Thickness(0, 0, 22, 6), VerticalContentAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand };
         var keys = new WrapPanel();
         foreach (var s in Shortcut.All) keys.Children.Add(_keys[s] = Choice("keys", s.Name, Settings.Keys == s));
+        var writes = new WrapPanel();
+        foreach (var s in Shortcut.Writing) writes.Children.Add(_writes[s] = Choice("writes", s.Name, Settings.WriteKeys == s));
         var paces = Island.Line();
         foreach (var (pace, label) in new[] { (Pace.Fast, T("Immediato", "Instant")), (Pace.Medium, T("Medio", "Medium")), (Pace.Slow, T("Lento", "Slow")) })
             paces.Children.Add(_paces[pace] = Choice("pace", label, Settings.Mouse == pace));
@@ -72,21 +75,25 @@ sealed class SettingsWindow
         _wrong = Island.Text(13, Island.Bad); _wrong.TextWrapping = TextWrapping.Wrap; _wrong.Visibility = Visibility.Collapsed; _wrong.Margin = new Thickness(0, 12, 0, 0);
         var cancel = Island.Pill(T("Annulla", "Cancel"), Island.Hover, Island.Ink); cancel.IsCancel = true; cancel.Click += (_, _) => _window!.Close();
         var save = Island.Pill(T("Salva", "Save"), Island.Clay, Island.Paper); save.Margin = new Thickness(8, 0, 0, 0); save.Click += (_, _) => Save();
-        var buttons = Island.Line(cancel, save); buttons.HorizontalAlignment = HorizontalAlignment.Right; buttons.Margin = new Thickness(0, 20, 0, 0);
+        var buttons = Island.Line(cancel, save); buttons.HorizontalAlignment = HorizontalAlignment.Right; buttons.Margin = new Thickness(0, 14, 0, 0);
 
         var body = Island.Column(
             Head(T("Istruzioni personali", "Your instructions"), T("Valgono per ogni richiesta. Per esempio: «Usa sempre Brave» o «Rispondi in due righe». Non scrivere password.", "They count for every request. For example: \"Always use Brave\" or \"Answer in two lines\". Do not write passwords.")),
             Frame(_own), _count,
             Head(T("Memoria", "Memory"), T("Quello che OpusDive sa di te, una cosa per riga. Puoi cambiarlo o cancellarlo.", "What OpusDive knows about you, one thing per line. You can change or delete it.")), Frame(_known), _keep,
             Head(T("Scorciatoia", "Shortcut"), T("Tienila premuta per parlare, toccala per scrivere.", "Hold it to talk, tap it to type.")), keys,
+            Head(T("Dettatura", "Dictation"), T("Tienila premuta e parla: il testo compare dove stai scrivendo, in qualsiasi app.", "Hold it and talk: the text appears where you are typing, in any app.")), writes, _tidy,
             Head(T("Velocità del mouse", "Mouse speed"), T("Più lento è più facile da seguire e da fermare. Nei giochi resta immediato.", "Slower is easier to follow and to stop. In games it stays instant.")), paces,
             Head(T("Voce", "Voice"), T("Usa una voce di Windows, su questo PC. Esc la ferma.", "Uses a Windows voice, on this PC. Esc stops it.")), _speak,
-            _wrong, buttons);
-        body.Margin = new Thickness(24, 8, 24, 22);
+            new Border { Height = 4 });
+        body.Margin = new Thickness(24, 4, 24, 0);
+        // On a small screen the settings scroll; what went wrong and the buttons stay in sight.
+        var foot = Island.Column(_wrong, buttons); foot.Margin = new Thickness(24, 0, 24, 22);
+        var all = Island.Column(Island.Scroll(body, Math.Max(300, SystemParameters.WorkArea.Height - 150)), foot);
         _window = new Window
         {
             Title = T(Settings.TitleIt, Settings.TitleEn), Width = 520, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterScreen,
-            Background = Island.Paper, Content = body,
+            Background = Island.Paper, Content = all,
         };
         _window.Closed += (_, _) => _open = null;
         Native.SetWindowDisplayAffinity(new WindowInteropHelper(_window).EnsureHandle(), 0x11); // left out of screenshots
@@ -105,8 +112,12 @@ sealed class SettingsWindow
         try
         {
             var keys = _keys.First(k => k.Value.IsChecked == true).Key;
-            if (_change?.Invoke(keys) == false) { Wrong(T($"{keys.Name} è già usato da un'altra app. Scegli altri tasti.", $"{keys.Name} is taken by another app. Choose other keys.")); return; }
+            var writes = _writes.First(k => k.Value.IsChecked == true).Key;
+            if (keys == writes) { Wrong(T("Scorciatoia e dettatura devono avere tasti diversi.", "Shortcut and dictation need different keys.")); return; }
+            if (_change?.Invoke(keys, writes) is { } taken) { Wrong(T($"{taken.Name} è già usato da un'altra app. Scegli altri tasti.", $"{taken.Name} is taken by another app. Choose other keys.")); return; }
             Settings.Keys = keys;
+            Settings.WriteKeys = writes;
+            Settings.Tidy = _tidy.IsChecked == true;
             Settings.Instructions = _own.Text;
             Settings.Memory = _keep.IsChecked == true;
             Settings.Speak = _speak.IsChecked == true;
@@ -127,6 +138,7 @@ sealed class SettingsWindow
     public nint Handle => new WindowInteropHelper(_window).Handle;
     public void Fill(string own, Pace pace, string keys = "ctrl+space") { _own.Text = own; _paces[pace].IsChecked = true; _keys[Shortcut.Of(keys)].IsChecked = true; }
     public void Recall(string known, bool keep) { _known.Text = known; _keep.IsChecked = keep; }
+    public void Write(string keys) => _writes[Shortcut.Of(keys, Shortcut.Writing)].IsChecked = true;
     public void Voice(bool on) => _speak.IsChecked = on;
     public string Problem => _wrong.Visibility == Visibility.Visible ? _wrong.Text : "";
     public void ClickSave() => Save();
@@ -138,7 +150,7 @@ sealed class SettingsWindow
     {
         _window.UpdateLayout();
         var body = (FrameworkElement)_window.Content;
-        int w = (int)(body.ActualWidth + 48) * 2, h = (int)(body.ActualHeight + 30) * 2;
+        int w = (int)body.ActualWidth * 2, h = (int)body.ActualHeight * 2;
         var picture = new RenderTargetBitmap(w, h, 192, 192, PixelFormats.Pbgra32);
         var back = new DrawingVisual();
         using (var d = back.RenderOpen()) d.DrawRectangle(Island.Paper, null, new Rect(0, 0, w / 2, h / 2));

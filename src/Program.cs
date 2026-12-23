@@ -95,7 +95,31 @@ static class Program
             // Development: how fast and how well each setting answers test pictures. Folder with <pixels to the tree>.jpg files.
             case "speed" when args.Length > 1: return Speed.Run(args[1], Claude).GetAwaiter().GetResult();
             case "cut" when args.Length > 1: return Speed.Cut(args[1], Claude).GetAwaiter().GetResult(); // development: how long a broken-off reply takes to end
-            case "test" when args.Length > 1: return Host.Run((host, engine) => Tests.Talk(host, engine, args[1]));
+            case "test" when args.Length > 1:
+                Settings.Folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "opusdive-test-talk");
+                return Host.Run((host, engine) => Tests.Talk(host, engine, args[1]));
+            // Development: may dictation write where the cursor is in three seconds? Then it does.
+            case "write-here" when args.Length > 1:
+                Thread.Sleep(3000);
+                string stop = Dictation.Obstacle();
+                Console.WriteLine($"{Native.ProcessName(Native.GetForegroundWindow())}: {(stop.Length > 0 ? stop : "writes")}");
+                if (stop.Length == 0) Native.Type(args[1]);
+                return 0;
+            // Development: what dictation makes of a text, and how long that takes.
+            case "tidy" when args.Length > 1:
+                {
+                    var pen = new Dictation(Claude);
+                    foreach (string said in args.Skip(1))
+                    {
+                        pen.Warm();
+                        Thread.Sleep(2500); // the user is talking
+                        var sw = System.Diagnostics.Stopwatch.StartNew();
+                        string tidy = pen.Tidy(said, true).GetAwaiter().GetResult();
+                        Console.WriteLine($"{sw.ElapsedMilliseconds} ms{(tidy == Dictation.Plain(said) ? " (as heard)" : "")}: {tidy}");
+                    }
+                    pen.DisposeAsync().AsTask().Wait();
+                    return 0;
+                }
             case "say" when args.Length > 1: return Host.Run((host, engine) => Tests.Speak(host, engine, args[1], args.Contains("open"), Claude)); // live check with a recording
             // Development: what is understood at each moment while a recording is being spoken.
             case "grow" when args.Length > 1:

@@ -103,6 +103,9 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
     /// <summary>Start a Claude process ahead of time, so the first turn has no start-up cost.</summary>
     public void Warm(Tier tier) { lock (_spare) if (!_spare.ContainsKey(tier.Label)) _spare[tier.Label] = newBrain(tier, Prompt); }
 
+    /// <summary>A Claude for another job than using the PC.</summary>
+    public IBrain Other(Tier tier, string prompt) => newBrain(tier, prompt);
+
     IBrain Take(Tier tier) { lock (_spare) return _spare.Remove(tier.Label, out var b) && b.Alive ? b : newBrain(tier, Prompt); }
 
     // Each request gets a fresh Claude. These few lines let it understand "close it" or "again". They live in memory only.
