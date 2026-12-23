@@ -1,173 +1,380 @@
 {
- "date": "2026-12-22",
- "pc": "Windows 11 Pro, one PC",
- "opponent": "Anil-matcha/open-skydive 0.1.5 (commit ccca466), Windows command line, --live --max-turns 20",
+ "date": "2026-12-23",
+ "pc": "Windows 11 Pro, one PC, two monitors",
+ "agents": {
+  "opusdive": "OpusDive 0.3.1 by itself, automatic model (Sonnet 5.5, medium effort, for all five tasks)",
+  "cc-opusdive": "Claude Code (claude -p) with OpusDive 0.3.1 as its only MCP server, Sonnet 5.5, medium effort",
+  "cc-localdive": "Claude Code (claude -p) with EschatiaLabs/localdive (commit cc99a8b) as its only MCP server, Sonnet 5.5, medium effort, --allow-risky. Its tools that need a local model or a voice were off",
+  "openskydive": "Anil-matcha/open-skydive 0.1.5 (commit ccca466), Windows command line, --live --max-turns 20, Sonnet 5.5"
+ },
  "rules": [
-  "same PC, same signed-in Claude plan, three rounds, agents taking turns",
-  "the clock runs from starting the program until it exits, limit 120 s",
-  "both agents start without memory of earlier runs",
-  "forms are checked by the web server, the calculator by reading its window, the table by the answer",
-  "runs disturbed by the real mouse or keyboard were repeated; two that hit the time limit after such a disturbance were left out",
-  "the test was written and run by the author of OpusDive"
+  "same PC, same signed-in Claude plan, three rounds, agents taking turns, each starting first in turn",
+  "before every run a maximized browser window with an empty page is in front",
+  "the clock runs from starting the program until it exits, limit 120 s, 180 s for shop and shapes",
+  "everyone starts without memory of earlier runs",
+  "Open Skydive ends a task by itself after 120 s; its limit of turns was raised from 6 to 20",
+  "the web server checks the form, the order and the clicks, the calculator is read from its window, the table is checked by the answer",
+  "runs disturbed by the real mouse or keyboard were repeated, as was a run that went to the window of the Claude app",
+  "localdive was not run on shapes: in a trial its clicks landed outside the page, in other programs",
+  "the test was written and run by the author of OpusDive, who fixed OpusDive with the help of the same five tasks before this run",
+  "an earlier complete series is left out, because two faults found in it were then fixed in OpusDive: in one run it took 151 s for the shop order, and a letter of a note got lost"
  ],
  "tasks": {
-  "form": "Open <page>, enter the name Ada Rossi and the city Torino, choose size Large, tick Gift wrap and press Save order.",
-  "table": "Open <page> and tell me which city has the most visitors, and how many.",
-  "calc": "Open the Calculator app and compute 347 times 29."
+  "form": "Open http://127.0.0.1:8124/order?run=tea in the browser, enter the name Ada Rossi and the city Torino, choose size Large, tick Gift wrap and press Save order.",
+  "table": "Open http://127.0.0.1:8124/table in the browser and tell me which city has the most visitors, and how many.",
+  "calc": "Open the Calculator app and compute 347 times 29.",
+  "shop": "Open http://127.0.0.1:8124/shop in the browser. The teas are on two pages. Find the cheapest tea that is in stock, then use the order form to order 3 of it with Express delivery and the note Ring twice, and press Save order.",
+  "shapes": "Open http://127.0.0.1:8124/shapes in the browser. In the picture, click the green triangle, then the blue star."
+ },
+ "not_measured": {
+  "OpenAI Skydive": "not available on a personal plan in Italy",
+  "Freefall, WINDOLIVE": "do not work on a Claude plan",
+  "DeskDive": "needs its own unsigned program, not installed"
  },
  "runs": [
   {
    "agent": "opusdive",
    "task": "form",
-   "seconds": 5.1,
-   "ok": true
-  },
-  {
-   "agent": "opusdive",
-   "task": "form",
-   "seconds": 10.1,
-   "ok": true
-  },
-  {
-   "agent": "opusdive",
-   "task": "form",
-   "seconds": 12.1,
-   "ok": true
-  },
-  {
-   "agent": "opusdive",
-   "task": "table",
-   "seconds": 10.9,
-   "ok": true
-  },
-  {
-   "agent": "opusdive",
-   "task": "table",
-   "seconds": 20.2,
-   "ok": true
-  },
-  {
-   "agent": "opusdive",
-   "task": "table",
-   "seconds": 16.8,
-   "ok": true
-  },
-  {
-   "agent": "opusdive",
-   "task": "calc",
    "seconds": 5.4,
    "ok": true
   },
   {
+   "agent": "cc-opusdive",
+   "task": "form",
+   "seconds": 11.0,
+   "ok": true
+  },
+  {
+   "agent": "cc-localdive",
+   "task": "form",
+   "seconds": 18.7,
+   "ok": true
+  },
+  {
+   "agent": "openskydive",
+   "task": "form",
+   "seconds": 27.1,
+   "ok": true
+  },
+  {
+   "agent": "opusdive",
+   "task": "table",
+   "seconds": 4.1,
+   "ok": true
+  },
+  {
+   "agent": "cc-opusdive",
+   "task": "table",
+   "seconds": 5.4,
+   "ok": true
+  },
+  {
+   "agent": "cc-localdive",
+   "task": "table",
+   "seconds": 13.7,
+   "ok": true
+  },
+  {
+   "agent": "openskydive",
+   "task": "table",
+   "seconds": 43.2,
+   "ok": true
+  },
+  {
    "agent": "opusdive",
    "task": "calc",
-   "seconds": 9.5,
+   "seconds": 7.8,
+   "ok": true
+  },
+  {
+   "agent": "cc-opusdive",
+   "task": "calc",
+   "seconds": 9.1,
+   "ok": true
+  },
+  {
+   "agent": "cc-localdive",
+   "task": "calc",
+   "seconds": 42.5,
+   "ok": true
+  },
+  {
+   "agent": "openskydive",
+   "task": "calc",
+   "seconds": 34.3,
+   "ok": true
+  },
+  {
+   "agent": "opusdive",
+   "task": "shop",
+   "seconds": 12.6,
+   "ok": true
+  },
+  {
+   "agent": "cc-opusdive",
+   "task": "shop",
+   "seconds": 16.3,
+   "ok": true
+  },
+  {
+   "agent": "cc-localdive",
+   "task": "shop",
+   "seconds": 46.8,
+   "ok": true
+  },
+  {
+   "agent": "openskydive",
+   "task": "shop",
+   "seconds": 126.0,
+   "ok": false,
+   "why": "ended by its own limit of 120 s, no order sent"
+  },
+  {
+   "agent": "opusdive",
+   "task": "shapes",
+   "seconds": 7.0,
+   "ok": true
+  },
+  {
+   "agent": "cc-opusdive",
+   "task": "shapes",
+   "seconds": 7.3,
+   "ok": true
+  },
+  {
+   "agent": "openskydive",
+   "task": "shapes",
+   "seconds": 20.5,
+   "ok": true
+  },
+  {
+   "agent": "cc-opusdive",
+   "task": "form",
+   "seconds": 8.4,
+   "ok": true
+  },
+  {
+   "agent": "cc-localdive",
+   "task": "form",
+   "seconds": 17.9,
+   "ok": true
+  },
+  {
+   "agent": "openskydive",
+   "task": "form",
+   "seconds": 21.2,
+   "ok": true
+  },
+  {
+   "agent": "opusdive",
+   "task": "form",
+   "seconds": 5.0,
+   "ok": true
+  },
+  {
+   "agent": "cc-opusdive",
+   "task": "table",
+   "seconds": 5.5,
+   "ok": true
+  },
+  {
+   "agent": "cc-localdive",
+   "task": "table",
+   "seconds": 13.3,
+   "ok": true
+  },
+  {
+   "agent": "openskydive",
+   "task": "table",
+   "seconds": 68.9,
+   "ok": true
+  },
+  {
+   "agent": "opusdive",
+   "task": "table",
+   "seconds": 4.0,
+   "ok": true
+  },
+  {
+   "agent": "cc-opusdive",
+   "task": "calc",
+   "seconds": 14.8,
+   "ok": true
+  },
+  {
+   "agent": "cc-localdive",
+   "task": "calc",
+   "seconds": 39.7,
+   "ok": false,
+   "why": "reported that it could not find the Calculator window"
+  },
+  {
+   "agent": "openskydive",
+   "task": "calc",
+   "seconds": 58.3,
    "ok": true
   },
   {
    "agent": "opusdive",
    "task": "calc",
-   "seconds": 9.4,
+   "seconds": 7.1,
    "ok": true
   },
   {
-   "agent": "claudecode:haiku",
-   "task": "form",
-   "seconds": 18.6,
+   "agent": "cc-opusdive",
+   "task": "shop",
+   "seconds": 18.0,
+   "ok": true
+  },
+  {
+   "agent": "cc-localdive",
+   "task": "shop",
+   "seconds": 65.4,
+   "ok": true
+  },
+  {
+   "agent": "openskydive",
+   "task": "shop",
+   "seconds": 127.6,
    "ok": false,
-   "why": "saved an empty form"
+   "why": "ended by its own limit of 120 s, no order sent"
   },
   {
-   "agent": "claudecode:haiku",
-   "task": "form",
-   "seconds": 120,
-   "ok": false,
-   "why": "time limit"
-  },
-  {
-   "agent": "claudecode:haiku",
-   "task": "form",
-   "seconds": 18.5,
+   "agent": "opusdive",
+   "task": "shop",
+   "seconds": 8.9,
    "ok": true
   },
   {
-   "agent": "claudecode:haiku",
+   "agent": "cc-opusdive",
+   "task": "shapes",
+   "seconds": 9.6,
+   "ok": true
+  },
+  {
+   "agent": "openskydive",
+   "task": "shapes",
+   "seconds": 18.8,
+   "ok": true
+  },
+  {
+   "agent": "opusdive",
+   "task": "shapes",
+   "seconds": 6.8,
+   "ok": true
+  },
+  {
+   "agent": "cc-localdive",
+   "task": "form",
+   "seconds": 16.4,
+   "ok": true
+  },
+  {
+   "agent": "openskydive",
+   "task": "form",
+   "seconds": 48.4,
+   "ok": true
+  },
+  {
+   "agent": "opusdive",
+   "task": "form",
+   "seconds": 5.2,
+   "ok": true
+  },
+  {
+   "agent": "cc-opusdive",
+   "task": "form",
+   "seconds": 9.1,
+   "ok": true
+  },
+  {
+   "agent": "cc-localdive",
    "task": "table",
-   "seconds": 120,
-   "ok": false,
-   "why": "time limit"
+   "seconds": 14.6,
+   "ok": true
   },
   {
-   "agent": "claudecode:haiku",
+   "agent": "openskydive",
    "task": "table",
-   "seconds": 6.3,
-   "ok": false,
-   "why": "stopped to ask which browser to use"
-  },
-  {
-   "agent": "claudecode:haiku",
-   "task": "calc",
-   "seconds": 43.4,
+   "seconds": 77.4,
    "ok": true
   },
   {
-   "agent": "claudecode:haiku",
-   "task": "calc",
-   "seconds": 26.3,
-   "ok": true
-  },
-  {
-   "agent": "claudecode:haiku",
-   "task": "calc",
-   "seconds": 26.9,
-   "ok": true
-  },
-  {
-   "agent": "claudecode:sonnet",
-   "task": "form",
-   "seconds": 43.6,
-   "ok": true
-  },
-  {
-   "agent": "claudecode:sonnet",
-   "task": "form",
-   "seconds": 37.9,
-   "ok": true
-  },
-  {
-   "agent": "claudecode:sonnet",
-   "task": "form",
-   "seconds": 47.3,
-   "ok": true
-  },
-  {
-   "agent": "claudecode:sonnet",
+   "agent": "opusdive",
    "task": "table",
-   "seconds": 58.5,
+   "seconds": 4.0,
    "ok": true
   },
   {
-   "agent": "claudecode:sonnet",
+   "agent": "cc-opusdive",
    "task": "table",
-   "seconds": 50.8,
+   "seconds": 6.2,
    "ok": true
   },
   {
-   "agent": "claudecode:sonnet",
+   "agent": "cc-localdive",
    "task": "calc",
-   "seconds": 27.9,
+   "seconds": 37.0,
    "ok": true
   },
   {
-   "agent": "claudecode:sonnet",
+   "agent": "openskydive",
    "task": "calc",
-   "seconds": 27.4,
+   "seconds": 40.5,
    "ok": true
   },
   {
-   "agent": "claudecode:sonnet",
+   "agent": "opusdive",
    "task": "calc",
-   "seconds": 27.8,
+   "seconds": 5.2,
+   "ok": true
+  },
+  {
+   "agent": "cc-opusdive",
+   "task": "calc",
+   "seconds": 11.9,
+   "ok": true
+  },
+  {
+   "agent": "cc-localdive",
+   "task": "shop",
+   "seconds": 42.8,
+   "ok": true
+  },
+  {
+   "agent": "openskydive",
+   "task": "shop",
+   "seconds": 89.6,
+   "ok": true
+  },
+  {
+   "agent": "opusdive",
+   "task": "shop",
+   "seconds": 11.0,
+   "ok": true
+  },
+  {
+   "agent": "cc-opusdive",
+   "task": "shop",
+   "seconds": 16.5,
+   "ok": true
+  },
+  {
+   "agent": "openskydive",
+   "task": "shapes",
+   "seconds": 20.3,
+   "ok": true
+  },
+  {
+   "agent": "opusdive",
+   "task": "shapes",
+   "seconds": 6.6,
+   "ok": true
+  },
+  {
+   "agent": "cc-opusdive",
+   "task": "shapes",
+   "seconds": 7.7,
    "ok": true
   }
  ]
