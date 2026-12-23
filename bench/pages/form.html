@@ -1,0 +1,5 @@
+<!doctype html><meta charset=utf-8><title>Order test page</title><body style="font:18px sans-serif;margin:40px">
+<h1>Tea order (test page)</h1><p><label>Name <input id=n></label><p><label>City <input id=c></label>
+<p>Size: <label><input type=radio name=s value=small>Small</label> <label><input type=radio name=s value=large>Large</label>
+<p><label><input type=checkbox id=g>Gift wrap</label><p><button id=b>Save order</button><p id=o></p>
+<script>b.onclick=()=>{const q=new URLSearchParams({run:new URLSearchParams(location.search).get('run'),n:n.value,c:c.value,s:(document.querySelector('[name=s]:checked')||{}).value||'',g:g.checked});fetch('/done?'+q);o.textContent='Order saved'}</script>

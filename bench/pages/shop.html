@@ -1,0 +1,4 @@
+<!doctype html><meta charset=utf-8><title>Tea shop test page</title><body style="font:18px sans-serif;margin:40px">
+<h1 id=h></h1><table id=t cellpadding=8></table><p id=l></p><p><a href="/shop/order">Order form</a></p>
+<script>const P=+(new URLSearchParams(location.search).get('p')||1),D={1:[['Assam',7.4,1],['Sencha',5.1,0],['Darjeeling',9.2,1],['Rooibos',6.3,1],['Oolong',8.8,1]],2:[['Lapsang',7.9,1],['Genmaicha',4.6,0],['Chamomile',5.8,1],['Matcha',14.5,1],['Peppermint',5.9,1]]};
+h.textContent='Teas, page '+P+' of 2';t.innerHTML='<tr><th>Tea<th>Price<th>Stock</tr>'+D[P].map(r=>`<tr><td>${r[0]}<td>${r[1].toFixed(2)} €<td>${r[2]?'In stock':'Sold out'}</tr>`).join('');l.innerHTML=P==1?'<a href="/shop?p=2">Next page</a>':'<a href="/shop?p=1">Previous page</a>'</script>

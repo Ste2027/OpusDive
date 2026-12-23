@@ -1,0 +1,5 @@
+<!doctype html><meta charset=utf-8><title>Tea shop test page</title><body style="font:18px sans-serif;margin:40px">
+<h1>Order form</h1><p><label>Tea <select id=n><option value="">Choose<option>Assam<option>Chamomile<option>Darjeeling<option>Genmaicha<option>Lapsang<option>Matcha<option>Oolong<option>Peppermint<option>Rooibos<option>Sencha</select></label>
+<p><label>Quantity <input id=q type=number value=1></label><p><label>Delivery <select id=d><option>Standard<option>Express<option>Pick up</select></label>
+<p><label>Note <textarea id=m></textarea></label><p><button id=b>Save order</button><p id=o></p>
+<script>b.onclick=()=>{fetch('/done?'+new URLSearchParams({run:'shop',n:n.value,q:q.value,d:d.value,m:m.value}));o.textContent='Order saved'}</script>

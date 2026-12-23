@@ -107,6 +107,27 @@ static class Parser
     /// <summary>True when the line does not even start like a command: a thought the model wrote down.</summary>
     public static bool IsProse(string line) => !Verbs.Contains(line.Trim().Trim('`').Split(' ', 2)[0].ToLowerInvariant());
 
+    /// <summary>
+    /// A sentence between the commands of a desktop task. Stricter than IsProse: a short unknown line may be a mistyped command,
+    /// and the steps after it could depend on it.
+    /// </summary>
+    public static bool IsThought(string line)
+    {
+        var words = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return words.Length >= 5 && IsProse(line) && !words.Any(w => w[0] is '#' or '"') && !words.Zip(words.Skip(1)).Any(p => int.TryParse(p.First, out _) && int.TryParse(p.Second, out _))
+            && (!Verbs.Contains(words[1].ToLowerInvariant()) || line.TrimEnd()[^1] is '.' or ':' or '!');
+    }
+
+    /// <summary>Claude sometimes wraps a command in tool tags it does not have. The command inside is meant; a bare tag is nothing.</summary>
+    public static string Untag(string line)
+    {
+        line = line.Trim();
+        if (!line.StartsWith('<')) return line;
+        if (System.Text.RegularExpressions.Regex.Match(line, "^<invoke name=\"(\\w+)\"\\s*/?>(.*?)(</invoke>)?$") is { Success: true } m && Verbs.Contains(m.Groups[1].Value))
+            return $"{m.Groups[1].Value} {m.Groups[2].Value}".Trim();
+        return System.Text.RegularExpressions.Regex.Replace(line, "^(</?[A-Za-z_:]+[^<>]*>\\s*)+|(\\s*</[A-Za-z_:]+>)+$", "").Trim();
+    }
+
     static readonly Dictionary<string, ushort> Vk = MakeKeys();
 
     static Dictionary<string, ushort> MakeKeys()

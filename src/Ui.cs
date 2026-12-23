@@ -179,6 +179,50 @@ sealed class Ui
         return all?.OrderBy(e => e.Text).ThenBy(e => e.Name.Length).FirstOrDefault();
     }
 
+    /// <summary>The same elements at the same places.</summary>
+    public static bool Same(Snapshot a, Snapshot b) => a.Window == b.Window && a.Elements.Count == b.Elements.Count
+        && a.Elements.Zip(b.Elements).All(p => p.First.Id == p.Second.Id && p.First.Box.T == p.Second.Box.T && p.First.Value == p.Second.Value);
+
+    const int MaxBelow = 2500;
+    Task<string?>? _reading;
+    string? _below;
+
+    /// <summary>
+    /// Text of a web page outside the visible part, so that reading a page does not take a turn per screen.
+    /// Empty: the page is at its end. Null: not a page, no answer in time, or nothing certain to say.
+    /// </summary>
+    string? Below(Snapshot s)
+    {
+        if (s.Private || !Native.IsBrowser(s.Process) || _reading is { IsCompleted: false }) return null; // a slow page gets one question at a time
+        if (s.Elements.Where(e => e.Role == "document").MaxBy(e => (long)e.Box.W * e.Box.H) is not { } page) return null;
+        _reading = Task.Run(() => Hidden(page.Node));
+        try { return _reading.Wait(300) && !Blocked.Is(s.Window) ? _reading.Result : null; }
+        catch (AggregateException) { return null; }
+    }
+
+    static string? Hidden(AutomationElement page)
+    {
+        if (!page.TryGetCurrentPattern(TextPattern.Pattern, out object p)) return null;
+        var text = (TextPattern)p;
+        if (text.GetVisibleRanges() is not { Length: > 0 } seen) return null;
+        var from = text.DocumentRange.Clone();
+        from.MoveEndpointByRange(System.Windows.Automation.Text.TextPatternRangeEndpoint.Start, seen[0], System.Windows.Automation.Text.TextPatternRangeEndpoint.Start);
+        string rest = Rest(from.GetText(20000), seen.Take(400).Select(r => r.GetText(2000)));
+        if (rest.Length > 0) return rest.Length > MaxBelow ? rest[..MaxBelow] + "…" : rest;
+        return page.TryGetCurrentPattern(ScrollPattern.Pattern, out object bar) && ((ScrollPattern)bar).Current is var at && (!at.VerticallyScrollable || at.VerticalScrollPercent >= 99) ? "" : null;
+    }
+
+    /// <summary>What is left of a text without the parts in view. A fixed bar or a side column stands last in a page, so the end of what is seen is not the end of the page.</summary>
+    public static string Rest(string all, IEnumerable<string> seen)
+    {
+        var rest = new StringBuilder();
+        int at = 0;
+        foreach (string part in seen.Select(x => x.Trim()).Where(x => x.Length > 0))
+            if (all.IndexOf(part, at, StringComparison.Ordinal) is var i and >= 0) { rest.Append(all, at, i - at).Append(' '); at = i + part.Length; }
+        rest.Append(all, at, all.Length - at);
+        return System.Text.RegularExpressions.Regex.Replace(rest.ToString(), @"[\s\uFFFC]+", " ").Trim();
+    }
+
     /// <summary>Text for the model: the full list for a new window, afterwards only what changed.</summary>
     public string Describe(Snapshot s, bool full)
     {
@@ -201,11 +245,14 @@ sealed class Ui
             else if (s.TimedOut) sb.Append("(this app did not answer UI Automation; write `see` for a screenshot)\n");
             else if (s.Elements.Count < 4) sb.Append("(few elements here; write `see` for a screenshot)\n");
             if (s.Truncated) sb.Append("(list cut; scroll or `see` for more)\n");
+            string? below = Below(s);
+            if (below != null && (full || below != _below)) sb.Append(below.Length == 0 ? "(the page is at its end)\n" : $"Text of this page that is not in view (scroll to use it): {below}\n");
+            _below = below ?? _below;
             _shown = now;
             _shownTitle = s.Title;
             return sb.ToString();
         }
     }
 
-    public void Forget() { lock (_lock) { _shown = []; _shownTitle = ""; } }
+    public void Forget() { lock (_lock) { _shown = []; _shownTitle = ""; _below = null; } }
 }

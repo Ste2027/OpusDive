@@ -70,7 +70,7 @@ For voice, hold `Ctrl+Space`: the first time it asks to download the speech mode
 
 ## What it does
 
-- **Picks the model by request:** Haiku for simple actions, Sonnet for text, games and long tasks, Opus for code and projects. A stuck model hands over to the next one. Force one with `/haiku`, `/sonnet` or `/opus`.
+- **Picks the model by request:** Sonnet for most tasks, with less thinking in games, Opus for code and projects. A stuck model hands over to the next one. Force one with `/haiku`, `/sonnet` or `/opus`.
 - **Reads windows as text** through UI Automation, and sends a screenshot only when needed.
 - **Acts while you talk:** a clause counts when two transcripts in a row agree on it and the next clause has begun, or when you pause. In a 6.5 s recording the first action came after about 3 s.
 - **Plays games:** held keys, mouse look, and a queue. While a long move runs, Claude already plans the next one from the current picture. A move that changes nothing on the screen is given up after 0.9 s.

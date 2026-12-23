@@ -168,6 +168,8 @@ sealed class Engine(IHuman human)
     }
 
     /// <summary>Wait until the screen has reacted to what ran and holds still.</summary>
+    bool _scrolled;
+
     public double Settle()
     {
         _marked = false;
@@ -177,6 +179,10 @@ sealed class Engine(IHuman human)
         int max = _restless ? 250 : 900;
         double took = _watch.Settle(Token, maxMs: max, area: Native.FrontArea);
         _restless = took >= max;
+        // A browser tells what came into view a moment after it has drawn it.
+        if (_scrolled && !Game && Ui.Last is { TimedOut: false, Private: false } old && Native.IsBrowser(old.Process))
+            for (var late = Stopwatch.StartNew(); late.ElapsedMilliseconds < 350 && !Token.IsCancellationRequested && Ui.Same(old, Read()); Token.WaitHandle.WaitOne(30)) { }
+        _scrolled = false;
         return sw.Elapsed.TotalMilliseconds;
     }
 
@@ -247,6 +253,7 @@ sealed class Engine(IHuman human)
             if (c.Mutates) Book?.Before(c, target);
             string note = Do(c, target);
             _launched = c.Verb is "open" or "url";
+            _scrolled = c.Verb == "scroll";
             if (c.Mutates) Book?.After(c, target);
             return End(true, note);
         }
@@ -540,12 +547,15 @@ sealed class Engine(IHuman human)
         return false;
     }
 
-    /// <summary>Read a long typed text back. A key of the user, or an app that swallows input, can spoil it unseen. Empty when it is right or cannot be read.</summary>
-    static string Misread(string text)
+    /// <summary>
+    /// Read a typed text back. A key of the user, or an app that swallows input, can spoil it unseen. Empty when it is right or cannot be read.
+    /// This also waits until the app has taken the last key: a button pressed at once can overtake it, because that does not go through the keyboard.
+    /// </summary>
+    static string Misread(string text, bool whole = false)
     {
         static string Flat(string s) => string.Concat(s.Where(ch => !char.IsWhiteSpace(ch)));
         string want = Flat(text), have = "";
-        if (want.Length < 8) return "";
+        if (want.Length == 0) return "";
         for (int i = 0; i < 6; i++)
         {
             try
@@ -554,11 +564,12 @@ sealed class Engine(IHuman human)
                 have = Flat(((ValuePattern)p).Current.Value ?? "");
             }
             catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException or TimeoutException) { return ""; }
-            if (have.Contains(want, StringComparison.Ordinal)) return "";
-            Thread.Sleep(50); // the app may still be working through the keys
+            if (whole ? have == want : have.Contains(want, StringComparison.Ordinal)) return "";
+            Thread.Sleep(i == 0 ? 10 : 50); // the app may still be working through the keys
         }
+        if (whole && have.Length > 0) return $"the field now shows \"{(have.Length > 60 ? have[..60] + "…" : have)}\"";
         // Fields that show something quite different (formatting, completion) are not typing errors.
-        if (have.Length < want.Length / 2) return "";
+        if (have.Length < want.Length / 2 || want.Length < 8) return "";
         int at = 0; while (at < have.Length && at < want.Length && have[at] == want[at]) at++;
         return at == 0 ? "" : $"check the field: from character {at + 1} on (spaces not counted) it does not hold what you typed";
     }
@@ -731,7 +742,8 @@ sealed class Engine(IHuman human)
     {
         Aim(t.Center.X, t.Center.Y);
         // Web pages listen for key events, so setting the value behind their back can be ignored: type there instead.
-        if (t.Node.TryGetCurrentPattern(RangeValuePattern.Pattern, out var slide) && slide is RangeValuePattern { Current: { IsReadOnly: false } } range
+        // A number field of a web page without limits says it goes from 0 to 0: it takes its value from the keyboard as well.
+        if (!(t.Role == "spinner" && Native.IsBrowser(Ui.Last?.Process ?? "")) && t.Node.TryGetCurrentPattern(RangeValuePattern.Pattern, out var slide) && slide is RangeValuePattern { Current: { IsReadOnly: false } } range && range.Current.Maximum > range.Current.Minimum
             && double.TryParse(text.Trim().TrimEnd('%'), System.Globalization.CultureInfo.InvariantCulture, out double wanted))
         {
             range.SetValue(Math.Clamp(wanted, range.Current.Minimum, range.Current.Maximum));
@@ -747,7 +759,7 @@ sealed class Engine(IHuman human)
         FocusOn(t);
         Native.Chord([0xA2, 'A']);
         if (text.Length == 0) Native.Chord([0x2E]); else Native.Type(text);
-        return "typed";
+        return Misread(text, whole: true) is { Length: > 0 } note ? note : "typed";
     }
 
     string Open(string name)
@@ -761,13 +773,28 @@ sealed class Engine(IHuman human)
     {
         nint before = Native.GetForegroundWindow();
         string title = Native.Title(before);
+        nint bare = 0; long since = 0;
+        var known = Native.Windows().Select(w => w.Handle).ToHashSet();
+        bool raised = false;
         start();
         for (var sw = Stopwatch.StartNew(); sw.ElapsedMilliseconds < 8000 && !Token.IsCancellationRequested; Thread.Sleep(10))
         {
             nint now = Native.GetForegroundWindow();
-            if (now == 0 || now == before && Native.Title(now) == title) continue;
-            if (Native.Title(now).Length > 0 && Native.Class(now) is not ("Shell_TrayWnd" or "ForegroundStaging"))
-                return $"{what} is in front";
+            if (now == 0) continue;
+            // Now and then Windows opens the new window behind the others: bring it to the front, once.
+            if (!raised && now == before && sw.ElapsedMilliseconds > 1200 && Native.Windows().FirstOrDefault(w => !known.Contains(w.Handle) && !Blocked.Is(w.Handle)) is { Handle: not 0 } behind)
+            {
+                raised = true;
+                Native.Activate(behind.Handle);
+                continue;
+            }
+            // The same page again in a browser that is already in front changes nothing to wait for.
+            if (now == before && Native.Title(now) == title) { if (sw.ElapsedMilliseconds > 1500 && what == "browser" && Native.ProcessName(now).Equals(Native.DefaultBrowser, StringComparison.OrdinalIgnoreCase)) return "the page in front has not changed: it is the same page, or it has not loaded yet"; continue; }
+            if (Native.Class(now) is "Shell_TrayWnd" or "ForegroundStaging") continue;
+            if (Native.Title(now).Length > 0) return $"{what} is in front";
+            // Some windows never get a title, such as a browser asking which profile to use.
+            if (now != bare) (bare, since) = (now, sw.ElapsedMilliseconds);
+            else if (sw.ElapsedMilliseconds - since > (what == "browser" || Native.IsBrowser(Native.ProcessName(now)) ? 600 : 4000)) return "a window without a title is in front";
         }
         return $"{what} started, but its window is not in front yet";
     }

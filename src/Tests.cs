@@ -361,6 +361,44 @@ static class Tests
 
         Check("a comment is not a click", P("click #1 is not needed; key sequence for 12x34:") == null && P("press #3 now") == null && P("click #1 double") is { Count: 2 } && P("click 10 20 right") != null);
         Check("drag along a path", P("drag 1 2 3 4 5 6 smooth") is { Kind: "smooth", Points.Count: 6, X2: 5, Y2: 6 } && P("drag 1 2 3 4 oval") is { Kind: "oval" } && P("drag 1 2 3 4") is { Kind: "" } && P("drag 1 2 3 4 5") == null);
+        Check("a thought is not a command", Parser.IsThought("The green triangle registered. Now the blue star.") && !Parser.IsThought("pres #3") && !Parser.IsThought("tap \"Save\" in the open window") && !Parser.IsThought("press #3 in the window now")
+            && !Parser.IsThought("tap 10 20 with the mouse") && !Parser.IsThought("double click the green button now") && !Parser.IsThought("right click 300 400 on it")
+            && !Parser.IsThought("search for \"cheap flights to Rome\"") && !Parser.IsThought("- type #3 \"Mario Rossi\" in it") && Parser.IsThought("Highest in view: Matera 9417. Below: Pisa 1343."));
+        Check("text out of view", Ui.Rest("Uno Due Tre Quattro Cinque Piede", ["Uno ", "Due", "Piede"]) == "Tre Quattro Cinque" && Ui.Rest("Uno Due", ["Uno", "Due"]) == "" && Ui.Rest("Uno\nDue \uFFFC Tre", ["Uno"]) == "Due Tre");
+        Check("tool tags around a command", Parser.Untag("<invoke name=\"see\">") == "see" && Parser.Untag("<invoke name=\"press\">#4</invoke>") == "press #4" && Parser.Untag("<invoke>scroll down 15 #18") == "scroll down 15 #18"
+            && Parser.Untag("</invoke>") == "" && Parser.Untag("type \"<b>ciao</b>\"") == "type \"<b>ciao</b>\"" && Parser.Untag("<invoke name=\"format\">") == "");
+        Check("asked to wait", Route.IsWait("avvisami quando finisce il download") && Route.IsWait("tell me when it is done") && !Route.IsWait("apri la tabella e dimmi la città con più visitatori") && !Route.IsWait("open the shop and order two lamps")
+            && !Route.IsWait("apri il sito e dimmi quando apre il museo") && !Route.IsWait("cerca quando è nato Dante") && !Route.IsWait("sposta la finestra sul secondo monitor") && Route.IsWait("dimmi quando è finito"));
+
+        // Waiting for nothing, thoughts between the steps, and a reply that does not end
+        async Task<(AgentResult R, ScriptBrain B)> Do(string request, int gap, params string[] replies)
+        {
+            var brain = new ScriptBrain(gap, [.. replies.Select(x => (Func<string, string>)(_ => x))]);
+            await using var agent = new Agent(live, (_, _) => brain);
+            Fixture.Front();
+            return (await agent.Run(request), brain);
+        }
+        var idle = await Do("leggi la pagina", 5, "scroll down 1\nwatch 1800", "done \"letto\"");
+        Check("no watching right after scrolling", idle.R.Summary == "letto" && idle.R.Ms < 5000 && idle.B.Got[^1].Contains("Not watched"), idle.R.ToString());
+        var mused = await Do("premi il pulsante", 5, "The button is near the top of the window.\nsay \"premo\"\n<invoke name=\"see\">\n</invoke>", "done \"ok\"");
+        Check("a thought does not cost a turn", mused.R is { Summary: "ok", Steps: 1 } && mused.B.Got.Count == 2 && !mused.B.Got[1].Contains("rejected") && mused.B.Got[1].Contains("skipped: The button"), $"{mused.R} {mused.B.Got.Count}");
+        var typo = await Do("premi il pulsante", 5, "pres #1\nsay \"cieco\"", "done \"visto\"");
+        Check("a mistyped command still stops the rest", typo.R is { Summary: "visto", Steps: 0 } && typo.B.Got[1].Contains("rejected"), typo.R.ToString());
+        var endless = await Do("guarda", 200, "see\n" + string.Join("\n", Enumerable.Repeat("I should not write any more tags now.", 40)), "done \"basta\"");
+        Check("a reply that goes on after its end is broken off", endless.R.Summary == "basta" && endless.R.Ms < 3500, endless.R.ToString());
+
+        var monologue = await Do("guarda", 20, string.Concat(Enumerable.Repeat("no wait, ", 40)) + "\n" + string.Join("\n", Enumerable.Repeat(string.Concat(Enumerable.Repeat("hm no 5 6 ", 30)), 200)), "done \"basta\"");
+        Check("a very long reply without commands is broken off", monologue.R.Summary == "basta" && monologue.R.Ms < 3000, monologue.R.ToString());
+        string essay = new('a', 5000);
+        var longText = await Do("racconta", 5, $"say \"{essay}\"\ndone \"detto\"");
+        Check("a long text in one command is not cut", longText.R is { Summary: "detto", Steps: 1 }, longText.R.Summary);
+
+        string group = "Now the next part of the picture goes here.\nwait 1\n";
+        var chatty = await Do("disegna", 5, string.Concat(Enumerable.Repeat(group, 9)) + "done \"disegnato\"");
+        Check("comments between commands do not cut a long reply", chatty.R is { Summary: "disegnato", Steps: 9 }, chatty.R.ToString());
+        var ahead = await Do("avvisami quando cambia", 5, "scroll down 1\nwatch 1", "done \"visto\"");
+        Check("watching after scrolling when asked to", ahead.R is { Summary: "visto", Steps: 2 } && ahead.B.Got[^1].Contains("watch"), ahead.R.ToString());
+
         Check("drawing gets a model that can plan", Route.Pick("disegna una casa in Paint").Tier.Level == 1 && Route.Pick("disegna una ciambella 3D").Tier.Level == 2);
         var moved = live.Run(P($"set #{live.Ui.Find("Size")!.Id} \"25\"")!);
         Check("a slider moves", moved is { Ok: true, Note: "now 25 of 1 to 50" }, moved.Note);
@@ -736,14 +774,14 @@ static class Tests
         await Shot("1-parole", () => { island.Listen(true); island.Level(0.12f); island.Hear("Apri Spotify e cerca una playlist per studiare senza parole"); });
         await Shot("1-aperto", () => { island.Close(); island.Open = true; island.Level(0.12f); });
         await Shot("2-trascrivo", () => { island.Open = false; island.Transcribe(); });
-        await Shot("2-agisce-e-ascolta", () => { island.Begin("Apri Spotify"); island.Live = true; island.Hear("Apri Spotify e cerca una playlist per"); island.Model("Haiku"); island.Step("Apro Spotify"); });
+        await Shot("2-agisce-e-ascolta", () => { island.Begin("Apri Spotify"); island.Live = true; island.Hear("Apri Spotify e cerca una playlist per"); island.Model("Sonnet"); island.Step("Apro Spotify"); });
         ui(() => island.Live = false);
         await Shot("3-scrivi", () => island.Type());
         await Shot("4-scritto", () => island.Box.Text = "Riassumi questa pagina e scrivi il riassunto nel blocco note");
-        await Shot("5-lavoro", () => { island.Begin(Lang.T("Apri Spotify e premi play", "Open Spotify and press play")); island.Model("Haiku"); island.Step(Lang.T("Premo «Play»", "Press «Play»")); });
+        await Shot("5-lavoro", () => { island.Begin(Lang.T("Apri Spotify e premi play", "Open Spotify and press play")); island.Model("Sonnet"); island.Step(Lang.T("Premo «Play»", "Press «Play»")); });
         await Shot("6-risposta", () => island.Say("La pagina ha tre sezioni, comincio dalla prima."));
         await Shot("7-conferma", () => island.Ask(Lang.T("press \"Invia\"", "press \"Send\""), Lang.T("Invia un messaggio ad altre persone.", "Sends a message to other people."), _ => { }));
-        await Shot("8-fatto", () => { island.Answer(false); island.Result(true, Lang.T("Spotify in riproduzione", "Spotify is playing"), "Haiku · low · 3.2 s"); });
+        await Shot("8-fatto", () => { island.Answer(false); island.Result(true, Lang.T("Spotify in riproduzione", "Spotify is playing"), "Sonnet · medium · 3.2 s"); });
         await Shot("14-fatto-con-annulla", () => island.Result(true, "Nome impostato su Mario, newsletter spuntata.", "Sonnet · medium · 1.8 s", (true, true)));
         await Shot("15-resoconto", () => island.Result(true, "Ultimo compito: «metti Mario come nome»\n1. Compilo «Nome»: «Mario»\n2. Premo «Newsletter»\nPosso rimettere com'erano: il testo in «Nome», la casella «Newsletter».", "0.0 s", (false, true)));
         await Shot("9-lungo", () => island.Result(true, string.Concat(Enumerable.Repeat("Il riassunto spiega come funziona la pagina e che cosa conviene leggere per primo. ", 14)), "Sonnet · medium · 8.4 s"));
@@ -1207,7 +1245,7 @@ static class Tests
         Check("instant leaves tasks to the model", Instant.Match("apri chrome e cerca gatti") == null && Instant.Match("scrivi una mail") == null);
 
         string M(string r) => Route.Pick(r).Tier.Name;
-        Check("route simple", M("apri spotify e premi play") == "Haiku" && M("calcola 12 per 3 nella calcolatrice") == "Haiku");
+        Check("route simple", M("apri spotify e premi play") == "Sonnet" && M("calcola 12 per 3 nella calcolatrice") == "Sonnet" && M("/haiku apri spotify") == "Haiku");
         Check("route medium", M("riassumi questa pagina") == "Sonnet" && M("apri il sito, riassumi la pagina in una frase, poi chiudi la scheda") == "Sonnet" && M("apri chrome, vai su youtube, cerca gatti, e poi metti a schermo intero") == "Sonnet");
         Check("route hard", M("fai il debug di questo codice") == "Opus" && M("progetta una presentazione sulla guerra fredda") == "Opus");
         // Room noise as measured on a real microphone (0.014), speech above it, then noise again.
@@ -1361,11 +1399,11 @@ static class Tests
                 Check("a failed step cannot end in done", (await agent.Run("prova")).Summary == "corretto");
             }
             var used = new List<string>();
-            await using (var agent = new Agent(engine, (t, _) => { used.Add(t.Name); return new ScriptBrain(5, m => t.Level == 0 ? "say \"ci provo\"\nhard \"testo lungo\"" : m.Contains("ok: say") && m.Contains("Add one") ? "done \"preso in mano\"" : "done \"senza contesto\""); }))
+            await using (var agent = new Agent(engine, (t, _) => { used.Add(t.Name); return new ScriptBrain(5, m => t.Level == 1 ? "say \"ci provo\"\nhard \"testo lungo\"" : m.Contains("ok: say") && m.Contains("Add one") ? "done \"preso in mano\"" : "done \"senza contesto\""); }))
             {
                 Fixture.Front();
                 var a = await agent.Run("prova semplice");
-                Check("hard hands over to the next model with context", a.Summary == "preso in mano" && used.SequenceEqual(["Haiku", "Sonnet"]) && a.Model.StartsWith("Sonnet"), a.ToString());
+                Check("hard hands over to the next model with context", a.Summary == "preso in mano" && used.SequenceEqual(["Sonnet", "Opus"]) && a.Model.StartsWith("Opus"), a.ToString());
             }
             var heard = new List<string>();
             await using (var agent = new Agent(engine, (_, _) => new ScriptBrain(5, m => { heard.Add(m); return "done \"aperto Rossi\""; })))
@@ -1570,7 +1608,7 @@ static class Tests
             await using (var agent = new Agent(engine, (t, _) => { used.Add(t.Name); return new ScriptBrain(5, _ => t.Level < 2 ? "press #9999" : "done \"ok\""); }))
             {
                 Fixture.Front();
-                Check("two failures in a row move up", (await agent.Run("prova")).Done && used.SequenceEqual(["Haiku", "Sonnet", "Opus"]), string.Join(",", used));
+                Check("two failures in a row move up", (await agent.Run("prova")).Done && used.SequenceEqual(["Sonnet", "Opus"]), string.Join(",", used));
             }
         }
         finally { try { app.Kill(); } catch (InvalidOperationException) { } }

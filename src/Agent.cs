@@ -103,7 +103,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
 
     /// <summary>In games, plan the next moves while the current ones still run.</summary>
     public bool Ahead { get; set; } = true;
-    /// <summary>Development: another setting for games, to compare.</summary>
+    /// <summary>Development: another model or effort, to compare.</summary>
     public Func<Tier, Tier>? Try { get; set; }
     /// <summary>Development: gets a line for every question and reply.</summary>
     public Action<string>? Trace { get; set; }
@@ -334,11 +334,12 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         }
 
         (var tier, request, bool forced) = Route.Pick(request, game);
-        if (game && Try != null) tier = Try(tier);
+        if (Try != null) tier = Try(tier);
         if (engine.Teaching && !forced && tier.Level == 0) tier = Tier.All[1];
         string known = Settings.ForClaude() + Memory.ForClaude() + Past() + Notes.For(request, front) + _routine;
         var brain = Take(tier);
         int trouble = 0, since = 0;
+        int watched = 0; // when nobody asked to wait, Claude may watch a little longer each time
         double latency = 2500; // from question to first line, averaged: tells when to ask for the next moves
         lock (_talk) { _fixes.Clear(); _open = true; _took = false; }
         engine.Yielded = () => { lock (_talk) { _took = true; _turn?.Cancel(); } };
@@ -353,12 +354,15 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         bool see = false; int stalls = 0;
         for (int turn = 1; turn <= maxTurns; turn++)
         {
+            var phase = Stopwatch.StartNew();
             engine.WaitGo();
             if (engine.Token.IsCancellationRequested) return Stopped(turn - 1);
+            Phase("held back while the user was busy");
             engine.Human.Model(tier.Name);
             engine.Human.Status(Lang.T("Penso…", "Thinking…"));
             since++;
             feedback.Append(engine.Ui.Describe(engine.Read(), full: since == 1));
+            Phase($"reading {engine.Ui.Last!.Elements.Count} elements");
             if (game || since > 1 && engine.Ui.Last!.Elements.Count < 5) see = true; // nothing to read: a picture saves a turn
             byte[]? jpeg = null;
             if (see) { var shot = engine.Screenshot(); jpeg = shot.Jpeg; feedback.Append($"{engine.Moving()}Screenshot attached: {shot.Width}x{shot.Height} pixels.\n"); }
@@ -374,7 +378,9 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             lock (_talk) { _turn = turnStop; if (_fixes.Count > 0) turnStop.Cancel(); }
             int before = history.Count;
             string? done = null, hard = null;
-            bool acted = false, failed = false, early = false, later = false;
+            bool acted = false, failed = false, early = false, later = false, premature = false;
+            string last = ""; // the command before
+            var skipped = new StringBuilder(); // sentences between the commands
             int count = 0;
             var work = Task.Run(async () =>
             {
@@ -399,9 +405,21 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                     if (c.Verb == "done") { done = c.Text.Length > 0 ? c.Text : Lang.T("fatto", "done"); continue; }
                     if (c.Verb == "hard") { hard = c.Text.Length > 0 ? c.Text : Lang.T("serve un modello più forte", "a stronger model is needed"); continue; }
                     engine.Human.Status(Plain.Describe(c, id => engine.Ui.Find(id)?.Name) + (game && waiting > 0 ? Lang.T($" · {waiting} in coda", $" · {waiting} queued") : ""));
+                    if (c.Verb == "watch" && !game && !engine.Teaching)
+                    {
+                        // Opening and scrolling have already waited: what Claude wants to see is there, and it gets it next.
+                        if (!Route.IsWait(_asked))
+                        {
+                            if (last is "open" or "url" or "scroll") { early = true; premature = true; continue; }
+                            c = c with { Count = Math.Min(c.Count, watched++ switch { 0 => 20, 1 => 60, 2 => 300, _ => c.Count }) };
+                        }
+                    }
+                    last = c.Verb;
                     if (acted && c.Id is int id && (engine.Ui.Find(id) == null || Native.GetForegroundWindow() != engine.Ui.Last?.Window)) { engine.Settle(); engine.Read(); }
                     string? on = c.Id is int target ? engine.Ui.Find(target)?.Name : null;
+                    var step = Stopwatch.StartNew();
                     var r = engine.Run(c);
+                    Trace?.Invoke($"        {c.Verb} {(r.Ok ? "ok" : "failed: " + r.Note)} {step.ElapsedMilliseconds} ms");
                     lock (queue) runsUntil = 0; // it may have ended long before its time
                     steps++;
                     if (r.Ok && c.Mutates && c.Raw.Length <= 400) _steps.Add(c.Id is int n ? c.Raw.Replace("#" + n, $"\"{on}\"") : c.Raw);
@@ -462,7 +480,9 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             lock (_talk) _turn = null;
             engine.WaitGo(); // the user may be talking right now: hear them out before calling it done
             if (engine.Token.IsCancellationRequested) return Stopped(turn);
+            phase.Restart();
             if (acted) engine.Settle();
+            Phase("waiting until the screen is still");
             bool took;
             lock (_talk) (took, _took) = (_took, false);
             if (took && done == null)
@@ -484,7 +504,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                     if (Teacher.After(more, engine.Teaching) is var teach && teach != engine.Teaching) { engine.Teaching = teach; if (teach) feedback.Append(Teacher.Rule); }
                     if (!game && Route.IsGame(request)) { game = engine.Game = true; if (own) maxTurns = 400; }
                     trouble = 0;
-                    if (!forced && Route.Pick(request, game).Tier is var better && better.Level > tier.Level)
+                    if (!forced && Route.Pick(request, game).Tier is var better && (better.Level > tier.Level || better.Level == tier.Level && better.Label != tier.Label))
                     {
                         await brain.DisposeAsync();
                         brain = Take(tier = better);
@@ -529,15 +549,26 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                 continue;
             }
             if (hard != null) feedback.Append("No stronger model is available: go on as well as you can.\n");
-            if (early) see = true;
-            if (early) feedback.Append("You wrote done before the last moves had ended. Here is the result: check it, then write done or go on.\n");
+            if (premature) feedback.Append("Not watched: after open, url and scroll everything is already there, as you see now. Go on. If the user really wants you to wait for a change, write watch by itself.\n");
+            else if (early) see = true;
+            if (early && !premature) feedback.Append("You wrote done before the last moves had ended. Here is the result: check it, then write done or go on.\n");
+            feedback.Append(skipped);
             if (count == 0 && !failed) feedback.Append("No command found. Reply with command lines only.\n");
+
+            void Phase(string what)
+            {
+                if (Trace != null && phase.ElapsedMilliseconds > 20) Trace($"        {what}: {phase.ElapsedMilliseconds} ms");
+                if (!game && phase.ElapsedMilliseconds > 6000) Slow($"{what}: {phase.ElapsedMilliseconds} ms");
+                phase.Restart();
+            }
 
             void Push(string line, bool ahead)
             {
-                line = line.Trim();
+                line = Parser.Untag(line);
                 if (line.Length == 0 || line.StartsWith("```")) return;
-                if (game && Parser.IsProse(line)) return; // a thought must not cost the moves after it; on the desktop an unknown line still stops the rest
+                // A thought must not cost the steps after it. On the desktop a short unknown line still stops the rest: it may be a mistyped command.
+                if (game && Parser.IsProse(line)) return;
+                if (!game && Parser.IsThought(line)) { lock (queue) skipped.Append($"Not a command, skipped: {(line.Length > 80 ? line[..80] + "…" : line)}\n"); return; }
                 // Only held keys and waits take time worth planning in.
                 int ms = Parser.Parse(line, out _) is { Verb: "key" or "wait", Count: > 1 } c ? c.Count : 40;
                 lock (queue) queue.Add((line, ms));
@@ -550,7 +581,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                 double at = sw.Elapsed.TotalSeconds, left = Left();
                 using var drop = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 var asked = Stopwatch.StartNew();
-                bool any = false; double firstAt = -1;
+                bool any = false, closed = false; int idle = 0, mute = 0; double firstAt = -1;
                 StringBuilder buf = new(), whole = new();
                 try
                 {
@@ -560,16 +591,36 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                         whole.Append(chunk);
                         if (ahead && Over()) drop.Cancel();
                         buf.Append(chunk);
-                        for (int nl; (nl = buf.ToString().IndexOf('\n')) >= 0; buf.Remove(0, nl + 1)) Take(buf.ToString(0, nl));
+                        mute += chunk.Length;
+                        for (int nl; !drop.IsCancellationRequested && (nl = buf.ToString().IndexOf('\n')) >= 0; buf.Remove(0, nl + 1)) Take(buf.ToString(0, nl));
+                        // Seen for real: 27,889 characters in 132 seconds without one command. A long text to type is one command and may be long.
+                        if (!game && !drop.IsCancellationRequested && mute > (failed ? 400 : buf.Length > 0 && !Parser.IsProse(Parser.Untag(buf.ToString())) ? 12000 : 1500))
+                        {
+                            if (!failed) lock (queue) skipped.Append(Endless);
+                            drop.Cancel();
+                        }
                     }
                     Take(buf.ToString());
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return false; }
-                finally { if (firstAt > 6000) Slow(firstAt, tier.Label, brain.Delays); Trace?.Invoke($"{at,6:0.0}s {(ahead ? $"ahead ({left / 1000:0.0} s left)" : "look")} +{asked.Elapsed.TotalSeconds:0.0} s: {whole.ToString().Trim().ReplaceLineEndings(" | ")}"); }
+                finally { if (firstAt > 6000 || firstAt < 0 || !game && asked.ElapsedMilliseconds > 12000) Slow($"{tier.Label}: {(firstAt < 0 ? "no word at all" : $"first word after {firstAt:0} ms")}, reply of {whole.Length} characters over after {asked.ElapsedMilliseconds} ms; {brain.Delays}"); Trace?.Invoke($"{at,6:0.0}s {(ahead ? $"ahead ({left / 1000:0.0} s left)" : "look")} +{asked.Elapsed.TotalSeconds:0.0} s: {whole.ToString().Trim().ReplaceLineEndings(" | ")}"); }
                 return any;
 
                 void Take(string line)
                 {
+                    // The reply is over at these words. Now and then Claude goes on writing to itself for a long time: break that off.
+                    if (!game && Parser.Untag(line) is { Length: > 0 } bare && !bare.StartsWith("```"))
+                    {
+                        if (closed) { drop.Cancel(); return; }
+                        closed = bare.Split(' ', 2)[0] is "see" or "look" or "done" or "hard";
+                        if (Parser.Parse(bare, out _) != null) idle = mute = 0;
+                        else if (Parser.IsThought(bare) && ++idle >= 6)
+                        {
+                            lock (queue) skipped.Append(Endless);
+                            drop.Cancel();
+                            return;
+                        }
+                    }
                     if (ahead && line.Trim() is ("look" or "see")) return; // nothing to queue: look again when the moves have ended
                     if (!any && line.Trim().Length > 0) { any = true; latency = latency * 0.6 + asked.Elapsed.TotalMilliseconds * 0.4; }
                     Push(line, ahead);
@@ -589,14 +640,16 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         AgentResult Stopped(int turns) => new(false, engine.StopReason ?? Lang.T("fermato", "stopped"), turns, steps, sw.Elapsed.TotalMilliseconds, first);
     }
 
+    const string Endless = "Your reply was broken off here: only sentences, no commands. What you wrote after them did not run. Reply with command lines only.\n";
+
     /// <summary>One line per slow answer, so that a rare pause can be explained later. Times only, nothing about the task.</summary>
-    static void Slow(double ms, string label, string delays)
+    static void Slow(string what)
     {
         try
         {
             string dir = System.IO.Path.Combine(Home.Folder, "logs");
             System.IO.Directory.CreateDirectory(dir);
-            System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "slow.txt"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {label}: first word after {ms:0} ms; {delays}\n");
+            System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "slow.txt"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {what}\n");
         }
         catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { }
     }

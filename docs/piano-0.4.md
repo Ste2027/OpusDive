@@ -2,19 +2,34 @@
 
 Scritto il 23 dicembre 2026, da approvare. Stesse regole del [piano 0.2](piano-0.2.md): un passo alla volta, ognuno provato e usabile da solo.
 
-Decisione: i modelli restano Haiku 5.5, Sonnet 5.5 e Opus 5.5.
+Decisione: i modelli restano i 5.5. Dalla 0.3.1 Sonnet fa anche le richieste semplici, perché nelle prove Haiku faceva più passaggi e a volte sbagliava.
 
 ## I passi
 
 | Passo | Cosa cambia per chi lo usa | Dove | Fatto quando | Misura |
 |---|---|---|---|---|
-| 1. Solidità | Non scambia più le lettere (oggi circa una ogni 200). Annulla provato in programmi veri | `Native.cs`, `Journal.cs` | 10.000 lettere scritte senza errori; annulla provato in Esplora file, Blocco note, un editor di testi e Brave | piccolo |
-| 2. Contatore dei consumi | "Quanto ho consumato?" mostra la percentuale del piano nelle 5 ore e nella settimana, e i compiti più costosi. Avviso all'80% | `Brain.cs`, `Usage.cs` | I numeri coincidono con quelli di Claude Code | piccolo |
-| 3. Routine a orario | "Fai *lavoro* ogni mattina alle 9". "Quali orari ho?", "togli l'orario di *lavoro*" | `Schedule.cs`, `Routines.cs` | Parte all'ora giusta, anche dopo un riavvio, e rispetta le regole qui sotto | medio |
-| 4. Routine a evento | "Quando arriva un PDF in Download, spostalo in Studio". Eventi: file nuovo in una cartella, app aperta, accesso a Windows | `Events.cs` | Parte una volta sola per evento e non reagisce a ciò che fa lei stessa | medio |
-| 5. Impara guardando | "Guarda come faccio": fai la cosa una volta, dici "fatto", e diventa una routine | `Observe.cs`, `Journal.cs` | Una procedura di 8 passi mostrata una volta riesce 5 volte su 5, anche con la finestra spostata | grande |
+| 1. Quasi video | Nei giochi e nelle cose che si muovono decide più spesso e vede il movimento, non una foto. Vale per qualsiasi programma | `Agent.cs`, `Motion.cs` | Vedi "Quasi video" qui sotto: ogni parte resta solo se le misure la premiano | medio |
+| 2. Solidità | Non scambia più le lettere (circa una ogni 200; le ultime lettere perse nei siti sono già sistemate nella 0.3.1). Annulla provato in programmi veri | `Native.cs`, `Journal.cs` | 10.000 lettere scritte senza errori; annulla provato in Esplora file, Blocco note, un editor di testi e Brave | piccolo |
+| 3. Contatore dei consumi | "Quanto ho consumato?" mostra la percentuale del piano nelle 5 ore e nella settimana, e i compiti più costosi. Avviso all'80% | `Brain.cs`, `Usage.cs` | I numeri coincidono con quelli di Claude Code | piccolo |
+| 4. Routine a orario | "Fai *lavoro* ogni mattina alle 9". "Quali orari ho?", "togli l'orario di *lavoro*" | `Schedule.cs`, `Routines.cs` | Parte all'ora giusta, anche dopo un riavvio, e rispetta le regole qui sotto | medio |
+| 5. Routine a evento | "Quando arriva un PDF in Download, spostalo in Studio". Eventi: file nuovo in una cartella, app aperta, accesso a Windows | `Events.cs` | Parte una volta sola per evento e non reagisce a ciò che fa lei stessa | medio |
+| 6. Impara guardando | "Guarda come faccio": fai la cosa una volta, dici "fatto", e diventa una routine. Nei giochi ne ricava regole "quando succede questo, premi quello" | `Observe.cs`, `Journal.cs` | Una procedura di 8 passi mostrata una volta riesce 5 volte su 5, anche con la finestra spostata | grande |
 
-Poi test completi, pagina GitHub e versione 0.4.0. L'ordine non è casuale: il passo 1 regge tutti gli altri, il 2 serve prima di far partire cose da sole, il 5 produce routine che il 3 e il 4 possono avviare.
+Poi test completi, pagina GitHub e versione 0.4.0. L'ordine non è casuale: il 2 regge quelli dopo, il 3 serve prima di far partire cose da sole, il 6 produce routine che il 4 e il 5 possono avviare.
+
+## Quasi video
+
+Claude lavora a turni e non riceve video. Si può solo accorciare la distanza. Il limite è il consumo: tenere più Claude al lavoro insieme lo moltiplica. Per questo si comincia da ciò che costa meno.
+
+| Parte | Come | Consumo atteso | Resta se |
+|---|---|---|---|
+| a. Striscia | Una sola immagine con gli ultimi 4-6 momenti, piccoli | Circa come oggi | Colpisce o evita di più, con la stessa attesa |
+| b. Regole dal PC | Claude scrive la regola (`when`, `react`, `click m1`), il PC la esegue | Meno di oggi | Già in uso, da allargare |
+| c. Occhi a turno | Due Claude sfalsati, al massimo tre, solo nei momenti veloci. Il PC decide quando servono, da quanto cambia lo schermo | Da due a tre volte, solo in quei momenti | Il punteggio sale più del consumo |
+
+- Ogni prova misura insieme punteggio e token, così il confronto è onesto.
+- La parte c si accende da sola solo sotto il 50% delle 5 ore, e si può spegnere.
+- Limite che resta: ogni decisione nasce su un'immagine vecchia di circa 0,75 s. Il PC copre il ritardo, non lo toglie.
 
 ## Regole quando parte da sola
 

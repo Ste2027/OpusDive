@@ -30,10 +30,16 @@ static partial class Route
     private static partial Regex Hard();
     [GeneratedRegex(@"\b(gioca\w*|(fai|facciamo|vinci) una partita|play (chess|against|a game|the game)|minecraft|snake|tetris|scacchi|solitario)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Game();
+    [GeneratedRegex(@"\b(avvis\w*|avvert\w*|notific\w*|segnala\w*|aspett\w*|attend\w*|finch[eé]|non appena|fino a quando|fammi sapere|dimmi quando (è|ha|hanno|sono|finisce|arriva|cambia|si)|tieni d'occhio|sorvegli\w*|monitora\w*|sveglia\w*|wait|until|as soon as|notify|alert me|let me know|keep an eye|tell me (when|once) (it|he|she|they)|tell me (when|once)\b.*\b(done|finished|ready|over|changes|arrives))\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Waiting();
+    /// <summary>The user wants something waited for, so a long watch is meant.</summary>
+    public static bool IsWait(string request) => Waiting().IsMatch(request);
+
     /// <summary>A game takes many short turns, so the usual limits do not fit.</summary>
     public static bool IsGame(string request) => Game().IsMatch(request);
-    [GeneratedRegex(@"[,;]|\b(e poi|poi|dopo|quindi|infine|and then|then|finally)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex Joints();
+
+    /// <summary>The model that most requests get: started before the user asks.</summary>
+    public static Tier Usual => Tier.All[1];
 
     /// <summary>Returns the tier, the request without a /model prefix, and whether the user chose the model.</summary>
     public static (Tier Tier, string Request, bool Forced) Pick(string request, bool game = false)
@@ -41,8 +47,9 @@ static partial class Route
         var f = Forced().Match(request);
         if (f.Success) return (Tier.All.First(t => t.Name.Equals(f.Groups[1].Value, StringComparison.OrdinalIgnoreCase)), request[f.Length..], true);
         int words = request.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
-        int level = Hard().IsMatch(request) ? 2 : Medium().IsMatch(request) || (game |= IsGame(request)) ? 1 : 0;
-        if (level == 0 && (words > 30 || Joints().Count(request) >= 3) || level == 1 && words > 60) level++;
+        // Haiku is not the quick choice it looks like: measured on the same tasks it takes more turns than Sonnet, and now and then a wrong one.
+        int level = Hard().IsMatch(request) || words > 60 && Medium().IsMatch(request) ? 2 : 1;
+        game |= IsGame(request);
         // In a game a quick decision beats a deep one.
         return (level == 1 && game ? Tier.All[1] with { Effort = "low" } : Tier.All[level], request, false);
     }

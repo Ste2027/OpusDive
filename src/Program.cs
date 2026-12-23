@@ -24,7 +24,9 @@ static class Program
                     agent.Ahead = Environment.GetEnvironmentVariable("OPUSDIVE_AHEAD") != "0"; // to compare
                     if (Environment.GetEnvironmentVariable("OPUSDIVE_TRACE") == "1") agent.Trace = Console.Error.WriteLine;
                     if (Environment.GetEnvironmentVariable("OPUSDIVE_GAME") is { Length: > 0 } set)
-                        agent.Try = t => (set.Contains("haiku") ? Tier.All[0] : t) with { Think = set.Contains("think") };
+                        agent.Try = t => t.Effort != "low" || t.Level == 0 ? t : (set.Contains("haiku") ? Tier.All[0] : t) with { Think = set.Contains("think") };
+                    if (Environment.GetEnvironmentVariable("OPUSDIVE_TIER") is { Length: > 0 } level) // haiku, or sonnet:low
+                        agent.Try = _ => Tier.All.First(t => level.StartsWith(t.Name, StringComparison.OrdinalIgnoreCase)) is var t && level.Split(':') is { Length: 2 } p ? t with { Effort = p[1] } : t;
                     // Several quoted requests run one after the other and share the session memory.
                     AgentResult r = null!;
                     foreach (string request in args.Skip(1))

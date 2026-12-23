@@ -205,6 +205,22 @@ static unsafe class Native
 
     static readonly System.Collections.Concurrent.ConcurrentDictionary<(nint, uint), string> Processes = new();
 
+    static readonly HashSet<string> Browsers = new(StringComparer.OrdinalIgnoreCase) { "chrome", "brave", "msedge", "firefox", "opera", "vivaldi", "chromium", "arc", "zen", "librewolf", "waterfox" };
+    public static bool IsBrowser(string process) => Browsers.Contains(process);
+
+    /// <summary>Process name of the browser that opens web addresses. Empty when Windows does not say.</summary>
+    public static string DefaultBrowser
+    {
+        get
+        {
+            const string choice = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\http\UserChoice";
+            if (Microsoft.Win32.Registry.GetValue(choice, "ProgId", null) is not string id) return "";
+            string command = Microsoft.Win32.Registry.GetValue($@"HKEY_CLASSES_ROOT\{id}\shell\open\command", "", null) as string ?? "";
+            int end = command.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+            return end < 0 ? "" : System.IO.Path.GetFileName(command[..end].Trim('"'));
+        }
+    }
+
     public static string ProcessName(nint h)
     {
         GetWindowThreadProcessId(h, out uint pid);

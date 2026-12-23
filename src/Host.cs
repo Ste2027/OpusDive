@@ -244,7 +244,7 @@ sealed class Host : IHuman
         var voice = new Voice();
         Mic? mic = null;
         var pressed = new System.Diagnostics.Stopwatch();
-        Task.Run(() => agent.Warm(Tier.All[0]));
+        Task.Run(() => agent.Warm(Route.Usual));
         Task.Run(async () => { try { Mic.Choose(); await voice.Warm(); } catch (Exception e) { Ui(() => Fail(T("Voce non disponibile: ", "Voice not available: ") + e.Message)); } });
 
         string? next = null; // said while the last task was closing
@@ -307,13 +307,13 @@ sealed class Host : IHuman
             try { r = await Task.Run(() => agent.Run(request)); }
             catch (Exception e) { r = new(false, e.Message, 0, 0, 0, null); }
             busy = false;
-            if (r.Done && r.Summary == Agent.NotForMe) { _island.Close(); _ = Task.Run(() => agent.Warm(Tier.All[0])); if (next is { } later) { next = null; Go(later); } return; }
+            if (r.Done && r.Summary == Agent.NotForMe) { _island.Close(); _ = Task.Run(() => agent.Warm(Route.Usual)); if (next is { } later) { next = null; Go(later); } return; }
             asked = Environment.TickCount64;
             string said = _island.Said;
             bool typing = _catch && _island.Box.Text.Length > 0;
             _catch = false;
             _island.Result(r.Done, (said.Length > 0 ? said + "\n" : "") + r.Summary, $"{(r.Model.Length > 0 ? r.Model + " · " : "")}{r.Ms / 1000:0.0} s", agent.Offers);
-            _ = Task.Run(() => agent.Warm(Tier.All[0]));
+            _ = Task.Run(() => agent.Warm(Route.Usual));
             if (next is { } more) { next = null; Go(more); return; }
             // Half a correction is on the way and the task is over: it goes on as a new request, with the answer below.
             if (typing) { Remember(); _island.Type(keep: true); }
@@ -498,11 +498,11 @@ sealed class Host : IHuman
         _island.Quit += () => { engine.Stop(T("chiuso", "closed")); Drop(); quit(); };
         _island.ListenStop += async () => { if (!pressed.IsRunning) await Hear(); };
         // Start the likely model while the user is still typing.
-        int warmed = 0;
+        string warmed = Route.Usual.Label;
         _island.Box.TextChanged += (_, _) =>
         {
             var tier = Route.Pick(_island.Box.Text).Tier;
-            if (tier.Level != warmed && _island.Box.Text.Length > 8) { warmed = tier.Level; Task.Run(() => agent.Warm(tier)); }
+            if (tier.Label != warmed && _island.Box.Text.Length > 8) { warmed = tier.Label; Task.Run(() => agent.Warm(tier)); }
         };
 
         // The microphone button listens until the user stops talking.
