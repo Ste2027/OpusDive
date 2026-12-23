@@ -399,7 +399,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             Phase($"reading {engine.Ui.Last!.Elements.Count} elements");
             if (game || since > 1 && engine.Ui.Last!.Elements.Count < 5) see = true; // nothing to read: a picture saves a turn
             byte[]? jpeg = null;
-            if (see) { var shot = engine.Screenshot(film: game); jpeg = shot.Jpeg; feedback.Append($"{engine.Moving()}Screenshot attached: {shot.Width}x{shot.Height} pixels.\n{engine.Earlier}"); }
+            if (see) { var shot = engine.Screenshot(film: game); jpeg = shot.Jpeg; feedback.Append($"{engine.Motions}Screenshot attached: {shot.Width}x{shot.Height} pixels.\n{engine.Earlier}"); }
             string message = feedback.ToString();
             feedback.Clear();
             see = false;
@@ -476,7 +476,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                     if (left < 400 || Over() || Waits()) break; // after a wait everything may look different: plan from the picture at its end
                     engine.WaitGo();
                     var shot = engine.Screenshot(film: game);
-                    string next, moving = engine.Moving();
+                    string next, moving = engine.Motions;
                     lock (queue)
                     {
                         if (Over()) break;
