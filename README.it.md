@@ -58,11 +58,14 @@ Altri comandi: `voice`, `block`, `unblock`, `doctor`, `mic`, `look`, `act "riga"
 ## Voce e modelli
 
 - Tieni premuto `Ctrl+Spazio`, parla, rilascia. Un tocco breve apre il campo di testo. L'isola mostra i passi, poi il risultato, e sparisce da sola. L'audio resta sul PC, a Claude arriva il testo.
+- **Dettatura ovunque:** tieni premuto `Ctrl+Maiusc+Spazio` e parla. Il testo compare dove hai il cursore, in qualsiasi app. Prima Claude sistema punteggiatura ed errori: richiede circa un secondo e si può spegnere. Non preme mai Invio e non scrive nei campi password.
+- **Ingranaggio sull'isola:** apre le impostazioni. Istruzioni personali ("usa sempre Brave"), memoria, le due scorciatoie, velocità del mouse, risposte lette ad alta voce con una voce di Windows.
+- "Avvisami quando finisce lo scaricamento": tiene d'occhio quella finestra e non consuma il tuo piano finché non cambia qualcosa.
 - **Ascolto continuo:** `Ctrl+Alt+V` (o il pulsante con le cuffie sull'isola) lascia acceso il microfono. Parla e basta, con una pausa dopo ogni richiesta. Resta in vista il segno "In ascolto". Lo spengono gli stessi tasti, la sua X, "basta" quando non sta lavorando, o dieci minuti senza richieste.
 - In entrambi i modi comincia mentre stai ancora parlando: con "Apri la calcolatrice e poi..." la calcolatrice si apre prima che tu finisca. I passi rischiosi aspettano la fine della frase.
 - Con l'ascolto continuo sente anche altre persone e i video. Claude ignora ciò che non è per lui, ma ogni frase consuma un po' del tuo piano e il suo testo arriva a Claude. Se altri parlano, meglio `Ctrl+Spazio`.
 - "Mostrami dove..." disegna sullo schermo: cerchi, riquadri, frecce, etichette. `Esc`, lo scorrimento o lo spostamento della finestra li tolgono.
-- Mentre Claude lavora, tieni premuto `Ctrl+Spazio` e correggilo ("no, l'altra finestra"). Si mette in pausa, poi riprende da dove è con la correzione. Con un tocco breve la scrivi. "Fermati" o "basta" chiudono il compito.
+- Mentre Claude lavora, tieni premuto `Ctrl+Spazio` e correggilo ("no, l'altra finestra"). Si mette in pausa, poi riprende da dove è con la correzione. Con un tocco breve la scrivi. Se nelle impostazioni attivi "Claude continua a lavorare mentre scrivo una correzione", non si ferma nemmeno. "Fermati" o "basta" chiudono il compito.
 - Il modello vocale sta in `models/ggml-large-v3-turbo-q5_0.bin` (Hugging Face, `ggerganov/whisper.cpp`).
 - Modello scelto dalla richiesta: Haiku (low) per azioni semplici, Sonnet (medium) per testi, giochi e compiti lunghi, Opus (high) per codice e progetti. Se il modello si blocca, passa al successivo.
 - Disegni in Paint e simili: curve e ovali con il pennello, riempimenti, ombre, e un controllo del risultato prima di finire. Per i disegni 3D o realistici usa Opus (una ciambella in Paint: 44 secondi).
@@ -71,6 +74,7 @@ Altri comandi: `voice`, `block`, `unblock`, `doctor`, `mic`, `look`, `act "riga"
 ## Memoria e appunti
 
 - Claude ricorda le ultime 6 richieste per 30 minuti ("ora chiudilo"). Restano solo in memoria.
+- "Ricorda che la playlist per lavorare è Studio", "cosa sai di me?" e "dimentica che..." gestiscono quello che sa di te. Tiene anche le abitudini che dici di passaggio; una casella nelle impostazioni lo spegne.
 - Quello che impara su giochi e app va in `notes\<argomento>.txt`. Puoi leggere, correggere o cancellare i file.
 
 ## Routine
@@ -85,6 +89,8 @@ Altri comandi: `voice`, `block`, `unblock`, `doctor`, `mic`, `look`, `act "riga"
 - Coda: mentre una mossa lunga è in corso, Claude guarda lo schermo e scrive già la prossima. L'isola mostra quante mosse sono in coda. Se una mossa fallisce, la coda si svuota. Una mossa che non cambia nulla sullo schermo viene lasciata dopo 0,9 s.
 - Snake: Claude trova il campo, poi guida il PC da solo, senza aspettare il modello.
 - Riflessi: Claude scrive le regole (`when ZONA left 90 jump space`), poi `react 240 again space` le fa eseguire al PC, partita dopo partita, cercando da solo il tempo giusto. Dinosauro di Chrome su uno schermo a 280 Hz: 1.232 punti nel video, 2.122 con regole scritte da noi a mano. Nei giochi di prova: 10 ms tra la luce e il tasto, 60 note su 60 con errore medio di 1,5 ms, bersagli cliccati in 20 ms.
+- Cose che si muovono: nei giochi il PC guarda lo schermo 30 volte al secondo e dice a Claude che cosa si muove. Claude sceglie quale, il PC prende la mira. Su 25 immagini di prova con bersagli mobili: nessuno colpito con la sola immagine, 23 così, alla stessa velocità (0,7 s). In un giochino nel browser con palle che rimbalzano, una partita per versione: prima 0 colpi e 16 mancati, ora 6 colpi e 1 mancato.
+- Claude non vede video: riceve immagini ferme e, nei giochi, l'elenco di ciò che si muove. L'elenco resta vuoto quando si muove tutta l'immagine, come nei giochi 3D.
 - Ogni decisione di Claude richiede circa 2,5 secondi: restano fuori i giochi in cui ogni istante chiede un giudizio nuovo.
 
 ## Perché è veloce
@@ -113,7 +119,8 @@ Contro [Open Skydive](https://github.com/Anil-matcha/open-skydive) 0.1.5, l'unic
 - Campi password rifiutati. L'app Claude non è controllabile, quindi non può approvare i propri permessi.
 - Registro in `build\logs` (del testo digitato resta solo la lunghezza). `logs\slow.txt` annota le risposte molto lente, solo i tempi.
 - Le regole guardano nomi e tasti: riducono il rischio, non lo azzerano.
-- Il testo delle finestre lette viene inviato a Claude; gli screenshot solo quando servono.
+- Il testo delle finestre lette viene inviato a Claude; gli screenshot solo quando servono. Gli arrivano anche le tue istruzioni, quello che ricorda di te e il testo dettato, se non spegni la correzione.
+- Istruzioni, memoria e impostazioni sono file di testo sul PC. Claude non può aprirli né cambiarli con mouse e tastiera: una pagina web non può convincerlo a farlo.
 
 ## Sviluppo
 
@@ -127,10 +134,10 @@ node tests\mcp-smoke.mjs build\opusdive.exe
 
 ## Prossimi passi
 
-Per arrivare alle funzioni di [Skydive](https://learn.chatgpt.com/docs/features/skydive), una alla volta:
+Uno alla volta:
 
-- istruzioni fisse tue, scorciatoia e velocità del mouse
-- risposte a voce
+- resoconto di cosa ha fatto, con annulla dove l'app lo permette
+- modalità insegnante: indica il prossimo passo e aspetta che lo faccia tu
 
 Per i giochi: [piano dei riflessi](docs/piano-riflessi.md). In `src/Dash.cs` c'è un giocatore di Geometry Dash che impara a tentativi, non finito: Claude non lo usa ancora.
 

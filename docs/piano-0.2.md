@@ -24,7 +24,14 @@ Dopo: impara guardando, routine a orario o a evento, contatore d'uso, comandi da
 
 ## Video continuo
 
-Studio a parte. Entra nel piano solo con misure che lo giustificano.
+Claude non riceve video, solo immagini ferme. La soluzione è dividere il lavoro: il PC guarda sempre, Claude decide.
+
+- **Nei giochi** (`Motion.cs`): 30 sguardi al secondo, le cose che si muovono arrivano a Claude come m1, m2, … Lui scrive `click m1`, il PC prende la mira all'ultimo momento.
+- **Nel resto** (`Lookout.cs`): `watch` tiene d'occhio una finestra e sveglia Claude solo quando cambia qualcosa.
+
+Misure del 23 dicembre 2026 (`opusdive.exe motion-test 25`, Sonnet low, immagini disegnate dal programma): 0 colpiti su 25 con la sola immagine, 23 su 25 con `click m…`, prima riga dopo 756 e 737 ms. Giochino nel browser, una partita per versione: 0.1.4 con 0 colpi e 16 mancati, la nuova con 6 colpi e 1 mancato. Dare a Claude anche velocità e posizione prevista peggiora: si mette a fare i conti (1,9 s) e sbaglia lo stesso.
+
+Limiti: non serve quando si muove tutta l'immagine (giochi 3D, telecamera che scorre) e non riconosce le cose, vede solo colore, misura e direzione.
 
 ## Regole per tutti i passi
 

@@ -151,6 +151,7 @@ static class Program
                 });
             case "reflex-test": return Tests.PlayReflexes(!args.Contains("quick")); // development: the same eyes on simulated games
             case "reflex-bench": return Bench.Reflexes(args.Skip(1).ToArray()); // development: small games in a browser window
+            case "motion-test": return MotionTest.Run(Claude, args.Length > 1 ? int.Parse(args[1]) : 0).GetAwaiter().GetResult(); // development: the tracker, and Claude with and without its words
             case "dash-test": return Tests.PlayDash(true);
             case "snake": return Tests.PlaySnake(args.Contains("show"));
             case "voice":

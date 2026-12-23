@@ -31,6 +31,7 @@ static class Mcp
 
     public static async Task Serve(Engine engine)
     {
+        engine.Patience = 50;
         using var input = new StreamReader(Console.OpenStandardInput(), new System.Text.UTF8Encoding(false));
         using var output = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { AutoFlush = true };
         var gate = new SemaphoreSlim(1, 1);

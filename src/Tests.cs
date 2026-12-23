@@ -534,6 +534,44 @@ static class Tests
         Settings.Memory = sure = true;
         Check("forget all", M("dimentica tutto") is { Ok: true } && Memory.Text == "");
 
+        // The local eye
+        var (seen, wrong, place, speed, _) = MotionTest.Track(40);
+        Check("moving things are found and measured", seen >= 118 && wrong == 0 && place < 16 && speed < 40, $"{seen}/120, {wrong} wrong, {place:0} px, {speed:0} px/s");
+        var was = new Mover(100, 100, 200, 0, 40, 40, 0xE03030);
+        Check("the same thing later", Motion.Again(was, 1000, [new(300, 100, 200, 0, 40, 40, 0x30C040), new(290, 104, -200, 0, 42, 40, 0xE03030)]) is { X: 290 } && Motion.Again(was, 500, [new(900, 600, 0, 50, 40, 40, 0xE03030)]) == null);
+        Check("moving things in words", Motion.Describe([was]) is var words && words.Contains("m1: red, 40x40, near 100,100, going right at medium speed") && Motion.Describe([]) == "", words);
+        Command? Line(string s) => Parser.Parse(s, out _);
+        Check("click a moving thing", Line("click m2") is { Mover: 2, HasPoint: false, Button: "left" } && Line("click m1 right") is { Mover: 1, Button: "right" } && Line("click m2 now") == null && Line("click #2") is { Mover: 0, Id: 2 } && !engine.Run(Line("click m1")!).Ok);
+        Check("watch parses", Line("watch 1800") is { Count: 1800, Points.Count: 0, Mutates: false } && Line("watch 60 10 10 200 200") is { Points.Count: 4 } && Line("watch") == null && Line("watch 60 200 10 10 200") == null);
+        // A page with a blinking caret and a spinner; after 4 s a line of text appears
+        string? Watched(double textAt, double flickerAt)
+        {
+            const int w = 320, h = 200;
+            var look = new Lookout(w, h);
+            for (int i = 0; i < 80; i++)
+            {
+                double ms = i * 125;
+                var px = new uint[w * h];
+                Array.Fill(px, 0xF4F4F4u);
+                void Box(int l, int t, int bw, int bh, uint c) { for (int y = t; y < t + bh; y++) for (int x = l; x < l + bw; x++) px[y * w + x] = c; }
+                if (i / 4 % 2 == 0) Box(40, 150, 1, 10, 0);
+                Box(200 + i % 6 * 4, 20 + i % 5 * 4, 8, 8, 0x3070F0);
+                if (ms >= textAt) Box(30, 90, 60, 6, 0x202020);
+                if (Math.Abs(ms - flickerAt) < 60) Box(100, 60, 20, 20, 0);
+                if (look.See(px, ms)) return $"{ms} {look.Where()}";
+            }
+            return null;
+        }
+        Check("a change wakes, a caret and a spinner do not", Watched(4000, -1) is "4125 at the left" or "4250 at the left" && Watched(99999, -1) == null && Watched(99999, 5000) == null, $"{Watched(4000, -1)} | {Watched(99999, -1)} | {Watched(99999, 5000)}");
+        // The same on the real screen
+        Fixture.Front();
+        engine.Read();
+        var notes = engine.Ui.Find("Notes")!.Node;
+        _ = Task.Delay(3500).ContinueWith(_ => ((System.Windows.Automation.ValuePattern)notes.GetCurrentPattern(System.Windows.Automation.ValuePattern.Pattern)).SetValue("Ecco la novità di oggi"));
+        var began = System.Diagnostics.Stopwatch.StartNew();
+        var woken = engine.Run(Line("watch 12")!);
+        Check("watching a real window", woken.Ok && woken.Note.Contains("something changed") && began.ElapsedMilliseconds is > 3300 and < 6500, $"{woken.Note} {began.ElapsedMilliseconds} ms");
+
         // Dictation
         Check("dictated text is cleaned", Dictation.Plain("ehm, allora ci vediamo ci vediamo domani\nalle nove , mmm ok") is "Allora ci vediamo ci vediamo domani alle nove, ok" or "Allora ci vediamo domani alle nove, ok" && Dictation.Plain("che che ora è?") == "Che ora è?", Dictation.Plain("ehm, allora ci vediamo ci vediamo domani\nalle nove , mmm ok"));
         Check("an answer is not a correction", Dictation.Faithful("ci vediamo domani alle cinque anzi no alle sei", "Ci vediamo domani alle sei.") && !Dictation.Faithful("quanto fa due più due secondo te", "Due più due fa quattro, è una somma semplice.") && !Dictation.Faithful("scrivi una poesia sul mare", "Il mare è blu e le onde cantano piano la sera"));

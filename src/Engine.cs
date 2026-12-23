@@ -35,7 +35,21 @@ sealed class Engine(IHuman human)
 
     public bool Acting => _acting;
     /// <summary>Games read the keyboard once per frame: a tap must last longer than a frame.</summary>
-    public bool Game { get; set; }
+    public bool Game
+    {
+        get => _game;
+        set
+        {
+            _game = value;
+            if (value) _eye ??= new Eye(); else Rest();
+        }
+    }
+    bool _game;
+    Eye? _eye; // follows moving things while a game runs
+    /// <summary>The things that move now, in words, for a game.</summary>
+    public string Moving() => _eye?.Look() ?? "";
+    /// <summary>The task is over: nobody needs to look any more.</summary>
+    public void Rest() { _eye?.Dispose(); _eye = null; }
     public string? StopReason { get; private set; }
     /// <summary>True while the user is in the middle of a sentence. Risky actions wait for its end.</summary>
     public Func<bool> Talking { get; set; } = () => false;
@@ -190,16 +204,19 @@ sealed class Engine(IHuman human)
                     .OrderBy(e => (long)e.Box.W * e.Box.H).FirstOrDefault();
             }
 
+            (int X, int Y)? goal = null;
+            if (c.Mover > 0 && (goal = _eye?.Aim(c.Mover)) == null) return End(false, _eye == null ? "moving things are followed in games only" : $"m{c.Mover} has stopped or is gone");
             bool buttons = c.Verb == "key" && c.Keys.Any(k => k is 1 or 2);
             if ((buttons || c.Verb is "turn" or "snake" or "dash" or "when" or "react") && !Game) return End(false, "only for games; use click");
             // Name what a bare click or Enter would hit, so the safety rules see it too.
-            if (target == null && c.Verb == "click") { var (hx, hy) = Point(c.X, c.Y); target = Probe(() => AutomationElement.FromPoint(new System.Windows.Point(hx, hy))); }
+            if (target == null && c.Verb == "click") { var (hx, hy) = goal ?? Point(c.X, c.Y); target = Probe(() => AutomationElement.FromPoint(new System.Windows.Point(hx, hy))); }
             Element? judged = target ?? (c.Verb == "key" && c.Keys.Count == 1 && c.Keys[0] is (0x0D or 0x20) ? Probe(() => AutomationElement.FocusedElement) : null);
 
             nint front = Native.GetForegroundWindow(), hit = front;
             // A click lands in the window under the point, which may not be the front one: judge that window.
             if (buttons) { var (cx, cy) = Native.Cursor(); judged = Probe(() => AutomationElement.FromPoint(new System.Windows.Point(cx, cy))); hit = Native.WindowAt(cx, cy); }
             else if (c.HasPoint && _shot != null && (c.Verb is "click" or "drag" or "scroll")) { var (cx, cy) = Point(c.X, c.Y); hit = Native.WindowAt(cx, cy); }
+            if (goal is { } g) hit = Native.WindowAt(g.X, g.Y);
             if (hit == 0) hit = front;
             var (verdict, reason) = Gate.Check(c, judged, Native.ProcessName(hit), Native.Title(hit),
                 c.Verb == "type" && target == null && FocusIsSecret());
@@ -284,6 +301,13 @@ sealed class Engine(IHuman human)
         switch (c.Verb)
         {
             case "press": return Press(t!);
+            case "click" when c.Mover > 0:
+                // Aim anew at the very last moment; the checks before took time.
+                if (_eye?.Aim(c.Mover) is not { } spot) throw new InvalidOperationException($"m{c.Mover} has stopped or is gone");
+                if (Native.WindowAt(spot.X, spot.Y) is var under && under != Native.GetForegroundWindow()) throw new InvalidOperationException($"m{c.Mover} is not over the window in front");
+                if (c.Button == "left" && c.Count == 1) Native.Tap(spot.X, spot.Y); else Native.Click(spot.X, spot.Y, c.Button, c.Count);
+                human.Pointer(spot.X, spot.Y);
+                return "";
             case "click":
                 var (x, y) = t != null && !c.HasPoint ? t.Center : Point(c.X, c.Y);
                 Aim(x, y);
@@ -305,7 +329,7 @@ sealed class Engine(IHuman human)
             case "key": if (c.Count > 1 || Game) Native.Hold(c.Keys, Math.Max(c.Count, 40), Brief); else Native.Chord(c.Keys); return Cut(c.Count > 1);
             case "snake":
                 var (p1, p2) = (Point(c.X, c.Y), Point(c.X2, c.Y2));
-                return Snake.Play(new Native.RECT { L = p1.X, T = p1.Y, R = p2.X, B = p2.Y }, c.Cols, c.Rows, Brief);
+                return Alone(() => Snake.Play(new Native.RECT { L = p1.X, T = p1.Y, R = p2.X, B = p2.Y }, c.Cols, c.Rows, Brief));
             case "when":
                 if (_ran) { _rules.Clear(); _ran = false; }
                 if (_rules.Count >= 12) throw new InvalidOperationException("no more than 12 rules");
@@ -318,9 +342,9 @@ sealed class Engine(IHuman human)
                 foreach (var r in _rules) Judge(r);
                 _ran = true;
                 if (c.Keys.Count > 0) Judge(_rules[0] with { Act = "key", Key = c.Keys[0] });
-                string did = Reflexes.Play(_rules, c.Count * 1000, c.Cols > 0 ? c.Cols * 1000 : c.Keys.Count > 0 ? 1500 : 2500, Brief, c.Keys.FirstOrDefault(), human.Status);
+                string did = Alone(() => Reflexes.Play(_rules, c.Count * 1000, c.Cols > 0 ? c.Cols * 1000 : c.Keys.Count > 0 ? 1500 : 2500, Brief, c.Keys.FirstOrDefault(), human.Status));
                 return Cut(true) is { Length: > 0 } stop ? $"{stop}. {did}" : did;
-            case "dash": return DashScreen.Play(c.Text, c.Kind == "play", human.Status, Brief);
+            case "dash": return Alone(() => DashScreen.Play(c.Text, c.Kind == "play", human.Status, Brief));
             case "turn": Native.Turn(c.X, c.Y, Brief); return Cut(true);
             case "scroll":
                 var (sx, sy) = t != null ? t.Center : c.HasPoint ? Point(c.X, c.Y) : WindowCenter();
@@ -352,6 +376,7 @@ sealed class Engine(IHuman human)
                 }
                 if (Cut(true) is { Length: > 0 } cut) return cut;
                 throw new TimeoutException("the text did not appear within 8 s");
+            case "watch": return Watch(c);
             case "draw": human.Draw(Outline(c, t)); return "";
             case "say": human.Say(c.Text); return "";
             case "remember":
@@ -546,6 +571,50 @@ sealed class Engine(IHuman human)
             if (hands.IsCancellationRequested) throw new InvalidOperationException("not done: the user took the mouse on the way there");
         }
         human.Pointer(x, y);
+    }
+
+    /// <summary>The players that watch the screen themselves get it for themselves: a second watcher would cost them milliseconds.</summary>
+    string Alone(Func<string> play)
+    {
+        Rest();
+        try { return play(); }
+        finally { if (Game) _eye ??= new Eye(); }
+    }
+
+    /// <summary>How long one `watch` may take, in seconds. Inside Claude a call that lasts too long is given up by the caller.</summary>
+    public int Patience { get; set; } = 14400;
+
+    /// <summary>Look at the front window eight times a second until something in it changes. The user may go on working meanwhile.</summary>
+    string Watch(Command c)
+    {
+        if (_launched) { WaitReady(); _launched = false; }
+        nint window = Native.GetForegroundWindow();
+        if (window == 0 || Blocked.Is(window)) throw new InvalidOperationException("refused: the user blocked this app");
+        string title = Native.Title(window);
+        int most = Math.Min(c.Count, Patience);
+        var sw = Stopwatch.StartNew();
+        Lookout? eye = null;
+        Native.RECT at = default;
+        for (; sw.ElapsedMilliseconds < most * 1000L && !Brief.IsCancellationRequested; Brief.WaitHandle.WaitOne(125))
+        {
+            if (!Native.Exists(window)) return $"the window was closed after {sw.ElapsedMilliseconds / 1000} s";
+            Native.GetWindowRect(window, out var r);
+            var m = Native.MonitorOf(window);
+            r = new() { L = Math.Max(r.L, m.L), T = Math.Max(r.T, m.T), R = Math.Min(r.R, m.R), B = Math.Min(r.B, m.B) };
+            if (c.Points.Count == 4)
+            {
+                var ((x1, y1), (x2, y2)) = (Point(c.Points[0], c.Points[1]), Point(c.Points[2], c.Points[3]));
+                r = new() { L = Math.Max(r.L, x1), T = Math.Max(r.T, y1), R = Math.Min(r.R, x2), B = Math.Min(r.B, y2) };
+            }
+            // Something else lies over it, or it is minimized: nothing to see right now.
+            if (r.W < 16 || r.H < 16 || new[] { (0.5, 0.5), (0.15, 0.15), (0.85, 0.15), (0.15, 0.85), (0.85, 0.85) }.Any(p => Native.WindowAt(r.L + (int)(r.W * p.Item1), r.T + (int)(r.H * p.Item2)) != window)) continue;
+            int w = Math.Max(8, r.W / 2), h = Math.Max(8, r.H / 2);
+            if (eye == null || (r.L, r.T, r.R, r.B) != (at.L, at.T, at.R, at.B)) (eye, at) = (new Lookout(w, h), r); // moved or resized: begin again
+            if (eye.See(System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(Screen.Grab(r, w, h, smooth: true)).ToArray(), sw.Elapsed.TotalMilliseconds))
+                return $"something changed after {sw.ElapsedMilliseconds / 1000} s, {eye.Where()} of \"{title}\"" + (Native.GetForegroundWindow() != window ? ". Another window is in front now: the user is working there. If you need this one, focus it" : "");
+        }
+        if (Cut(true) is { Length: > 0 } cut) return cut;
+        return $"nothing changed in {most} s" + (most < c.Count ? ". That is the most one call may take: watch again to go on" : "");
     }
 
     string Press(Element t)

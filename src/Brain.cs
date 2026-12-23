@@ -16,6 +16,9 @@ interface IBrain : IAsyncDisposable
     /// <summary>What held up the last answer, for the log of slow answers. Never contains text of the task.</summary>
     string Delays => "";
 
+    /// <summary>Tokens of the last whole reply, hidden thinking included; 0 when unknown.</summary>
+    int Tokens => 0;
+
     /// <summary>False when a process that waited for work has ended meanwhile.</summary>
     bool Alive => true;
 
@@ -112,7 +115,8 @@ sealed class ClaudeCli : IBrain
                     else if (type == "result")
                     {
                         _owed = false;
-                        if ((bool?)e!["is_error"] == true)
+                        Tokens = (int?)e!["usage"]?["output_tokens"] ?? 0;
+                        if ((bool?)e["is_error"] == true)
                         {
                             string why = (string?)e["result"] ?? "Claude reported an error";
                             if (why.Contains("auth", StringComparison.OrdinalIgnoreCase) || why.Contains("login", StringComparison.OrdinalIgnoreCase))
@@ -129,6 +133,7 @@ sealed class ClaudeCli : IBrain
     }
 
     readonly Channel<string> _out = Channel.CreateUnbounded<string>();
+    public int Tokens { get; private set; }
     int _retries; long _finishMs;
     public string Delays => $"end of the broken-off reply {_finishMs} ms, retries by the service {_retries}";
     bool _owed; // a reply was broken off: its end is still to come

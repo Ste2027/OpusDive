@@ -325,6 +325,8 @@ static unsafe class Native
     }
 
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+    [DllImport("user32.dll")] static extern bool IsWindow(nint h);
+    public static bool Exists(nint h) => IsWindow(h);
     public static bool Down(int vk) => GetAsyncKeyState(vk) < 0;
 
     /// <summary>Is a key of the shortcut still down? Text typed now would turn into shortcuts.</summary>

@@ -1,0 +1,253 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace OpusDive;
+
+/// <summary>Something that moves: middle, size, speed per second, in pixels of the screenshot.</summary>
+sealed record Mover(double X, double Y, double Vx, double Vy, int W, int H, uint Color);
+
+/// <summary>
+/// Claude gets still pictures only. To work out from several of them what moves where, it has to think for seconds; told in words, it answers at once.
+/// This class finds the moving things in the last half second and measures them. It knows only pixels and time, so it can be tested without a screen.
+/// </summary>
+static class Motion
+{
+    const int Scale = 2; // the frames are half as large as the screenshot
+
+    static int Far(uint a, uint b) => Math.Abs((int)(a >> 16 & 255) - (int)(b >> 16 & 255)) + Math.Abs((int)(a >> 8 & 255) - (int)(b >> 8 & 255)) + Math.Abs((int)(a & 255) - (int)(b & 255));
+
+    /// <summary>The moving things in frames of one size, oldest first. `times` in milliseconds.</summary>
+    public static List<Mover> Find(IReadOnlyList<uint[]> frames, IReadOnlyList<double> times, int w, int h)
+    {
+        var found = new List<Mover>();
+        if (frames.Count < 5) return found;
+        uint[] now = frames[^1], old = frames[0];
+        var diff = new bool[w * h];
+        int changed = 0;
+        for (int i = 0; i < now.Length; i++) if (now[i] != old[i] && Far(now[i], old[i]) > 60) { diff[i] = true; changed++; }
+        if (changed > w * h / 4) return found; // the whole picture moves: a camera, a video, another window
+        bool[] seen = new bool[w * h], taken = new bool[w * h];
+        var todo = new Stack<int>();
+        var clock = Stopwatch.StartNew();
+        for (int i = 0; i < diff.Length; i++)
+        {
+            if (!diff[i] || seen[i]) continue;
+            if (clock.ElapsedMilliseconds > 60) break; // too much going on
+            // A changed patch: the thing, and the place it has left.
+            var patch = new List<int>();
+            int l = w, r = 0, t = h, b = 0;
+            todo.Push(i); seen[i] = true;
+            while (todo.Count > 0)
+            {
+                int p = todo.Pop(), x = p % w, y = p / w;
+                patch.Add(p);
+                l = Math.Min(l, x); r = Math.Max(r, x); t = Math.Min(t, y); b = Math.Max(b, y);
+                for (int v = Math.Max(0, y - 1); v <= Math.Min(h - 1, y + 1); v++)
+                    for (int u = Math.Max(0, x - 1); u <= Math.Min(w - 1, x + 1); u++)
+                        if (diff[v * w + u] && !seen[v * w + u]) { seen[v * w + u] = true; todo.Push(v * w + u); }
+            }
+            if (patch.Count < 12) continue;
+            // The commonest colour around it is the ground; what differs from that is the thing.
+            var ring = new Dictionary<uint, int>();
+            for (int x = Math.Max(0, l - 2); x <= Math.Min(w - 1, r + 2); x++)
+                foreach (int y in new[] { Math.Max(0, t - 2), Math.Min(h - 1, b + 2) }) { uint c = now[y * w + x] & 0xF0F0F0; ring[c] = ring.GetValueOrDefault(c) + 1; }
+            uint ground = ring.MaxBy(k => k.Value).Key | 0x080808;
+            // Things of different colours that touch are taken apart; parts of one thing move alike and come together again at the end.
+            foreach (int from in patch)
+            {
+            if (taken[from] || Far(now[from], ground) <= 90) continue;
+            var body = new HashSet<int> { from };
+            todo.Push(from);
+            while (todo.Count > 0 && body.Count < 20000)
+            {
+                int p = todo.Pop(), x = p % w;
+                if (x > 0) Reach(p - 1, p);
+                if (x < w - 1) Reach(p + 1, p);
+                Reach(p - w, p); Reach(p + w, p);
+            }
+            todo.Clear();
+            foreach (int p in body) taken[p] = true;
+            void Reach(int q, int p) { if (q >= 0 && q < now.Length && !taken[q] && Far(now[q], ground) > 90 && Far(now[q], now[p]) < 60 && body.Add(q)) todo.Push(q); }
+            if (body.Count is < 12 or > 8000) continue;
+            int L = body.Min(p => p % w), R = body.Max(p => p % w), T = body.Min(p => p / w), B = body.Max(p => p / w), bw = R - L + 1, bh = B - T + 1;
+            if (bw > 200 || bh > 200) continue;
+            // It stands still, and only something else has passed over it.
+            uint[] lately = frames[^4];
+            if (body.Count(p => Far(now[p], lately[p]) > 60) < Math.Max(3, body.Count / 50)) continue;
+
+            // Follow its picture back in time, a little further in the first steps, when its speed is not known yet.
+            var path = new List<(double Ms, double X, double Y)> { (times[^1], L, T) };
+            int px = L, py = T, gx = 0, gy = 0, step = Math.Max(1, Math.Min(bw, bh) / 10);
+            for (int k = frames.Count - 2; k >= 0; k--)
+            {
+                long best = long.MaxValue;
+                int bx = px, by = py, reach = path.Count < 3 ? 24 : 8;
+                for (int dy = -reach; dy <= reach; dy++)
+                    for (int dx = -reach; dx <= reach; dx++)
+                    {
+                        int u = px + gx + dx, v = py + gy + dy;
+                        if (u < 0 || v < 0 || u + bw > w || v + bh > h) continue;
+                        long sum = Math.Abs(dx) + Math.Abs(dy);
+                        for (int y = 0; y < bh && sum < best; y += step)
+                            for (int x = 0; x < bw; x += step) sum += Far(now[(T + y) * w + L + x], frames[k][(v + y) * w + u + x]);
+                        if (sum < best) (best, bx, by) = (sum, u, v);
+                    }
+                if (best > (long)(bw / step + 1) * (bh / step + 1) * 90) break; // it was not there yet, or looked different
+                (gx, gy, px, py) = (bx - px, by - py, bx, by);
+                path.Add((times[k], bx, by));
+            }
+            if (path.Count < 5) continue;
+            // Only the newest stretch in one direction: after a bounce the old speed means nothing.
+            int keep = path.Count;
+            for (int k = 2; k < path.Count; k++)
+            {
+                var (a, m, z) = (path[0], path[k / 2], path[k]);
+                double early = Math.Max(1, m.Ms - z.Ms), late = Math.Max(1, a.Ms - m.Ms);
+                double turn = Math.Abs((a.X - m.X) / late - (m.X - z.X) / early) + Math.Abs((a.Y - m.Y) / late - (m.Y - z.Y) / early);
+                if (k >= 6 && turn > 0.12) { keep = Math.Max(5, k / 2 + 1); break; }
+            }
+            var fit = path.Take(keep).ToList();
+            double mt = fit.Average(p => p.Ms), mx = fit.Average(p => p.X), my = fit.Average(p => p.Y), den = fit.Sum(p => (p.Ms - mt) * (p.Ms - mt));
+            if (den <= 0) continue;
+            double vx = fit.Sum(p => (p.Ms - mt) * (p.X - mx)) / den * 1000 * Scale, vy = fit.Sum(p => (p.Ms - mt) * (p.Y - my)) / den * 1000 * Scale;
+            if (Math.Abs(vx) + Math.Abs(vy) < 20) continue;
+            found.Add(new(L + R + 1, T + B + 1, vx, vy, bw * Scale, bh * Scale, now[(T + B) / 2 * w + (L + R) / 2] & 0xFFFFFF));
+            if (found.Count > 40) return []; // rain, snow, a scrolling page: no list helps
+            }
+        }
+        return Join(found);
+    }
+
+    /// <summary>Parts that touch and move alike are one thing; it gets the colour of the largest part.</summary>
+    static List<Mover> Join(List<Mover> parts)
+    {
+        var all = parts.OrderByDescending(p => p.W * p.H).ToList();
+        for (int i = 0; i < all.Count; i++)
+            for (int k = i + 1; k < all.Count; k++)
+            {
+                Mover a = all[i], b = all[k];
+                if (Math.Abs(a.Vx - b.Vx) + Math.Abs(a.Vy - b.Vy) > 40 || Math.Abs(a.X - b.X) > (a.W + b.W) / 2.0 + 8 || Math.Abs(a.Y - b.Y) > (a.H + b.H) / 2.0 + 8) continue;
+                double l = Math.Min(a.X - a.W / 2.0, b.X - b.W / 2.0), r = Math.Max(a.X + a.W / 2.0, b.X + b.W / 2.0), t = Math.Min(a.Y - a.H / 2.0, b.Y - b.H / 2.0), d = Math.Max(a.Y + a.H / 2.0, b.Y + b.H / 2.0);
+                all[i] = a with { X = (l + r) / 2, Y = (t + d) / 2, W = (int)(r - l), H = (int)(d - t) };
+                all.RemoveAt(k);
+                k = i; // it is larger now: look again
+            }
+        return all.Count > 12 ? [] : all;
+    }
+
+    static readonly string[] Names = ["red", "orange", "yellow", "green", "blue", "white", "black"];
+    static string Name(uint c) => Names.FirstOrDefault(n => Reflexes.Is(c, n)) ?? $"#{c:x6}";
+
+    /// <summary>The largest few, in the order of their numbers m1, m2, …</summary>
+    public static List<Mover> Pick(List<Mover> movers) => [.. movers.OrderByDescending(m => m.W * m.H).Take(8)];
+
+    /// <summary>In words, with no more numbers than Claude needs to tell them apart in the picture: with speeds to reckon with, it starts to reckon, and is late.</summary>
+    public static string Describe(List<Mover> picked)
+    {
+        if (picked.Count == 0) return "";
+        var sb = new StringBuilder("Moving things this PC is following. To hit one, write click m1: the PC aims at the last moment, so do not work out where it will be.\n");
+        for (int i = 0; i < picked.Count; i++)
+        {
+            var m = picked[i];
+            double v = Math.Sqrt(m.Vx * m.Vx + m.Vy * m.Vy);
+            string way = (Math.Abs(m.Vy) > v * 0.38 ? m.Vy < 0 ? "up" : "down" : "") + (Math.Abs(m.Vx) > v * 0.38 ? m.Vx < 0 ? "left" : "right" : "");
+            sb.Append($"m{i + 1}: {Name(m.Color)}, {m.W}x{m.H}, near {m.X:0},{m.Y:0}, going {way} {(v < 100 ? "slowly" : v < 400 ? "at medium speed" : "fast")}\n");
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>The same thing in a later look, `ms` after the first; null when it is gone or cannot be told from others.</summary>
+    public static Mover? Again(Mover was, double ms, List<Mover> now)
+    {
+        double s = ms / 1000;
+        var alike = now.Where(m => Far(m.Color, was.Color) < 90 && Math.Max(m.W, was.W) <= 1.6 * Math.Min(m.W, was.W) + 6 && Math.Max(m.H, was.H) <= 1.6 * Math.Min(m.H, was.H) + 6)
+            // It may have bounced, but it cannot be further away than it can have gone.
+            .Select(m => (Thing: m, Off: Math.Abs(m.X - was.X - was.Vx * s) + Math.Abs(m.Y - was.Y - was.Vy * s), Gone: Math.Sqrt(Math.Pow(m.X - was.X, 2) + Math.Pow(m.Y - was.Y, 2))))
+            .Where(m => m.Gone <= Math.Sqrt(was.Vx * was.Vx + was.Vy * was.Vy) * s * 1.5 + 60).OrderBy(m => m.Off).ToList();
+        return alike.Count == 0 ? null : alike[0].Thing;
+    }
+}
+
+/// <summary>
+/// Looks at the screen 30 times a second in the background and keeps the last half second. While a blocked app is in sight it keeps nothing:
+/// its colours and movements must not reach Claude in words either.
+/// </summary>
+sealed class Eye : IDisposable
+{
+    const int Keep = 16, Every = 33;
+    readonly object _lock = new();
+    readonly List<(double Ms, uint[] Px)> _frames = [];
+    readonly Stopwatch _clock = Stopwatch.StartNew();
+    readonly Thread _thread;
+    volatile bool _stop;
+    Native.RECT _area;
+    int _w, _h;
+
+    public Eye()
+    {
+        _thread = new Thread(Loop) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "eye" };
+        _thread.Start();
+    }
+
+    void Loop()
+    {
+        double check = -1000;
+        while (!_stop)
+        {
+            double at = _clock.Elapsed.TotalMilliseconds;
+            try
+            {
+                if (at - check > 200)
+                {
+                    check = at;
+                    var area = Native.MonitorOf(Native.GetForegroundWindow());
+                    bool hidden = Blocked.Areas().Hide.Count > 0;
+                    lock (_lock)
+                    {
+                        if (hidden || (area.L, area.T, area.R, area.B) != (_area.L, _area.T, _area.R, _area.B)) _frames.Clear();
+                        double s = Math.Min(1.0, 1280.0 / Math.Max(area.W, area.H)) / 2; // half of what Screen.Capture makes
+                        (_area, _w, _h) = (area, Math.Max(1, (int)(area.W * s)), Math.Max(1, (int)(area.H * s)));
+                    }
+                    if (hidden) { Thread.Sleep(100); continue; }
+                }
+                uint[] px = MemoryMarshal.Cast<byte, uint>(Screen.Grab(_area, _w, _h, smooth: false)).ToArray();
+                lock (_lock) { _frames.Add((at, px)); if (_frames.Count > Keep) _frames.RemoveAt(0); }
+            }
+            catch (InvalidOperationException) { Thread.Sleep(200); } // locked screen
+            int rest = Every - (int)(_clock.Elapsed.TotalMilliseconds - at);
+            if (rest > 0) Thread.Sleep(rest);
+        }
+    }
+
+    List<Mover> _told = []; // what Claude knows as m1, m2, …
+    double _toldAt;
+
+    (List<Mover> Movers, double At)? See()
+    {
+        if (Blocked.Areas().Hide.Count > 0) return null;
+        List<(double Ms, uint[] Px)> f;
+        int w, h;
+        lock (_lock) (f, w, h) = ([.. _frames], _w, _h);
+        if (f.Count < 5 || _clock.Elapsed.TotalMilliseconds - f[^1].Ms > 250 || f.Any(x => x.Px.Length != w * h)) return null;
+        return (Motion.Find([.. f.Select(x => x.Px)], [.. f.Select(x => x.Ms)], w, h), f[^1].Ms);
+    }
+
+    /// <summary>What moves right now, in words for Claude; empty when nothing does or nothing may be told.</summary>
+    public string Look()
+    {
+        (_told, _toldAt) = See() is { } s ? (Motion.Pick(s.Movers), s.At) : ([], 0);
+        return Motion.Describe(_told);
+    }
+
+    /// <summary>Where thing number `n` is at this moment, on the screen; null when it is gone.</summary>
+    public (int X, int Y)? Aim(int n)
+    {
+        if (n < 1 || n > _told.Count || See() is not { } s || Motion.Again(_told[n - 1], s.At - _toldAt, s.Movers) is not { } m) return null;
+        double late = (_clock.Elapsed.TotalMilliseconds - s.At + 12) / 1000; // since that frame, and until the click arrives
+        double x = (m.X + m.Vx * late) / (_w * 2), y = (m.Y + m.Vy * late) / (_h * 2);
+        return x is < 0 or > 1 || y is < 0 or > 1 ? null : (_area.L + (int)(x * _area.W), _area.T + (int)(y * _area.H));
+    }
+
+    public void Dispose() { _stop = true; _thread.Join(300); }
+}

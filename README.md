@@ -52,9 +52,13 @@ For voice, hold `Ctrl+Space`: the first time it asks to download the speech mode
 - Two ways to talk:
   - **Hold `Ctrl+Space`**, talk, release. A short tap opens a text box.
   - **`Ctrl+Alt+V`** (or the headset button on the island) keeps the microphone on: just talk, with a pause after each request. A small "Listening" sign stays in sight. The same keys, its X, or "stop" while nothing is running turn it off, and so do ten minutes without a request.
+- **Dictate anywhere:** hold `Ctrl+Shift+Space` and talk. The text appears where your cursor is, in any app. Claude fixes punctuation and slips first, which takes about a second and can be switched off. It never presses Enter and never writes in password fields.
+- **The gear on the island** opens the settings: your own instructions ("always use Brave"), what it remembers about you, the two shortcuts, mouse speed, and whether it reads its answers aloud with a Windows voice.
+- "Remember that my work playlist is Studio", "what do you know about me?" and "forget that..." manage its memory. It also keeps habits you mention in passing; one box in the settings turns that off.
+- "Tell me when the download is finished" makes it watch that window without using your plan until something changes there.
 - Either way it starts while you are still talking: "Open the calculator, and then..." opens the calculator before you finish. Risky steps wait for the end of the sentence.
 - "Show me where..." makes it draw on the screen: circles, boxes, arrows, short labels. `Esc`, scrolling or moving the window removes them.
-- Hold it again while Claude works to correct it ("no, the other window"). It pauses, then goes on from there.
+- Hold it again while Claude works to correct it ("no, the other window"). It pauses, then goes on from there. With the box "Claude goes on working while I type a correction" ticked, it does not even pause.
 - `Esc` stops everything.
 - Take the mouse whenever you need it: Claude lets go at once, waits until you have left mouse and keyboard alone for 2.5 seconds, looks again and goes on. After two minutes it gives up. Inside Claude (MCP), taking the mouse is a stop.
 - `opusdive.exe autostart on|off` starts the island with Windows.
@@ -71,6 +75,7 @@ For voice, hold `Ctrl+Space`: the first time it asks to download the speech mode
 - **Draws in paint programs:** curves and ovals with the brush, fills, shading, and a look at the result before it says done. Opus takes over for 3D or realistic pictures (a donut in Paint took 44 seconds).
 - **Plays Snake by reflex:** Claude finds the board, then this PC steers by itself, without waiting for the model.
 - **Reacts by itself in fast games:** Claude writes rules ("when something comes from the right here, press space"), this PC carries them out. In small test games it pressed 10 ms after a light changed and hit 60 of 60 falling notes, 1.5 ms off on average (medians, one PC). In runners it plays round after round and finds the right timing by itself. Chrome's dinosaur game on a 280 Hz screen: 1232 points in the film above, 2122 with rules we wrote by hand.
+- **Follows moving things:** in games this PC looks at the screen 30 times a second and tells Claude what moves. Claude only says which one, the PC aims. On 25 made-up pictures with moving targets Claude hit none from the picture alone and 23 this way, just as fast (0.7 s). In a small browser game with bouncing balls, one run each: before 0 hits and 16 misses, now 6 hits and 1 miss.
 - **Remembers:** the last 6 requests for 30 minutes, in memory only. What it learns about apps and games goes to plain text files in `notes`, which stay on your PC and out of git.
 
 ## Benchmark
@@ -104,7 +109,8 @@ Taken from each project's own page on 22 December 2026. A dash means the page do
 
 - A decision in a game takes about 2.5 seconds. Reflex games need rules that run on the PC (`when` and `react`): that works for runners, falling notes, targets and Snake, not for games where every moment needs a new judgement.
 - Apps without UI Automation work from screenshots only, which is slower.
-- You talk, it writes: there is no spoken answer and no live conversation yet.
+- It can read its answers aloud, but there is no live two-way conversation.
+- Claude does not see video. It gets still pictures, and in games also the list of what moves. That list stays empty when the whole picture moves, as in 3D games.
 - With the microphone always on, it also hears other people and videos. Claude ignores what is not meant for it, but each such sentence uses a little of your plan, and its text goes to Claude. Hold `Ctrl+Space` instead when others are talking.
 - Clauses are recognized in Italian and English only. In other languages it starts when you pause.
 
@@ -114,7 +120,8 @@ Taken from each project's own page on 22 December 2026. A dash means the page do
 - Blocked apps (password managers and home banking from the start, plus your own) are not read, are painted black in screenshots and cannot be opened or used. Matching is by program name and window title, so a site whose title does not name it can slip through.
 - It refuses password fields and cannot control the Claude app, so it cannot approve its own permissions.
 - These rules look at names and keys. They lower the risk, they do not remove it. Watch it while it works.
-- Audio stays on your PC. The text of the windows it reads goes to Claude, and so do screenshots when needed.
+- Audio stays on your PC. The text of the windows it reads goes to Claude, and so do screenshots when needed, your instructions, what it remembers about you, and dictated text unless you turn its clean-up off.
+- Instructions, memory and settings are plain text files on your PC. Claude cannot open or change them by mouse and keyboard, so a web page cannot talk it into that.
 - `build\logs` keeps a local record. For typed text it stores only the length. `logs\slow.txt` notes unusually slow answers, times only.
 
 ## Development
@@ -126,12 +133,12 @@ node tests\mcp-smoke.mjs build\opusdive.exe   needs Italian Windows (opens "Calc
 
 ## Roadmap
 
-Done: type or talk, correct it while it works, take the mouse and let it go on afterwards, stop at any time, routines, blocked apps, continuous listening, acting while you talk, drawing on the screen.
+Done: type or talk, correct it while it works, take the mouse and let it go on afterwards, stop at any time, routines, blocked apps, continuous listening, acting while you talk, drawing on the screen, your own instructions, shortcuts, mouse speed, memory, spoken answers, dictation anywhere, correcting without a pause, watching a window, following moving things in games.
 
-Next, one at a time, to match [Skydive](https://learn.chatgpt.com/docs/features/skydive):
+Next, one at a time:
 
-- your own standing instructions, shortcut and mouse speed
-- spoken answers
+- a report of what it did, with undo where the app allows it
+- teacher mode: it points at the next step and waits for you to do it
 
 For games: more reflexes that run on the PC, with the model only setting the goal ([plan, in Italian](docs/piano-riflessi.md)). An unfinished player that learns Geometry Dash levels by trying is in `src/Dash.cs`; Claude does not use it yet.
 

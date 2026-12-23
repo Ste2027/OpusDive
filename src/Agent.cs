@@ -64,6 +64,8 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
           from, is as high as the hero (what flies above its head needs no jump), and ends just above the ground line. For notes it ends at the line where they must be hit. Keep the score, the hero
           and moving scenery out of it. Write all rules, start the game (key space, a click) and put react on the very next line, all in one reply: no wait, look or see between them.
           Afterwards you get a report; the score is in the picture. To play again with the same rules, write only react again. To change them, write all when lines new.
+        - Things that move in a game are listed as m1, m2, … when this PC can follow them. click m2 hits it wherever it is by then: use it instead of X Y for
+          everything that moves, and never work out yourself where it will be. The numbers count for this message only.
         - Chrome's dinosaur game: open Chrome, key ctrl+l, type "chrome://dino", key enter. Space starts it and starts it again. The best score stands behind HI.
         - Turn-based games and games with animations: wait 10000 after a move that starts something ends by itself as soon as the picture comes to rest,
           so write one generous wait, never several in a row, and nothing after it that depends on the result. When the game stands still it is waiting for
@@ -83,6 +85,9 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
           For a tone inside a form, trace the edge of the tone with a brush of that same colour and then fill it. Thick strokes shade faster than fills: move the
           brush size slider with set. Never undo or paint over what was on the canvas before you came, unless asked.
           Before done, always write see and look: does it look like the thing asked for? Put right what is wrong, up to three times.
+        - The user wants to know when something happens, or you wait for something that can take long (a download, an answer, a match, somebody's turn):
+          bring that window to the front, then write watch 1800 and see on the next line, nothing after them. Looking costs nothing until something changes.
+          If it is not yet what you wait for, watch again without a word. When it has happened, do what the user asked for, or tell them in done.
         - End with done "short result" once the result is visible or certain. Answer questions in done.
         - The user can correct you in the middle of a task. The newest correction wins over the request: go on from the current state, do not start over,
           and put back only what goes against it.
@@ -194,7 +199,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         AgentResult r;
         engine.Talking = () => _talking;
         try { r = await Start(request, maxTurns); }
-        finally { lock (_talk) (_live, _talking, _heard) = (false, false, null); }
+        finally { engine.Rest(); lock (_talk) (_live, _talking, _heard) = (false, false, null); }
         return r;
     }
 
@@ -300,7 +305,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             feedback.Append(engine.Ui.Describe(engine.Read(), full: since == 1));
             if (game || since > 1 && engine.Ui.Last!.Elements.Count < 5) see = true; // nothing to read: a picture saves a turn
             byte[]? jpeg = null;
-            if (see) { var shot = engine.Screenshot(); jpeg = shot.Jpeg; feedback.Append($"Screenshot attached: {shot.Width}x{shot.Height} pixels.\n"); }
+            if (see) { var shot = engine.Screenshot(); jpeg = shot.Jpeg; feedback.Append($"{engine.Moving()}Screenshot attached: {shot.Width}x{shot.Height} pixels.\n"); }
             string message = feedback.ToString();
             feedback.Clear();
             see = false;
@@ -363,12 +368,12 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                     if (left < 400 || Over() || Waits()) break; // after a wait everything may look different: plan from the picture at its end
                     engine.WaitGo();
                     var shot = engine.Screenshot();
-                    string next;
+                    string next, moving = engine.Moving();
                     lock (queue)
                     {
                         if (Over()) break;
                         next = $"{feedback}Still running: {string.Join(" | ", queue.Select(q => q.Raw).Prepend(running))} (about {Left() / 1000:0.0} s left). "
-                            + $"The attached screenshot ({shot.Width}x{shot.Height}) shows this moment, not the end. Check that your earlier moves had the effect you wanted, then write the moves that come after the running ones.\n";
+                            + $"The attached screenshot ({shot.Width}x{shot.Height}) shows this moment, not the end. {moving}Check that your earlier moves had the effect you wanted, then write the moves that come after the running ones.\n";
                         feedback.Clear();
                     }
                     turn++; since++;

@@ -14,6 +14,8 @@ sealed record Command(string Verb, string Raw)
     public int Cols { get; init; }
     public int Rows { get; init; }
     public bool HasPoint { get; init; }
+    /// <summary>A moving thing by its number; 0 for none.</summary>
+    public int Mover { get; init; }
     public string Text { get; init; } = "";
     /// <summary>Drawings: what kind, which points, which colour.</summary>
     public string Kind { get; init; } = "";
@@ -24,7 +26,7 @@ sealed record Command(string Verb, string Raw)
     public string Button { get; init; } = "left";
     public int Count { get; init; } = 1;
     public IReadOnlyList<ushort> Keys { get; init; } = [];
-    public bool Mutates => Verb is not ("say" or "done" or "wait" or "see" or "look" or "hard" or "note" or "remember" or "draw" or "when");
+    public bool Mutates => Verb is not ("say" or "done" or "wait" or "see" or "look" or "hard" or "note" or "remember" or "watch" or "draw" or "when");
 }
 
 /// <summary>A command in words for the person watching. Typed text is not repeated.</summary>
@@ -51,6 +53,7 @@ static class Plain
             "when" => T("Preparo i riflessi", "Prepare the reflexes"),
             "react" => T("Gioco di riflessi", "Play by reflex"),
             "wait" => T("Aspetto", "Wait"),
+            "watch" => T("Tengo d'occhio la finestra", "Keep an eye on the window"),
             "draw" => c.Kind == "clear" ? T("Tolgo i disegni", "Wipe the drawings") : T("Indico", "Point at") + (on.Length > 0 ? on : T(" sullo schermo", " the screen")),
             "say" => T("Rispondo", "Answer"),
             "remember" => T("Lo ricordo", "Remember it"),
@@ -83,6 +86,8 @@ static class Parser
         url "https://..."     open a web address in the default browser
         focus "title part"    bring a window to the front
         wait 300 | wait "txt" wait milliseconds, or until text appears
+        watch 1800            keep an eye on the front window for up to that many seconds; you are woken when something in it changes.
+                              watch 1800 X1 Y1 X2 Y2 looks only at that part of the screenshot
         see                   get a screenshot next (only when the list is not enough)
         draw circle #N "label"  mark something on the screen for the user: circle, box, arrow (points at it) or text
         draw box X1 Y1 X2 Y2 "label"  the same with corners; an arrow goes from X1 Y1 to X2 Y2; text needs X Y; add red, green, blue or yellow
@@ -92,7 +97,7 @@ static class Parser
         done "summary"        the task is complete
         """;
 
-    static readonly HashSet<string> Verbs = ["press", "click", "type", "set", "key", "hold", "turn", "scroll", "drag", "open", "url", "focus", "wait", "see", "look", "say", "note", "remember", "done", "hard", "snake", "dash", "draw", "when", "react"];
+    static readonly HashSet<string> Verbs = ["press", "click", "type", "set", "key", "hold", "turn", "scroll", "drag", "open", "url", "focus", "wait", "see", "look", "say", "note", "remember", "watch", "done", "hard", "snake", "dash", "draw", "when", "react"];
     static readonly HashSet<string> Extras = ["left", "right", "middle", "double", "triple", "smooth", "oval"];
     static readonly HashSet<string> Colors = ["red", "green", "blue", "yellow", "white", "black", "orange"];
 
@@ -144,6 +149,13 @@ static class Parser
         var nums = new List<int>();
         foreach (var w in words) if (int.TryParse(w, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int n)) nums.Add(n);
         var c = new Command(verb, raw) { Id = id, Text = text ?? "" };
+        // click m2: a thing that moves
+        if (verb == "click" && id == null && words.Count > 0 && words[0].Length is 2 or 3 && words[0][0] == 'm' && int.TryParse(words[0].AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out int thing) && thing > 0)
+        {
+            words.RemoveAt(0);
+            if (words.Any(w => !Extras.Contains(w))) { error = "unexpected word after the thing to click"; return null; }
+            return c with { Mover = thing, Button = words.Contains("right") ? "right" : words.Contains("middle") ? "middle" : "left", Count = words.Contains("double") ? 2 : 1 };
+        }
         // "click #1 is not needed" is a thought, not a click.
         if (verb is "press" && id != null || verb is "click" or "type" or "set" or "drag")
             if (words.FirstOrDefault(w => !int.TryParse(w, out _) && !Extras.Contains(w)) is { } odd) { error = $"unexpected word {odd}"; return null; }
@@ -217,6 +229,9 @@ static class Parser
             case "url" when text != null:
                 if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) { error = "url needs http or https"; return null; }
                 return c with { Text = uri.AbsoluteUri };
+            case "watch" when nums.Count is 1 or 5 && words.Count == nums.Count && text == null:
+                if (nums.Count == 5 && (nums[3] <= nums[1] || nums[4] <= nums[2])) { error = "watch needs the corners X1 Y1 X2 Y2"; return null; }
+                return c with { Count = Math.Clamp(nums[0], 5, 14400), Points = [.. nums.Skip(1)] };
             case "wait" when text != null: return c;
             case "wait" when nums.Count == 1: return c with { Count = Math.Clamp(nums[0], 0, 10000) };
             case "see" or "look": return c;
