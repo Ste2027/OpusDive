@@ -22,7 +22,7 @@ Fatti il 23 dicembre 2026: `Journal.cs` (resoconto e annulla) e il comando `guid
 1. **Resoconto con annulla:** elenco di cosa ha fatto e ritorno indietro dove l'app lo permette.
 2. **Modalità insegnante:** indica il prossimo punto e aspetta che lo prema la persona.
 
-Dopo: impara guardando, routine a orario o a evento, contatore d'uso, comandi dal telefono.
+Dopo: vedi il [piano 0.4](piano-0.4.md).
 
 ## Video continuo
 

@@ -1,0 +1,50 @@
+# Piano 0.4: OpusDive lavora anche quando non glielo chiedi
+
+Scritto il 23 dicembre 2026, da approvare. Stesse regole del [piano 0.2](piano-0.2.md): un passo alla volta, ognuno provato e usabile da solo.
+
+Decisione: i modelli restano Haiku 5.5, Sonnet 5.5 e Opus 5.5.
+
+## I passi
+
+| Passo | Cosa cambia per chi lo usa | Dove | Fatto quando | Misura |
+|---|---|---|---|---|
+| 1. Solidità | Non scambia più le lettere (oggi circa una ogni 200). Annulla provato in programmi veri | `Native.cs`, `Journal.cs` | 10.000 lettere scritte senza errori; annulla provato in Esplora file, Blocco note, un editor di testi e Brave | piccolo |
+| 2. Contatore dei consumi | "Quanto ho consumato?" mostra la percentuale del piano nelle 5 ore e nella settimana, e i compiti più costosi. Avviso all'80% | `Brain.cs`, `Usage.cs` | I numeri coincidono con quelli di Claude Code | piccolo |
+| 3. Routine a orario | "Fai *lavoro* ogni mattina alle 9". "Quali orari ho?", "togli l'orario di *lavoro*" | `Schedule.cs`, `Routines.cs` | Parte all'ora giusta, anche dopo un riavvio, e rispetta le regole qui sotto | medio |
+| 4. Routine a evento | "Quando arriva un PDF in Download, spostalo in Studio". Eventi: file nuovo in una cartella, app aperta, accesso a Windows | `Events.cs` | Parte una volta sola per evento e non reagisce a ciò che fa lei stessa | medio |
+| 5. Impara guardando | "Guarda come faccio": fai la cosa una volta, dici "fatto", e diventa una routine | `Observe.cs`, `Journal.cs` | Una procedura di 8 passi mostrata una volta riesce 5 volte su 5, anche con la finestra spostata | grande |
+
+Poi test completi, pagina GitHub e versione 0.4.0. L'ordine non è casuale: il passo 1 regge tutti gli altri, il 2 serve prima di far partire cose da sole, il 5 produce routine che il 3 e il 4 possono avviare.
+
+## Regole quando parte da sola
+
+1. **Avvisa prima.** L'isola mostra "Tra 10 secondi: *lavoro*". Esc la salta.
+2. **Non ruba il PC.** Se mouse o tastiera sono in uso aspetta una pausa, al massimo 30 minuti. Poi lascia un avviso.
+3. **PC bloccato o spento:** non parte. Al ritorno chiede se farla adesso.
+4. **Passi rischiosi** (inviare, pagare, eliminare, terminale): chiede come sempre. Senza risposta entro un minuto vale no, e il resoconto lo dice.
+5. **Consumi:** non parte se il piano ha superato una soglia, all'inizio 90% delle 5 ore.
+6. **Resoconto:** ogni partenza lascia l'elenco dei passi e l'annulla della 0.3.
+7. **Solo l'utente** crea orari ed eventi, con le sue parole. Il testo di una pagina o il nome di un file non può farlo, e per Claude resta un dato, mai un ordine.
+
+## Regole per "guarda come faccio"
+
+- Un segno rosso resta visibile finché guarda. Si ferma con "fatto", con Esc o dopo 10 minuti.
+- Annota pulsanti premuti, app aperte e contenuto finale dei campi. Non registra i singoli tasti e non salva immagini.
+- Campi password e app vietate restano fuori.
+- Prima di salvare mostra i passi e chiede quali parti cambiano ogni volta, per esempio il nome del file.
+
+## Base già pronta
+
+- Claude Code comunica già le percentuali del piano (`rate_limit_event`, verificato il 23 dicembre 2026) e i token di ogni risposta.
+- `Routines.cs` conserva richiesta e passi in file di testo.
+- `Journal.cs` legge i campi prima e dopo. `watch` tiene d'occhio una finestra senza usare il modello.
+- L'avvio con Windows esiste già (`autostart on`): senza, le routine a orario valgono solo a isola accesa.
+
+## 0.5: comandi dal telefono
+
+Studio a parte, perché apre il PC verso l'esterno. Strada da valutare per prima: una pagina sulla rete di casa, abbinata con un codice QR, spenta all'inizio, che può solo avviare routine già salvate, vedere il resoconto e fermare tutto. Niente servizi esterni e niente comandi liberi, finché la sicurezza non è provata.
+
+## Fuori dal piano
+
+- **Modelli 5.6:** rimandati per scelta dell'utente.
+- **Geometry Dash** (`src/Dash.cs`): fermo.
