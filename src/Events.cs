@@ -59,7 +59,7 @@ static partial class Events
         };
         if (path == null && n.Length > 0 && n.IndexOfAny(Path.GetInvalidPathChars()) < 0)
             path = Path.IsPathFullyQualified(n) ? n : new[] { Environment.SpecialFolder.MyDocuments, Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.UserProfile }
-                .Select(f => Path.Combine(Environment.GetFolderPath(f), n)).FirstOrDefault(p => !n.Contains("..") && Directory.Exists(p));
+                .Select(f => Path.Combine(Environment.GetFolderPath(f), n)).FirstOrDefault(p => !n.Contains("..") && !Path.IsPathRooted(n) && Directory.Exists(p));
         return path != null && !path.StartsWith(@"\\") && Directory.Exists(path) ? path : null;
     }
 

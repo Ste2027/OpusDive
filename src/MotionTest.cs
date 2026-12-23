@@ -57,7 +57,7 @@ static class MotionTest
         return small;
     }
 
-    static (List<uint[]> Frames, List<double> Times) Film(List<Ball> balls, int seed, double end)
+    static (List<uint[]> Frames, List<double> Times) Filmed(List<Ball> balls, int seed, double end)
     {
         var rnd = new Random(seed);
         List<double> times = [.. Enumerable.Range(0, 16).Select(i => end - (15 - i) * 33.3 + rnd.Next(-3, 4))];
@@ -71,7 +71,7 @@ static class MotionTest
         for (int seed = 0; seed < seeds; seed++)
         {
             var balls = Scene(seed);
-            var (f, t) = Film(balls, seed, 600);
+            var (f, t) = Filmed(balls, seed, 600);
             var sw = Stopwatch.StartNew();
             var got = Motion.Find(f, t, W / 2, H / 2);
             ms = Math.Max(ms, seed == 0 ? 0 : sw.Elapsed.TotalMilliseconds); // the first one warms the compiler
@@ -200,7 +200,7 @@ static class MotionTest
                 int seed = 100 + n;
                 var balls = Scene(seed);
                 double now = 600;
-                var (f, t) = Film(balls, seed, now);
+                var (f, t) = Filmed(balls, seed, now);
                 var told = Motion.Pick(Motion.Find(f, t, W / 2, H / 2));
                 byte[] jpeg; string more = "";
                 if (strip) { var (px, all) = Film.Under(Paint(balls, t[^1], seed), W, H, Strip(at => Paint(balls, at, seed), t[^1], out var ago)); jpeg = Film.Jpeg(px, W, all); more = Film.Describe(H, ago); }
@@ -223,7 +223,7 @@ static class MotionTest
                 if (c?.Mover > 0)
                 {
                     // What Eye.Aim does: look again at this moment, find the same thing, aim a little ahead.
-                    var (f2, t2) = Film(balls, seed, t[^1] + at - 25);
+                    var (f2, t2) = Filmed(balls, seed, t[^1] + at - 25);
                     var m = c.Mover <= told.Count ? Motion.Again(told[c.Mover - 1], t2[^1] - t[^1], Motion.Find(f2, t2, W / 2, H / 2)) : null;
                     if (m == null) c = null; else (cx, cy) = (m.X + m.Vx * 0.025, m.Y + m.Vy * 0.025);
                 }
