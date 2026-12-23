@@ -155,11 +155,16 @@ sealed class Engine(IHuman human)
         return Blocked.Is(w) ? Ui.Hide(w) : Ui.Read(w);
     }
 
-    public Shot Screenshot()
+    /// <summary>`film`: with the last moments under it, when something moves in a game.</summary>
+    public Shot Screenshot(bool film = false)
     {
-        _shot = Screen.Capture(Native.MonitorOf(Native.GetForegroundWindow()));
+        var small = film && _eye != null ? _eye.Recent() : ([], []);
+        _shot = Screen.Capture(Native.MonitorOf(Native.GetForegroundWindow()), film: small.Px);
+        Earlier = _shot.Film ? Film.Describe(_shot.Height, small.Ago) : "";
         return _shot;
     }
+    /// <summary>What stands under the last screenshot, in words.</summary>
+    public string Earlier { get; private set; } = "";
 
     /// <summary>Remember the screen before the first action since the last wait.</summary>
     void Mark()

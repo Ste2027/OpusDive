@@ -7,6 +7,8 @@ namespace OpusDive;
 /// <summary>A screenshot and how its pixels map back to the desktop.</summary>
 sealed record Shot(byte[] Jpeg, int Width, int Height, Native.RECT Area)
 {
+    /// <summary>Earlier moments stand under the picture.</summary>
+    public bool Film { get; init; }
     public (int X, int Y) ToScreen(int x, int y) =>
         (Area.L + (int)((x + 0.5) * Area.W / Width), Area.T + (int)((y + 0.5) * Area.H / Height));
 }
@@ -33,7 +35,7 @@ static unsafe class Screen
         }
     }
 
-    public static Shot Capture(Native.RECT area, int maxEdge = 1280, int quality = 70)
+    public static Shot Capture(Native.RECT area, int maxEdge = 1280, int quality = 70, IReadOnlyList<uint[]>? film = null)
     {
         var before = Blocked.Areas();
         double s = Math.Min(1.0, maxEdge / (double)Math.Max(area.W, area.H));
@@ -42,6 +44,12 @@ static unsafe class Screen
         // Looked up before and after the picture: a blocked window that opens or moves in between is covered in both places.
         var after = Blocked.Areas();
         foreach (var (hide, keep) in new[] { before, after }) Cover(px, w, h, area, hide, before.Hide.Count > 0 && after.Hide.Count > 0 && !Same(before.Keep, after.Keep) ? null : keep);
+        // Never next to a picture in which something had to be covered.
+        if (film is { Count: > 0 } && before.Hide.Count == 0 && after.Hide.Count == 0 && Film.Small(w, h) is var (sw, sh) && film.All(f => f.Length == sw * sh))
+        {
+            var (both, all) = Film.Under(System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(px).ToArray(), w, h, film);
+            return new Shot(Film.Jpeg(both, w, all, quality), w, h, area) { Film = true };
+        }
         var src = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, px, w * 4);
         var enc = new JpegBitmapEncoder { QualityLevel = quality };
         enc.Frames.Add(BitmapFrame.Create(src));

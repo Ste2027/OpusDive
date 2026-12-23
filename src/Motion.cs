@@ -180,6 +180,8 @@ sealed class Eye : IDisposable
     readonly List<(double Ms, uint[] Px)> _frames = [];
     readonly Stopwatch _clock = Stopwatch.StartNew();
     readonly Thread _thread;
+    readonly List<(double Ms, uint[] Px, int W)> _film = []; // small pictures of the last moments
+    double _filmed = -1000;
     volatile bool _stop;
     Native.RECT _area;
     int _w, _h;
@@ -205,7 +207,7 @@ sealed class Eye : IDisposable
                     bool hidden = Blocked.Areas().Hide.Count > 0;
                     lock (_lock)
                     {
-                        if (hidden || (area.L, area.T, area.R, area.B) != (_area.L, _area.T, _area.R, _area.B)) _frames.Clear();
+                        if (hidden || (area.L, area.T, area.R, area.B) != (_area.L, _area.T, _area.R, _area.B)) { _frames.Clear(); _film.Clear(); }
                         double s = Math.Min(1.0, 1280.0 / Math.Max(area.W, area.H)) / 2; // half of what Screen.Capture makes
                         (_area, _w, _h) = (area, Math.Max(1, (int)(area.W * s)), Math.Max(1, (int)(area.H * s)));
                     }
@@ -213,6 +215,16 @@ sealed class Eye : IDisposable
                 }
                 uint[] px = MemoryMarshal.Cast<byte, uint>(Screen.Grab(_area, _w, _h, smooth: false)).ToArray();
                 lock (_lock) { _frames.Add((at, px)); if (_frames.Count > Keep) _frames.RemoveAt(0); }
+                if (Film.On && at - _filmed >= Film.Every)
+                {
+                    // These may be shown to Claude: look for blocked apps before and after each one.
+                    _filmed = at;
+                    var (w, h) = Film.Small(_w * 2, _h * 2);
+                    bool hidden = Blocked.Areas().Hide.Count > 0;
+                    uint[] small = hidden ? [] : MemoryMarshal.Cast<byte, uint>(Screen.Grab(_area, w, h, smooth: true)).ToArray();
+                    hidden = hidden || Blocked.Areas().Hide.Count > 0;
+                    lock (_lock) { if (hidden) { _film.Clear(); _frames.Clear(); } else { _film.Add((at, small, w)); if (_film.Count > Film.Count) _film.RemoveAt(0); } }
+                }
             }
             catch (InvalidOperationException) { Thread.Sleep(200); } // locked screen
             int rest = Every - (int)(_clock.Elapsed.TotalMilliseconds - at);
@@ -238,6 +250,18 @@ sealed class Eye : IDisposable
     {
         (_told, _toldAt) = See() is { } s ? (Motion.Pick(s.Movers), s.At) : ([], 0);
         return Motion.Describe(_told);
+    }
+
+    /// <summary>The last moments as small pictures, and how long ago they were; empty when nothing moved or nothing may be shown.</summary>
+    public (List<uint[]> Px, List<double> Ago) Recent()
+    {
+        if (!Film.On || Blocked.Areas().Hide.Count > 0) return ([], []);
+        lock (_lock)
+        {
+            double now = _clock.Elapsed.TotalMilliseconds;
+            if (_film.Count < Film.Count || now - _film[^1].Ms > 2 * Film.Every + 100 || _film.Any(f => f.W != _film[0].W) || !Film.Moves([.. _film.Select(f => f.Px)])) return ([], []);
+            return ([.. _film.Select(f => f.Px)], [.. _film.Select(f => now - f.Ms)]);
+        }
     }
 
     /// <summary>Where thing number `n` is at this moment, on the screen; null when it is gone.</summary>

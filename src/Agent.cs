@@ -101,8 +101,8 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         - Never type passwords, card numbers or codes. Use the user's language in say and done.
         """;
 
-    /// <summary>The next request comes from a schedule, not from the person.</summary>
-    public bool Planned { get; set; }
+    /// <summary>The next request starts by itself; what Claude must know about the reason. Null: it comes from the person.</summary>
+    public string? Planned { get; set; }
 
     /// <summary>In games, plan the next moves while the current ones still run.</summary>
     public bool Ahead { get; set; } = true;
@@ -215,10 +215,20 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
     {
         AgentResult r;
         if (_live && (Routines.Find(request) != null || Memory.Concerns(request))) while (await Next(request, wait: true) is { } all) request = all;
-        bool byItself = Planned;
-        Planned = false;
+        string? reason = Planned;
+        bool byItself = reason != null;
+        Planned = null;
         if (Routines.Manage(request) is { } told) return new(true, told, 0, 0, 0, null);
-        if (!byItself && Schedule.Manage(request, DateTime.Now) is { } planned) return new(true, planned, 0, 0, 0, null);
+        if (!byItself)
+        {
+            // An open microphone also hears a video that says "every morning at 9": something that will start again and again needs a yes.
+            if (OpenMic && (Schedule.Parse(request, DateTime.Now) != null || Events.Parse(request, out _) != null))
+            {
+                engine.Reset();
+                if (!engine.Human.Confirm(request, Lang.T("Partirà da sola, ogni volta.", "It will start by itself, every time."), engine.Token)) return new(true, Lang.T("Non l'ho impostato.", "I have not set it up."), 0, 0, 0, null);
+            }
+            if ((Schedule.Manage(request, DateTime.Now) ?? Events.Manage(request)) is { } planned) return new(true, planned, 0, 0, 0, null);
+        }
         engine.Said = () => _asked;
         if (Memory.Manage(request, all => { engine.Reset(); return engine.Human.Confirm(all, Lang.T("Dimentico tutto questo. Non si può annullare.", "All of this will be forgotten. It cannot be undone."), engine.Token); }) is { } known)
             return new(known.Ok, known.Text, 0, 0, 0, null);
@@ -255,7 +265,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             request = saved.Request;
             if (saved.Steps.Length > 0) _routine = $"The user saved this request as a routine. Steps that worked last time; names replace element numbers, positions may have changed. Repeat them in as few replies as you can:\n{saved.Steps}\n\n";
         }
-        if (byItself) _routine += "This was started by a schedule of the user, who may be away: do not ask them anything, and leave alone what is not part of it.\n\n";
+        if (byItself) _routine += "This started by itself, as the user has set it up. They may be away: do not ask them anything, and leave alone what is not part of it.\n" + reason + "\n";
         _steps.Clear();
         var book = engine.Book = new Journal(request);
         Usage.Begin();
@@ -389,7 +399,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             Phase($"reading {engine.Ui.Last!.Elements.Count} elements");
             if (game || since > 1 && engine.Ui.Last!.Elements.Count < 5) see = true; // nothing to read: a picture saves a turn
             byte[]? jpeg = null;
-            if (see) { var shot = engine.Screenshot(); jpeg = shot.Jpeg; feedback.Append($"{engine.Moving()}Screenshot attached: {shot.Width}x{shot.Height} pixels.\n"); }
+            if (see) { var shot = engine.Screenshot(film: game); jpeg = shot.Jpeg; feedback.Append($"{engine.Moving()}Screenshot attached: {shot.Width}x{shot.Height} pixels.\n{engine.Earlier}"); }
             string message = feedback.ToString();
             feedback.Clear();
             see = false;
@@ -465,13 +475,13 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                     while ((left = Left()) > latency && !Over() && !Waits()) await Task.Delay(20, turnStop.Token);
                     if (left < 400 || Over() || Waits()) break; // after a wait everything may look different: plan from the picture at its end
                     engine.WaitGo();
-                    var shot = engine.Screenshot();
+                    var shot = engine.Screenshot(film: game);
                     string next, moving = engine.Moving();
                     lock (queue)
                     {
                         if (Over()) break;
                         next = $"{feedback}Still running: {string.Join(" | ", queue.Select(q => q.Raw).Prepend(running))} (about {Left() / 1000:0.0} s left). "
-                            + $"The attached screenshot ({shot.Width}x{shot.Height}) shows this moment, not the end. {moving}Check that your earlier moves had the effect you wanted, then write the moves that come after the running ones.\n";
+                            + $"The attached screenshot ({shot.Width}x{shot.Height}) shows this moment, not the end. {engine.Earlier}{moving}Check that your earlier moves had the effect you wanted, then write the moves that come after the running ones.\n";
                         feedback.Clear();
                     }
                     turn++; since++;
@@ -525,7 +535,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                 if (more != null)
                 {
                     request = _asked = more;
-                    if (Schedule.Parse(more, DateTime.Now) != null && !_talking) return new(true, Schedule.Manage(more, DateTime.Now)!, turn, steps, sw.Elapsed.TotalMilliseconds, first, tier.Label);
+                    if (!_talking && (Schedule.Parse(more, DateTime.Now) != null || Events.Parse(more, out _) != null)) return new(true, Schedule.Manage(more, DateTime.Now) ?? Events.Manage(more)!, turn, steps, sw.Elapsed.TotalMilliseconds, first, tier.Label);
                     if (Teacher.After(more, engine.Teaching) is var teach && teach != engine.Teaching) { engine.Teaching = teach; if (teach) feedback.Append(Teacher.Rule); }
                     if (!game && Route.IsGame(request)) { game = engine.Game = true; if (own) maxTurns = 400; }
                     trouble = 0;

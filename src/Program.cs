@@ -77,6 +77,21 @@ static class Program
                     Console.WriteLine($"correction {(taken ? "taken" : "too late")}; {(r.Done ? "ok" : "ERR")}: {r.Summary}  [{r.Model}, {r.Turns} turns, {r.Steps} steps, total {r.Ms:0} ms]");
                     return r.Done ? 0 : 1;
                 });
+            // Live check: several requests to one Claude, such as a task and then "undo what you did". A file named after @ is waited for between two of them.
+            case "then" when args.Length > 2:
+                return Host.Run(async (_, engine) =>
+                {
+                    await using var agent = new Agent(engine, Claude);
+                    bool ok = true;
+                    foreach (string request in args.Skip(1))
+                    {
+                        if (request.StartsWith('@')) { Console.WriteLine("waiting"); for (int i = 0; i < 600 && !System.IO.File.Exists(request[1..]); i++) await Task.Delay(100); continue; }
+                        var r = await agent.Run(request);
+                        ok &= r.Done;
+                        Console.WriteLine($"{(r.Done ? "ok" : "ERR")}: {r.Summary}  [{r.Model}, {r.Turns} turns, {r.Steps} steps, total {r.Ms:0} ms]");
+                    }
+                    return ok ? 0 : 1;
+                });
             // Live check: a request; some milliseconds after the first action the user "takes the mouse", goes to another window and lets go.
             case "takeover" when args.Length == 3:
                 return Host.Run(async (_, engine) =>

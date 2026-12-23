@@ -491,38 +491,58 @@ sealed class Host : IHuman
         // Requests that start by themselves.
         async void Clock()
         {
-            Schedule.Job? asking = null;
+            var lookout = new Events.Lookout();
+            var waiting = new Queue<(Events.Rule Rule, List<string> Files, DateTime Since)>();
+            bool own = false; // the last task came from an event: what is new now is its doing
+            if (quiet) foreach (var r in Events.All.Where(r => r.Kind == "signin")) waiting.Enqueue((r, [], DateTime.Now));
             bool Free() => !busy && mic == null && !_catch && _island.Now is Island.View.Hidden or Island.View.Open or Island.View.Result;
             while (true)
             {
-                await Task.Delay(10000);
+                await Task.Delay(3000);
                 try
                 {
                     var now = DateTime.Now;
                     if (busy || Native.Locked) continue;
-                    if (Schedule.Missed(now) is { } late && Free() && engine.Untouched < 60000 && late != asking)
+                    if (Events.All is { Count: > 0 } rules)
+                    {
+                        bool mine = own;
+                        foreach (var (rule, files) in await Task.Run(() => lookout.Look(rules, now, mine))) waiting.Enqueue((rule, files, now));
+                        own = false;
+                        if (busy) continue; // the person has said something meanwhile
+                    }
+                    else waiting.Clear();
+                    if (!Free()) continue;
+                    if (Schedule.Missed(now) is { } late && engine.Untouched < 60000)
                     {
                         // The person is back: it is their choice now.
-                        asking = late;
                         Schedule.Done(late, now);
                         _island.Ask(late.What, T($"Era per le {late.At:hh\\:mm}, ma il PC era spento, bloccato o in uso.", $"It was due at {late.At:hh\\:mm}, but the PC was off, locked or in use."),
-                            yes => { if (yes) { agent.Planned = true; Go(late.What); } else _island.Close(); }, T("Lo faccio adesso?", "Shall I do it now?"));
+                            yes => { if (yes) { agent.Planned = ""; Go(late.What); } else _island.Close(); }, T("Lo faccio adesso?", "Shall I do it now?"));
                         continue;
                     }
-                    if (Schedule.Due(now) is not { } job || !Free() || engine.Untouched < 60000) continue;
-                    Schedule.Done(job, now);
-                    if (Usage.Now >= 0.9) { _island.Result(false, T($"«{job.What}» non è partito: il piano Claude è oltre il 90%.", $"\"{job.What}\" did not start: the Claude plan is above 90%."), ""); continue; }
-                    busy = true;
-                    engine.Reset();
-                    _island.Begin(job.What);
-                    for (int i = 10; i > 0 && !engine.Token.IsCancellationRequested; i--) { _island.Step(T($"Comincio tra {i} s. Esc per saltare", $"Starting in {i} s. Esc to skip")); await Task.Delay(1000); }
-                    busy = false;
-                    if (engine.Token.IsCancellationRequested) { _island.Result(false, T("Saltato per oggi.", "Skipped for today."), ""); continue; }
-                    if (next is { } said) { next = null; Go(said); continue; }
-                    agent.Planned = true;
-                    Go(job.What);
+                    if (Schedule.Due(now) is { } job && engine.Untouched >= 60000) { Schedule.Done(job, now); await Start(job.What, ""); continue; }
+                    if (waiting.Count == 0 || engine.Untouched < 8000) continue;
+                    var (r, about, since) = waiting.Dequeue();
+                    if (now - since > Schedule.Patience) { _island.Result(false, T($"«{r.What}» non è partito: il PC era in uso.", $"\"{r.What}\" did not start: the PC was in use."), ""); continue; }
+                    own = true;
+                    await Start(r.What, Events.About(r, about));
                 }
                 catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { }
+            }
+
+            // Ten seconds to say no, then as if the person had asked for it.
+            async Task Start(string what, string about)
+            {
+                if (Usage.Now >= 0.9) { _island.Result(false, T($"«{what}» non è partito: il piano Claude è oltre il 90%.", $"\"{what}\" did not start: the Claude plan is above 90%."), ""); return; }
+                busy = true;
+                engine.Reset();
+                _island.Begin(what);
+                for (int i = 10; i > 0 && !engine.Token.IsCancellationRequested; i--) { _island.Step(T($"Comincio tra {i} s. Esc per saltare", $"Starting in {i} s. Esc to skip")); await Task.Delay(1000); }
+                busy = false;
+                if (engine.Token.IsCancellationRequested) { _island.Result(false, T("Saltato.", "Skipped."), ""); return; }
+                if (next is { } said) { next = null; Go(said); return; }
+                agent.Planned = about;
+                Go(what);
             }
         }
         Clock();

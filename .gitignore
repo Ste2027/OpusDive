@@ -21,5 +21,6 @@ opusdive-settings.json
 opusdive-instructions.txt
 opusdive-memory.txt
 opusdive-schedule.json
+opusdive-events.json
 # release packages
 dist/

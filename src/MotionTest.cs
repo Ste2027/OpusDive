@@ -96,6 +96,84 @@ static class MotionTest
         static bool Near(Mover m, double x, double y) => Math.Abs(m.X - x) + Math.Abs(m.Y - y) < 24;
     }
 
+    /// <summary>What the small pictures under the screenshot would show at time `end`.</summary>
+    static List<uint[]> Strip(Func<double, uint[]> paint, double end, out List<double> ago)
+    {
+        ago = [.. Enumerable.Range(0, Film.Count).Select(i => (double)(Film.Count - i) * Film.Every)];
+        var (sw, sh) = Film.Small(W, H);
+        return [.. ago.Select(a => Shrink(paint(end - a), sw, sh))];
+    }
+
+    static uint[] Shrink(uint[] px, int sw, int sh)
+    {
+        var small = new uint[sw * sh];
+        for (int y = 0; y < sh; y++)
+            for (int x = 0; x < sw; x++)
+            {
+                int l = x * W / sw, r = Math.Max(l + 1, (x + 1) * W / sw), t = y * H / sh, b = Math.Max(t + 1, (y + 1) * H / sh), n = (r - l) * (b - t), cr = 0, cg = 0, cb = 0;
+                for (int v = t; v < b; v++) for (int u = l; u < r; u++) { uint c = px[v * W + u]; cr += (int)(c >> 16 & 255); cg += (int)(c >> 8 & 255); cb += (int)(c & 255); }
+                small[y * sw + x] = (uint)(cr / n) << 16 | (uint)(cg / n) << 8 | (uint)(cb / n);
+            }
+        return small;
+    }
+
+    // ------------------------------------------------------------------ lanes: which block comes last?
+
+    sealed record Lane(double X, double V); // at time 0, and pixels per second to the left
+    const double Now = 900, Hero = 170;
+
+    /// <summary>Three blocks fly at a hero over a ground that scrolls, so the tracker has nothing to say. The nearest is not the first to arrive, the farthest not the last.</summary>
+    static (List<Lane> Lanes, int Last) Lanes(int seed)
+    {
+        for (var rnd = new Random(7000 + seed); ;)
+        {
+            List<Lane> l = [.. Enumerable.Range(0, 3).Select(_ => { double v = rnd.Next(90, 620), at = rnd.Next(420, 1180); return new Lane(at + v * Now / 1000, v); })];
+            var far = l.Select(a => a.X - a.V * Now / 1000 - Hero).ToList();
+            var time = far.Select((d, i) => d / l[i].V).ToList();
+            int last = time.IndexOf(time.Max());
+            if (last != far.IndexOf(far.Max()) && time.Max() - time.Where((_, i) => i != last).Max() > 0.7 && far.Max() - far[last] > 60) return (l, last + 1);
+        }
+    }
+
+    static uint[] PaintLanes(List<Lane> lanes, double ms)
+    {
+        var px = new uint[W * H];
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++) px[y * W + x] = ((x + (int)(ms * 0.3)) / 64 + y / 64) % 2 == 0 ? 0x204028u : 0x3C7848u;
+        void Box(double cx, double cy, int s, uint c) { for (int y = (int)cy - s / 2; y < cy + s / 2; y++) for (int x = (int)cx - s / 2; x < cx + s / 2; x++) if (x >= 0 && x < W && y >= 0 && y < H) px[y * W + x] = c; }
+        Box(Hero - 40, 360, 64, 0x3070F0);
+        for (int i = 0; i < 3; i++) Box(lanes[i].X - lanes[i].V * ms / 1000, 160 + i * 200, 60, 0xE03030);
+        return px;
+    }
+
+    /// <summary>With and without the small pictures: how often Claude names the right lane, how long it takes, what it costs.</summary>
+    static async Task<string> Dodge(Func<Tier, string, IBrain> make, Tier tier, int rounds, bool strip)
+    {
+        await using var brain = make(tier, Agent.Prompt);
+        int right = 0, far = 0; var delays = new List<double>(); var tokens = new List<int>();
+        for (int n = -1; n < rounds; n++)
+        {
+            var (lanes, last) = Lanes(n + 1);
+            byte[] jpeg; string more = "";
+            uint[] now = PaintLanes(lanes, Now);
+            if (strip) { var (px, all) = Film.Under(now, W, H, Strip(t => PaintLanes(lanes, t), Now, out var ago)); jpeg = Film.Jpeg(px, W, all); more = Film.Describe(H, ago); }
+            else jpeg = Jpeg(now);
+            string text = "User request: gioca. New round: three red blocks fly to the left at the blue hero, each at its own steady speed. Go to the lane whose block arrives last: key 1 (top), key 2 (middle) or key 3 (bottom). "
+                + $"Write that one line only, no when and no react.\nWindow: \"Game\" (game)\nScreenshot attached: {W}x{H} pixels.\n{more}";
+            var sw = Stopwatch.StartNew();
+            string reply = "";
+            await foreach (string s in brain.Ask(text, jpeg, default)) reply += s;
+            if (n < 0) continue; // the first reply starts the session
+            delays.Add(sw.Elapsed.TotalMilliseconds); tokens.Add(brain.Tokens);
+            var m = System.Text.RegularExpressions.Regex.Match(reply, @"key ([123])");
+            var where = lanes.Select(l => l.X - l.V * Now / 1000).ToList();
+            if (m.Success && m.Groups[1].Value == last.ToString()) right++;
+            if (m.Success && int.Parse(m.Groups[1].Value) - 1 == where.IndexOf(where.Max())) far++;
+        }
+        delays.Sort();
+        return $"lanes, {(strip ? "film strip  " : "picture only")}: {right}/{rounds} right, {far} took the farthest, reply {delays[rounds / 2]:0} ms (median, {delays[0]:0} to {delays[^1]:0}), tokens {tokens.Average():0} on average";
+    }
+
     static byte[] Jpeg(uint[] px)
     {
         var src = BitmapSource.Create(W, H, 96, 96, PixelFormats.Bgr32, null, MemoryMarshal.AsBytes<uint>(px).ToArray(), W * 4);
@@ -113,7 +191,7 @@ static class MotionTest
         if (rounds == 0) return found >= 114 && wrong == 0 ? 0 : 1;
         string[] names = ["red", "green", "blue"];
         var tier = Tier.All[1] with { Effort = "low" }; // what games use
-        async Task<string> Series(bool words)
+        async Task<string> Series(bool words, bool strip = false)
         {
             await using var brain = make(tier, Agent.Prompt);
             var hits = 0; var delays = new List<double>(); var tokens = new List<int>(); var off = new List<double>();
@@ -124,10 +202,12 @@ static class MotionTest
                 double now = 600;
                 var (f, t) = Film(balls, seed, now);
                 var told = Motion.Pick(Motion.Find(f, t, W / 2, H / 2));
-                byte[] jpeg = Jpeg(Paint(balls, t[^1], seed));
+                byte[] jpeg; string more = "";
+                if (strip) { var (px, all) = Film.Under(Paint(balls, t[^1], seed), W, H, Strip(at => Paint(balls, at, seed), t[^1], out var ago)); jpeg = Film.Jpeg(px, W, all); more = Film.Describe(H, ago); }
+                else jpeg = Jpeg(Paint(balls, t[^1], seed));
                 int aim = Math.Abs(seed) % 3;
                 string text = $"User request: gioca. New round: click the {names[aim]} thing, it moves. One click only, no when and no react.\nWindow: \"Game\" (game)\n"
-                    + (words ? Motion.Describe(told) : "") + $"Screenshot attached: {W}x{H} pixels.\n";
+                    + (words ? Motion.Describe(told) : "") + $"Screenshot attached: {W}x{H} pixels.\n{more}";
                 var sw = Stopwatch.StartNew();
                 string reply = ""; double at = 0;
                 await foreach (string s in brain.Ask(text, jpeg, default))
@@ -152,9 +232,11 @@ static class MotionTest
                 off.Add(d); delays.Add(at); tokens.Add(brain.Tokens);
             }
             delays.Sort(); off.Sort();
-            return $"{(words ? "with words   " : "picture only ")}: {hits}/{rounds} hits, off by {off[rounds / 2]:0} px (median), first line {delays[rounds / 2]:0} ms (median, {delays[0]:0} to {delays[^1]:0}), tokens {tokens.Average():0}";
+            return $"{(words ? "with words" : "picture only")}{(strip ? " and strip" : "")}: {hits}/{rounds} hits, off by {off[rounds / 2]:0} px (median), first line {delays[rounds / 2]:0} ms (median, {delays[0]:0} to {delays[^1]:0}), tokens {tokens.Average():0}";
         }
-        foreach (string line in await Task.WhenAll(Series(false), Series(true))) Console.WriteLine(line);
+        // One after the other: side by side they would slow each other down.
+        foreach (bool strip in new[] { false, true }) Console.WriteLine(await Dodge(make, tier, rounds, strip));
+        foreach (bool strip in new[] { false, true }) Console.WriteLine(await Series(true, strip));
         return 0;
     }
 }
