@@ -18,30 +18,57 @@ static class Motion
     static int Far(uint a, uint b) => Math.Abs((int)(a >> 16 & 255) - (int)(b >> 16 & 255)) + Math.Abs((int)(a >> 8 & 255) - (int)(b >> 8 & 255)) + Math.Abs((int)(a & 255) - (int)(b & 255));
 
     /// <summary>The moving things in frames of one size, oldest first. `times` in milliseconds.</summary>
-    public static List<Mover> Find(IReadOnlyList<uint[]> frames, IReadOnlyList<double> times, int w, int h)
+    public static List<Mover> Find(IReadOnlyList<uint[]> frames, IReadOnlyList<double> times, int w, int h) => Find(frames, times, w, h, out _);
+
+    /// <summary>`ground`: how the whole picture scrolls, in pixels of the screenshot per second; zero when it stands.</summary>
+    public static List<Mover> Find(IReadOnlyList<uint[]> frames, IReadOnlyList<double> times, int w, int h, out (double X, double Y) ground)
     {
+        var all = Find(frames, times, w, h, out var camera, out bool lost);
+        ground = lost ? (0, 0) : (camera.X * Scale, camera.Y * Scale);
+        return all;
+    }
+
+    static List<Mover> Find(IReadOnlyList<uint[]> frames, IReadOnlyList<double> times, int w, int h, out (double X, double Y) camera, out bool lost)
+    {
+        (camera, lost) = ((0, 0), false); // camera: how the ground moves, in pixels of these frames per second
         var found = new List<Mover>();
         if (frames.Count < 5) return found;
         uint[] now = frames[^1], old = frames[0];
         var diff = new bool[w * h];
         int changed = 0;
         for (int i = 0; i < now.Length; i++) if (now[i] != old[i] && Far(now[i], old[i]) > 60) { diff[i] = true; changed++; }
-        (double X, double Y) camera = (0, 0); // how the ground moves, in pixels of these frames per second
         int atX = 0, atY = 0; // where the ground of the oldest frame has gone since
+        var plain = new HashSet<uint>(); // the colours the scrolling ground is made of
         if (changed > w * h / 4)
         {
             // The whole picture moves. When it simply scrolls, take that away and look at what moves in a different way.
-            if (Scrolled(frames, w, h) is not { } s) return found; // a video, another window, a turning camera
-            (atX, atY) = s;
+            if (Scrolled(frames, w, h) is not { } shift) return found; // a video, another window, a turning camera
+            (atX, atY) = shift[0];
             double span = (times[^1] - times[0]) / 1000;
             if (span <= 0) return found;
             camera = (atX / span, atY / span);
             Array.Clear(diff);
             changed = 0;
-            for (int y = Math.Max(0, atY); y < Math.Min(h, h + atY); y++)
-                for (int x = Math.Max(0, atX); x < Math.Min(w, w + atX); x++)
-                    if (Far(now[y * w + x], old[(y - atY) * w + x - atX]) > 60) { diff[y * w + x] = true; changed++; }
-            if (changed > w * h / 4) return found;
+            int half = frames.Count / 2;
+            var often = new Dictionary<uint, int>();
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    // Ground that something has just left differs from some frames only; the thing itself from all.
+                    bool before = Other(old, x - atX, y - atY, now[y * w + x]), between = Other(frames[half], x - shift[half].X, y - shift[half].Y, now[y * w + x]);
+                    if (before && between) { diff[y * w + x] = true; changed++; }
+                    else if (!before && !between) { uint c = now[y * w + x] & 0xE0E0E0; often[c] = often.GetValueOrDefault(c) + 1; }
+                }
+            if (changed > w * h / 4) { lost = true; return found; }
+            foreach (var (c, n) in often) if (n > w * h / 50) plain.Add(c);
+
+            // Not this colour there, nor one pixel beside it: scrolling is not counted finer than that.
+            bool Other(uint[] f, int x, int y, uint c)
+            {
+                if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) return false;
+                int p = y * w + x;
+                return Far(c, f[p]) > 60 && Far(c, f[p - 1]) > 60 && Far(c, f[p + 1]) > 60 && Far(c, f[p - w]) > 60 && Far(c, f[p + w]) > 60;
+            }
         }
         bool scrolls = atX != 0 || atY != 0;
         bool[] seen = new bool[w * h], taken = new bool[w * h];
@@ -69,11 +96,11 @@ static class Motion
             var ring = new Dictionary<uint, int>();
             for (int x = Math.Max(0, l - 2); x <= Math.Min(w - 1, r + 2); x++)
                 foreach (int y in new[] { Math.Max(0, t - 2), Math.Min(h - 1, b + 2) }) { uint c = now[y * w + x] & 0xF0F0F0; ring[c] = ring.GetValueOrDefault(c) + 1; }
-            uint ground = ring.MaxBy(k => k.Value).Key | 0x080808;
+            uint behind = ring.MaxBy(k => k.Value).Key | 0x080808;
             // Things of different colours that touch are taken apart; parts of one thing move alike and come together again at the end.
             foreach (int from in patch)
             {
-            if (taken[from] || Far(now[from], ground) <= 90) continue;
+            if (taken[from] || Far(now[from], behind) <= 90 || plain.Contains(now[from] & 0xE0E0E0)) continue;
             var body = new HashSet<int> { from };
             todo.Push(from);
             while (todo.Count > 0 && body.Count < 20000)
@@ -85,7 +112,7 @@ static class Motion
             }
             todo.Clear();
             foreach (int p in body) taken[p] = true;
-            void Reach(int q, int p) { if (q >= 0 && q < now.Length && !taken[q] && Far(now[q], ground) > 90 && Far(now[q], now[p]) < 60 && body.Add(q)) todo.Push(q); }
+            void Reach(int q, int p) { if (q >= 0 && q < now.Length && !taken[q] && Far(now[q], behind) > 90 && Far(now[q], now[p]) < 60 && body.Add(q)) todo.Push(q); }
             if (body.Count is < 12 or > 8000) continue;
             int L = body.Min(p => p % w), R = body.Max(p => p % w), T = body.Min(p => p / w), B = body.Max(p => p / w), bw = R - L + 1, bh = B - T + 1;
             if (bw > 200 || bh > 200) continue;
@@ -138,9 +165,10 @@ static class Motion
     }
 
     /// <summary>How far the ground has scrolled from the oldest frame to the newest: the shift that most of the picture agrees on, step by step. Null when there is none.</summary>
-    static (int X, int Y)? Scrolled(IReadOnlyList<uint[]> frames, int w, int h)
+    static (int X, int Y)[]? Scrolled(IReadOnlyList<uint[]> frames, int w, int h)
     {
         const int Reach = 24;
+        var shift = new (int X, int Y)[frames.Count];
         int x = 0, y = 0, gx = 0, gy = 0;
         for (int k = frames.Count - 1; k > 0; k--)
         {
@@ -167,8 +195,9 @@ static class Motion
             if (most < tried * 0.6) return null;
             (gx, gy) = (bx, by);
             x += bx; y += by;
+            shift[k - 1] = (x, y);
         }
-        return x == 0 && y == 0 ? null : (x, y);
+        return x == 0 && y == 0 ? null : shift;
     }
 
     /// <summary>Parts that touch and move alike are one thing; it gets the colour of the largest part.</summary>
@@ -195,18 +224,34 @@ static class Motion
     public static List<Mover> Pick(List<Mover> movers) => [.. movers.OrderByDescending(m => m.W * m.H).Take(8)];
 
     /// <summary>In words, with no more numbers than Claude needs to tell them apart in the picture: with speeds to reckon with, it starts to reckon, and is late.</summary>
-    public static string Describe(List<Mover> picked)
+    public static string Describe(List<Mover> picked, int w = 0, int h = 0, (double X, double Y) ground = default)
     {
-        if (picked.Count == 0) return "";
-        var sb = new StringBuilder("Moving things this PC is following. To hit one, write click m1: the PC aims at the last moment, so do not work out where it will be.\n");
+        string scroll = "";
+        if (w > 0 && Math.Abs(ground.X) + Math.Abs(ground.Y) >= 40)
+        {
+            bool flat = Math.Abs(ground.X) >= Math.Abs(ground.Y);
+            string way = flat ? ground.X < 0 ? "left" : "right" : ground.Y < 0 ? "up" : "down", from = flat ? ground.X < 0 ? "right" : "left" : ground.Y < 0 ? "bottom" : "top";
+            double all = flat ? w / Math.Abs(ground.X) : h / Math.Abs(ground.Y);
+            scroll = $"The picture scrolls {way}, from the {from} edge to the other in {all.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} s. What is not listed as moving goes with it: from the middle it takes {(all / 2).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} s.\n";
+        }
+        if (picked.Count == 0) return scroll;
+        var sb = new StringBuilder(scroll + "Moving things this PC is following. To hit one, write click m1: the PC aims at the last moment, so do not work out where it will be.\n");
         for (int i = 0; i < picked.Count; i++)
         {
             var m = picked[i];
             double v = Math.Sqrt(m.Vx * m.Vx + m.Vy * m.Vy);
             string way = (Math.Abs(m.Vy) > v * 0.38 ? m.Vy < 0 ? "up" : "down" : "") + (Math.Abs(m.Vx) > v * 0.38 ? m.Vx < 0 ? "left" : "right" : "");
-            sb.Append($"m{i + 1}: {Name(m.Color)}, {m.W}x{m.H}, near {m.X:0},{m.Y:0}, going {way} {(v < 100 ? "slowly" : v < 400 ? "at medium speed" : "fast")}\n");
+            sb.Append($"m{i + 1}: {Name(m.Color)}, {m.W}x{m.H}, near {m.X:0},{m.Y:0}, going {way} {(v < 100 ? "slowly" : v < 400 ? "at medium speed" : "fast")}{Edge(m)}\n");
         }
         return sb.ToString();
+
+        // The time it takes is what counts for dodging, and nobody has to work it out.
+        string Edge(Mover m)
+        {
+            if (w == 0) return "";
+            double x = m.Vx > 20 ? (w - m.X) / m.Vx : m.Vx < -20 ? m.X / -m.Vx : 99, y = m.Vy > 20 ? (h - m.Y) / m.Vy : m.Vy < -20 ? m.Y / -m.Vy : 99, t = Math.Min(x, y);
+            return t > 9 ? "" : $", {(x < y ? m.Vx < 0 ? "left" : "right" : m.Vy < 0 ? "top" : "bottom")} edge in {t.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} s";
+        }
     }
 
     /// <summary>The same thing in a later look, `ms` after the first; null when it is gone or cannot be told from others.</summary>
@@ -287,21 +332,22 @@ sealed class Eye : IDisposable
     List<Mover> _told = []; // what Claude knows as m1, m2, …
     double _toldAt;
 
-    (List<Mover> Movers, double At)? See()
+    (List<Mover> Movers, double At, (double X, double Y) Ground)? See()
     {
         if (Blocked.Areas().Hide.Count > 0) return null;
         List<(double Ms, uint[] Px)> f;
         int w, h;
         lock (_lock) (f, w, h) = ([.. _frames], _w, _h);
         if (f.Count < 5 || _clock.Elapsed.TotalMilliseconds - f[^1].Ms > 250 || f.Any(x => x.Px.Length != w * h)) return null;
-        return (Motion.Find([.. f.Select(x => x.Px)], [.. f.Select(x => x.Ms)], w, h), f[^1].Ms);
+        var movers = Motion.Find([.. f.Select(x => x.Px)], [.. f.Select(x => x.Ms)], w, h, out var ground);
+        return (movers, f[^1].Ms, ground);
     }
 
     /// <summary>What moves right now, in words for Claude; empty when nothing does or nothing may be told.</summary>
     public string Look()
     {
-        (_told, _toldAt) = See() is { } s ? (Motion.Pick(s.Movers), s.At) : ([], 0);
-        return Motion.Describe(_told);
+        (_told, _toldAt, var ground) = See() is { } s ? (Motion.Pick(s.Movers), s.At, s.Ground) : ([], 0, default);
+        return Motion.Describe(_told, _w * 2, _h * 2, ground);
     }
 
     /// <summary>The last moments as small pictures, and how long ago they were; empty when nothing moved or nothing may be shown.</summary>

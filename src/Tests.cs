@@ -446,6 +446,10 @@ static class Tests
         IReadOnlyList<ushort> K(string x) => Parser.Parse("key " + x, out _)!.Keys;
         Check("keys that open something", new[] { "ctrl+t", "ctrl+n", "ctrl+s", "ctrl+f", "win", "f2", "alt+f", "ctrl+shift+n" }.All(k => Engine.Opens(K(k))) && !new[] { "ctrl+a", "ctrl+l", "ctrl+end", "enter", "tab", "delete", "ctrl+v" }.Any(k => Engine.Opens(K(k))));
         Check("lost letters are told from another text", Engine.Part("sable1", "sableflintnumber1") && !Engine.Part("table", "sableflint") && !Engine.Part("sable1x", "sableflintnumber1"));
+        var (blocks, falsely, _) = MotionTest.TrackLanes(12);
+        Check("things that move over a scrolling ground", blocks >= 33 && falsely <= 1, $"{blocks} of 36, {falsely} wrong");
+        Check("scrolling in words", Motion.Describe([], 1280, 720, (-320, 0)) is var roll && roll.Contains("scrolls left") && roll.Contains("in 4.0 s") && Motion.Describe([], 1280, 720).Length == 0
+            && Motion.Describe([new Mover(640, 360, -320, 0, 40, 40, 0xE03030)], 1280, 720).Contains("left edge in 2.0 s"), roll);
         Command? Q(string x) => Parser.Parse(x, out _);
         Check("paths with one backslash", Q(@"type ""C:\new\test\note.txt""")?.Text == @"C:\new\test\note.txt" && Q(@"set #3 ""D:\My files\new\""")?.Text == @"D:\My files\new\" && Q(@"type ""C:\\new\\test""")?.Text == @"C:\new\test"
             && Q(@"type ""in C:\temp\new it is\nthere""")?.Text == "in C:\\temp\\new it is\nthere" && Q(@"type ""C:\new""")?.Text == @"C:\new" && Q(@"type ""Vitamin C:\nGood for you""")?.Text == "Vitamin C:\nGood for you" && Q(@"type ""Plan B:\n- buy\n- sell""")?.Text == "Plan B:\n- buy\n- sell" && Q(@"type ""list:\none""")?.Text == "list:\none" && Q(@"type ""one\ntwo""")?.Text == "one\ntwo",
