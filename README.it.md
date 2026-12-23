@@ -60,6 +60,8 @@ Altri comandi: `voice`, `block`, `unblock`, `doctor`, `mic`, `look`, `act "riga"
 - Tieni premuto `Ctrl+Spazio`, parla, rilascia. Un tocco breve apre il campo di testo. L'isola mostra i passi, poi il risultato, e sparisce da sola. L'audio resta sul PC, a Claude arriva il testo.
 - **Dettatura ovunque:** tieni premuto `Ctrl+Maiusc+Spazio` e parla. Il testo compare dove hai il cursore, in qualsiasi app. Prima Claude sistema punteggiatura ed errori: richiede circa un secondo e si può spegnere. Non preme mai Invio e non scrive nei campi password.
 - **Ingranaggio sull'isola:** apre le impostazioni. Istruzioni personali ("usa sempre Brave"), memoria, le due scorciatoie, velocità del mouse, risposte lette ad alta voce con una voce di Windows.
+- **"Cosa hai fatto?"** elenca i passi dell'ultimo compito. **"Annulla quello che hai fatto"**, o la freccia sull'isola, rimette com'era: il PC ripristina campi, caselle e cursori e chiude le finestre aperte dal compito; Claude prova il resto dentro l'app. Quello che hai cambiato tu nel frattempo resta. Ciò che è stato inviato, comprato o eliminato per sempre non torna.
+- **"Insegnami a..."** o "guidami passo passo": segna sullo schermo la prossima cosa, aspetta che tu la faccia e ti riporta sulla strada dopo un clic sbagliato. Non clicca al posto tuo, a meno che tu dica "fallo tu".
 - "Avvisami quando finisce lo scaricamento": tiene d'occhio quella finestra e non consuma il tuo piano finché non cambia qualcosa.
 - **Ascolto continuo:** `Ctrl+Alt+V` (o il pulsante con le cuffie sull'isola) lascia acceso il microfono. Parla e basta, con una pausa dopo ogni richiesta. Resta in vista il segno "In ascolto". Lo spengono gli stessi tasti, la sua X, "basta" quando non sta lavorando, o dieci minuti senza richieste.
 - In entrambi i modi comincia mentre stai ancora parlando: con "Apri la calcolatrice e poi..." la calcolatrice si apre prima che tu finisca. I passi rischiosi aspettano la fine della frase.
@@ -120,6 +122,7 @@ Contro [Open Skydive](https://github.com/Anil-matcha/open-skydive) 0.1.5, l'unic
 - Registro in `build\logs` (del testo digitato resta solo la lunghezza). `logs\slow.txt` annota le risposte molto lente, solo i tempi.
 - Le regole guardano nomi e tasti: riducono il rischio, non lo azzerano.
 - Il testo delle finestre lette viene inviato a Claude; gli screenshot solo quando servono. Gli arrivano anche le tue istruzioni, quello che ricorda di te e il testo dettato, se non spegni la correzione.
+- Per l'annulla ricorda che cosa c'era nei campi che ha cambiato: solo in memoria e solo per l'ultimo compito. I campi password non vengono mai letti.
 - Istruzioni, memoria e impostazioni sono file di testo sul PC. Claude non può aprirli né cambiarli con mouse e tastiera: una pagina web non può convincerlo a farlo.
 
 ## Sviluppo
@@ -136,8 +139,9 @@ node tests\mcp-smoke.mjs build\opusdive.exe
 
 Uno alla volta:
 
-- resoconto di cosa ha fatto, con annulla dove l'app lo permette
-- modalità insegnante: indica il prossimo passo e aspetta che lo faccia tu
+- imparare guardando come fai una cosa una volta
+- routine a orario o quando succede qualcosa
+- contatore di quanto consuma del tuo piano
 
 Per i giochi: [piano dei riflessi](docs/piano-riflessi.md). In `src/Dash.cs` c'è un giocatore di Geometry Dash che impara a tentativi, non finito: Claude non lo usa ancora.
 

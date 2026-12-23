@@ -450,6 +450,26 @@ static class Tests
         await Task.Delay(100);
         Check("draw clear", before == 2 && On(() => host.Board.Count) == 0, before.ToString());
         Native.SetWindowPos(front, 0, was.L, was.T, 0, 0, 0x1 | 0x4 | 0x10);
+        await Task.Delay(200);
+        // A lesson: the mark stays when the wheel turns, follows the window, and goes when the step is done.
+        engine.Read();
+        var step = Task.Run(() => engine.Run(Parser.Parse($"guide #{add} \"Premi qui: aggiunge uno\"", out _)!));
+        await Task.Delay(500);
+        int first = On(() => host.Board.Count);
+        host.OnUi(host.Board.Scrolled);
+        Native.SetWindowPos(front, 0, was.L + 30, was.T, 0, 0, 0x1 | 0x4 | 0x10);
+        await Task.Delay(600);
+        if (picture != null) host.OnUi(() => { var png = new System.Windows.Media.Imaging.PngBitmapEncoder(); png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(host.Board.Picture()!)); using var f = System.IO.File.Create(picture + "-lezione.png"); png.Save(f); });
+        Check("the mark of a lesson stays and follows", first == 3 && On(() => host.Board.Count) == 3 && !step.IsCompleted, $"{first} {On(() => host.Board.Count)}");
+        Check("the island says whose turn it is", !step.IsCompleted && Plain.Describe(Parser.Parse("guide \"Premi qui\"", out _)!) == "Tocca a te: Premi qui");
+        Native.Click(x + 30, y);
+        Check("the mark goes when the step is done", await Task.WhenAny(step, Task.Delay(4000)) == step && step.Result.Note == "the user clicked it" && On(() => host.Board.Count) == 0, step.IsCompleted ? step.Result.Note : "still waiting");
+        Native.SetWindowPos(front, 0, was.L, was.T, 0, 0, 0x1 | 0x4 | 0x10);
+        host.OnUi(() => host.Island.Result(true, "ok", "", (true, true)));
+        var both = On(() => host.Island.Offered);
+        host.OnUi(() => host.Island.Result(true, "ok", ""));
+        Check("undo is offered only when there is something", both == (true, true) && On(() => host.Island.Offered) == (false, false), $"{both}");
+        host.OnUi(host.Island.Close);
     }
 
     /// <summary>Only the newest checks, quickly.</summary>
@@ -724,6 +744,8 @@ static class Tests
         await Shot("6-risposta", () => island.Say("La pagina ha tre sezioni, comincio dalla prima."));
         await Shot("7-conferma", () => island.Ask(Lang.T("press \"Invia\"", "press \"Send\""), Lang.T("Invia un messaggio ad altre persone.", "Sends a message to other people."), _ => { }));
         await Shot("8-fatto", () => { island.Answer(false); island.Result(true, Lang.T("Spotify in riproduzione", "Spotify is playing"), "Haiku · low · 3.2 s"); });
+        await Shot("14-fatto-con-annulla", () => island.Result(true, "Nome impostato su Mario, newsletter spuntata.", "Sonnet · medium · 1.8 s", (true, true)));
+        await Shot("15-resoconto", () => island.Result(true, "Ultimo compito: «metti Mario come nome»\n1. Compilo «Nome»: «Mario»\n2. Premo «Newsletter»\nPosso rimettere com'erano: il testo in «Nome», la casella «Newsletter».", "0.0 s", (false, true)));
         await Shot("9-lungo", () => island.Result(true, string.Concat(Enumerable.Repeat("Il riassunto spiega come funziona la pagina e che cosa conviene leggere per primo. ", 14)), "Sonnet · medium · 8.4 s"));
         await Shot("10-errore", () => island.Result(false, "Nessun microfono trovato.", ""));
         await Shot("12-correggi-scrivendo", () => { island.Box.Text = ""; island.Type("Claude è in pausa. Invio corregge, Esc ferma tutto."); });

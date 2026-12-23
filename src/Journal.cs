@@ -194,7 +194,7 @@ sealed partial class Journal(string request)
             + (back.Count > 0 ? $"Already put back by the program, leave these alone: {string.Join("; ", back)}\n" : "") + (kept.Count > 0 ? $"Not to be touched: {string.Join("; ", kept)}\n" : "")
             + "Undo what is left and still matters, newest first: ctrl+z in the right window, the old choice again, closing a tab that you opened. Undo nothing else and never the user's own work: "
             + "look before each ctrl+z at what it would take back. Moving around, scrolling and looking need no undoing. What is sent, bought or gone for good cannot be undone: say so in done. "
-            + "Then done with one or two sentences: what is back as it was, what is not.\n\n";
+            + "Then done with one or two sentences: what you put back, what stays. The user is already told what the program put back: leave that out.\n\n";
         return (back, kept, rest);
     }
 

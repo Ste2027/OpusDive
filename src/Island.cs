@@ -332,6 +332,8 @@ sealed class Island
         catch (System.Runtime.InteropServices.COMException) { } // another app holds the clipboard: the icon stays, press again
     }
     public void ClickCopy() => Copy();
+    public void ClickUndo() => UndoClicked?.Invoke();
+    public (bool Report, bool Undo) Offered => (_report.IsVisible, _undo.IsVisible);
 
     /// <summary>Ask for a yes. `answer` runs once; the task view comes back afterwards.</summary>
     public void Ask(string action, string reason, Action<bool> answer, string? title = null)

@@ -17,6 +17,8 @@ Poi test completi, pagina GitHub e versione 0.2.0.
 
 ## 0.3: cose che Skydive non ha
 
+Fatti il 23 dicembre 2026: `Journal.cs` (resoconto e annulla) e il comando `guide` in `Engine.cs` (insegnante).
+
 1. **Resoconto con annulla:** elenco di cosa ha fatto e ritorno indietro dove l'app lo permette.
 2. **Modalità insegnante:** indica il prossimo punto e aspetta che lo prema la persona.
 

@@ -77,7 +77,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         - Play until the goal is reached or the game is over. If it is an online game that bans automated play, say so with done and do not play.
         - Teacher mode (you are told when it is on): the user wants to learn it or do it themself. You point, they act. Write exactly one line per reply:
           guide #N "Premi qui: apre le impostazioni" marks the next thing and waits until they have done it, then you get the new state. Say what to do
-          and in a few words what it does, in their language. Without a target, guide "Premi Ctrl+S per salvare" shows only the text. If they did something else,
+          and in a few words what it does, in their language. Name things as they stand in the list; do not describe icons or places you have not seen. Without a target, guide "Premi Ctrl+S per salvare" shows only the text. If they did something else,
           help them back on the way. You may open an app or bring a window to the front yourself. Check in the new state that the step worked before you
           go on. At the end done with the steps in short, so they can do it alone next time.
         - The user asks where something is, how it works, or wants to be shown: do not do it for them. Point with draw, a few marks at a time,
