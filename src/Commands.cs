@@ -26,7 +26,7 @@ sealed record Command(string Verb, string Raw)
     public string Button { get; init; } = "left";
     public int Count { get; init; } = 1;
     public IReadOnlyList<ushort> Keys { get; init; } = [];
-    public bool Mutates => Verb is not ("say" or "done" or "wait" or "see" or "look" or "hard" or "note" or "remember" or "watch" or "draw" or "when");
+    public bool Mutates => Verb is not ("say" or "done" or "wait" or "see" or "look" or "hard" or "note" or "remember" or "watch" or "draw" or "guide" or "when");
 }
 
 /// <summary>A command in words for the person watching. Typed text is not repeated.</summary>
@@ -55,6 +55,7 @@ static class Plain
             "wait" => T("Aspetto", "Wait"),
             "watch" => T("Tengo d'occhio la finestra", "Keep an eye on the window"),
             "draw" => c.Kind == "clear" ? T("Tolgo i disegni", "Wipe the drawings") : T("Indico", "Point at") + (on.Length > 0 ? on : T(" sullo schermo", " the screen")),
+            "guide" => T("Tocca a te: ", "Your turn: ") + (c.Text.Length > 70 ? c.Text[..70] + "…" : c.Text),
             "say" => T("Rispondo", "Answer"),
             "remember" => T("Lo ricordo", "Remember it"),
             "note" => T("Prendo appunti su ", "Take notes on ") + Cut(c.Topic),
@@ -93,11 +94,13 @@ static class Parser
         draw box X1 Y1 X2 Y2 "label"  the same with corners; an arrow goes from X1 Y1 to X2 Y2; text needs X Y; add red, green, blue or yellow
         draw path X1 Y1 X2 Y2 X3 Y3 ...  a line through points
         draw clear            wipe the drawings
+        guide #N "what to do" teaching: mark the next thing for the user and wait until they have done it themself; also with X1 Y1 X2 Y2 "…",
+                              or only the text when nothing can be marked
         say "text"            tell the user something
         done "summary"        the task is complete
         """;
 
-    static readonly HashSet<string> Verbs = ["press", "click", "type", "set", "key", "hold", "turn", "scroll", "drag", "open", "url", "focus", "wait", "see", "look", "say", "note", "remember", "watch", "done", "hard", "snake", "dash", "draw", "when", "react"];
+    static readonly HashSet<string> Verbs = ["press", "click", "type", "set", "key", "hold", "turn", "scroll", "drag", "open", "url", "focus", "wait", "see", "look", "say", "note", "remember", "watch", "guide", "done", "hard", "snake", "dash", "draw", "when", "react"];
     static readonly HashSet<string> Extras = ["left", "right", "middle", "double", "triple", "smooth", "oval"];
     static readonly HashSet<string> Colors = ["red", "green", "blue", "yellow", "white", "black", "orange"];
 
@@ -240,6 +243,8 @@ static class Parser
                 bool enough = kind switch { "path" => id == null && nums.Count >= 4 && nums.Count % 2 == 0 && nums.Count <= 400, "text" => text is { Length: > 0 } && (id != null || nums.Count >= 2), _ => id != null || nums.Count == 4 };
                 if (!enough) { error = "draw needs #N or the right number of points"; return null; }
                 return c with { Kind = kind, Points = id == null ? nums : [], Color = words.FirstOrDefault(Colors.Contains) ?? "" };
+            case "guide" when text is { Length: > 0 and <= 300 } && (nums.Count == 0 && words.Count == 0 || id == null && nums.Count == 4 && words.Count == 4 && nums[2] > nums[0] && nums[3] > nums[1]):
+                return c with { Points = nums, HasPoint = nums.Count == 4 };
             case "say" when text != null: return c;
             case "remember" when text is { Length: > 0 }: return c;
             case "note" when a.Count == 2 && a.All(p => p.Quoted && p.Text.Trim().Length > 0): return c with { Topic = a[0].Text, Text = a[1].Text };

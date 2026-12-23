@@ -9,7 +9,11 @@ using System.Windows.Threading;
 namespace OpusDive;
 
 /// <summary>Something to draw over the screen. Points are real screen pixels.</summary>
-sealed record Sketch(string Kind, IReadOnlyList<(int X, int Y)> Points, string Label, string Color);
+sealed record Sketch(string Kind, IReadOnlyList<(int X, int Y)> Points, string Label, string Color)
+{
+    /// <summary>Stays until it is taken away: whoever drew it watches the thing it points at.</summary>
+    public bool Pinned { get; init; }
+}
 
 /// <summary>
 /// Drawings over the screen, to point at things and explain them. They let every click through, stay out of screenshots,
@@ -24,6 +28,7 @@ sealed class Board
     readonly Func<nint, bool> _own;
     (nint Window, Native.RECT Box) _under;
     long _until;
+    bool _pinned;
 
     public int Count => _sheets.Values.Sum(s => s.Canvas.Children.Count);
 
@@ -31,7 +36,7 @@ sealed class Board
     public Board(Func<nint, bool> own)
     {
         _own = own;
-        _watch.Tick += (_, _) => { if (Environment.TickCount64 > _until || Moved()) Clear(); };
+        _watch.Tick += (_, _) => { if (!_pinned && (Environment.TickCount64 > _until || Moved())) Clear(); };
     }
 
     static (nint, Native.RECT) Front() { nint w = Native.GetForegroundWindow(); Native.GetWindowRect(w, out var r); return (w, r); }
@@ -44,8 +49,12 @@ sealed class Board
         return now.Item1 != _under.Window || !now.Item2.Equals(_under.Box);
     }
 
+    /// <summary>What the marks point at scrolls away.</summary>
+    public void Scrolled() { if (!_pinned) Clear(); }
+
     public void Clear()
     {
+        _pinned = false;
         _watch.Stop();
         foreach (var (window, canvas) in _sheets.Values)
         {
@@ -68,9 +77,10 @@ sealed class Board
         foreach (var e in Shapes(s, p, new Size(mon.W / scale, mon.H / scale)))
         {
             sheet.Canvas.Children.Add(e);
-            if (SystemParameters.ClientAreaAnimation) e.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
+            if (SystemParameters.ClientAreaAnimation && !s.Pinned) e.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
         }
         if (!_watch.IsEnabled) _under = Front();
+        _pinned = s.Pinned;
         _until = Environment.TickCount64 + StayMs;
         _watch.Start();
     }

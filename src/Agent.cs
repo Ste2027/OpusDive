@@ -75,7 +75,12 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
           look with turn (about 600 is a quarter turn at normal sensitivity: check it once), dig with hold lmb 1500, place or use with key rmb,
           hotbar 1 to 9, inventory e. Point the crosshair at a block before digging.
         - Play until the goal is reached or the game is over. If it is an online game that bans automated play, say so with done and do not play.
-        - The user asks where something is, how it works, or wants to be shown or taught: do not do it for them. Point with draw, a few marks at a time,
+        - Teacher mode (you are told when it is on): the user wants to learn it or do it themself. You point, they act. Write exactly one line per reply:
+          guide #N "Premi qui: apre le impostazioni" marks the next thing and waits until they have done it, then you get the new state. Say what to do
+          and in a few words what it does, in their language. Without a target, guide "Premi Ctrl+S per salvare" shows only the text. If they did something else,
+          help them back on the way. You may open an app or bring a window to the front yourself. Check in the new state that the step worked before you
+          go on. At the end done with the steps in short, so they can do it alone next time.
+        - The user asks where something is, how it works, or wants to be shown: do not do it for them. Point with draw, a few marks at a time,
           short labels in their language, "1", "2", "3" for steps in order, then done with one sentence. Prefer #N to X Y. Draw as well when a mark
           helps your answer. Drawings are not in your screenshots; they go away by themselves when the window scrolls, moves or changes.
         - Drawing in a paint program: first take a screenshot, find the canvas and use most of it. Plan the picture in your head: outline, main colour,
@@ -217,6 +222,13 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             Routines.Save(name, last.Request, last.Steps);
             return new(true, Lang.T($"Routine «{name}» salvata. Per ripeterla di': «fai {name}».", $"Saved as routine \"{name}\". To repeat it, say: \"do {name}\"."), 0, 0, 0, null);
         }
+        Offers = default;
+        if (Journal.AsksReport(request))
+        {
+            Offers = (false, _book?.CanUndo == true);
+            return new(true, _book?.Report() ?? Lang.T("Non ho ancora fatto niente.", "I have not done anything yet."), 0, 0, 0, null);
+        }
+        if (Journal.AsksUndo(request)) return await Undo(request, maxTurns);
         _routine = "";
         if (Routines.Find(request) is { } saved)
         {
@@ -224,15 +236,55 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             if (saved.Steps.Length > 0) _routine = $"The user saved this request as a routine. Steps that worked last time; names replace element numbers, positions may have changed. Repeat them in as few replies as you can:\n{saved.Steps}\n\n";
         }
         _steps.Clear();
+        var book = engine.Book = new Journal(request);
         try { r = await Work(request, maxTurns); }
-        finally { lock (_talk) { _open = false; _turn = null; _fixes.Clear(); } }
+        finally { engine.Book = null; engine.Teaching = false; lock (_talk) { _open = false; _turn = null; _fixes.Clear(); } }
         request = _asked;
+        // One key by voice, such as "undo" or "louder", must not push out the task before it.
+        if (book.Count > 0 && (r.Turns > 0 || Instant.Match(request)?.StartsWith("open") == true))
+        {
+            book.Close();
+            _book = book;
+            Offers = (true, book.CanUndo);
+        }
         if (r.Done && r.Summary == NotForMe) return r;
         if (r.Done && _steps.Count > 0) _lastDone = (request, [.. _steps.TakeLast(40)]);
         static string Cut(string s, int n) { s = s.ReplaceLineEndings(" "); return s.Length > n ? s[..n] + "…" : s; }
         _past.Add((DateTime.Now, Cut(request, 300), $"{(r.Done ? "done" : "not done")}: {Cut(r.Summary, 500)} (window: {Cut(Blocked.TitleOf(Native.GetForegroundWindow()), 80)})"));
         if (_past.Count > 6) _past.RemoveAt(0);
         return r;
+    }
+
+    Journal? _book; // the last task that did something
+    /// <summary>What the island can offer after the last request: a report, an undo.</summary>
+    public (bool Report, bool Undo) Offers { get; private set; }
+
+    /// <summary>Undo the last task: this PC puts back what it can do exactly, Claude tries the rest.</summary>
+    async Task<AgentResult> Undo(string request, int maxTurns)
+    {
+        if (_book is not { CanUndo: true } book) return new(false, _book?.Game == true ? Lang.T("Nei giochi non si può annullare.", "In games nothing can be undone.") : Lang.T("Non c'è niente da annullare.", "There is nothing to undo."), 0, 0, 0, null);
+        _book = null; // once only
+        var sw = Stopwatch.StartNew();
+        engine.Reset();
+        engine.Human.Status(Lang.T("Rimetto com'era…", "Putting things back…"));
+        var (back, kept, rest) = book.Undo(engine.Token);
+        var told = new List<string>();
+        if (back.Count > 0) told.Add(Lang.T("Rimesso com'era: ", "Put back: ") + string.Join(", ", back) + ".");
+        if (kept.Count > 0) told.Add(Lang.T("Lasciato così: ", "Left as it is: ") + string.Join("; ", kept) + ".");
+        AgentResult r = new(back.Count > 0 && !engine.Token.IsCancellationRequested, "", 0, back.Count, 0, null, Lang.T("istantaneo", "instant"));
+        if (engine.Token.IsCancellationRequested) told.Add(engine.StopReason ?? Lang.T("fermato", "stopped"));
+        else if (rest.Length > 0)
+        {
+            _routine = rest;
+            // It has to judge what is still there: not a job for the smallest model.
+            try { r = await Work("/sonnet " + request, maxTurns == 0 ? 25 : maxTurns); }
+            finally { _routine = ""; lock (_talk) { _open = false; _turn = null; _fixes.Clear(); } }
+            told.Add(r.Summary);
+        }
+        string all = string.Join('\n', told.Where(t => t.Length > 0));
+        _past.Add((DateTime.Now, request, $"undone: \"{book.Request}\". {all}"));
+        if (_past.Count > 6) _past.RemoveAt(0);
+        return r with { Summary = all.Length > 0 ? all : Lang.T("Non c'è niente da annullare.", "There is nothing to undo."), Ms = sw.Elapsed.TotalMilliseconds };
     }
 
     string _routine = "";
@@ -256,6 +308,8 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         bool live = _live, own = maxTurns == 0;
         if (own) maxTurns = game ? 400 : 60;
         engine.Game = game;
+        engine.Teaching = !game && Teacher.After(request, false);
+        if (engine.Book != null) engine.Book.Game = game;
         var sw = Stopwatch.StartNew();
         engine.Reset();
         int steps = 0;
@@ -281,6 +335,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
 
         (var tier, request, bool forced) = Route.Pick(request, game);
         if (game && Try != null) tier = Try(tier);
+        if (engine.Teaching && !forced && tier.Level == 0) tier = Tier.All[1];
         string known = Settings.ForClaude() + Memory.ForClaude() + Past() + Notes.For(request, front) + _routine;
         var brain = Take(tier);
         int trouble = 0, since = 0;
@@ -291,6 +346,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         {
         engine.Ui.Forget();
         var feedback = new StringBuilder($"{known}User request: {request}\n\n");
+        if (engine.Teaching) feedback.Append(Teacher.Rule);
         if (OpenMic) feedback.Append($"An open microphone heard this. If it is plainly not meant for you, such as people talking to each other or a video, write only: done \"{NotForMe}\"\n");
         if (history.Count > 0) feedback.Append($"Already run while the user was talking, do not repeat it:\n{string.Join('\n', history)}\n");
         if (live) feedback.Append(Beginning);
@@ -425,6 +481,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                 if (more != null)
                 {
                     request = _asked = more;
+                    if (Teacher.After(more, engine.Teaching) is var teach && teach != engine.Teaching) { engine.Teaching = teach; if (teach) feedback.Append(Teacher.Rule); }
                     if (!game && Route.IsGame(request)) { game = engine.Game = true; if (own) maxTurns = 400; }
                     trouble = 0;
                     if (!forced && Route.Pick(request, game).Tier is var better && better.Level > tier.Level)
@@ -450,6 +507,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             if (Fixes(last: done != null && !failed) is { } fix)
             {
                 request += $" [correction: {fix}]";
+                if (Teacher.After(fix, engine.Teaching) is var teach && teach != engine.Teaching) { engine.Teaching = teach; feedback.Append(teach ? Teacher.Rule : "Teacher mode is off now: act yourself.\n"); }
                 _asked = request;
                 if (history.Count > before) feedback.Append($"Run in this turn:\n{string.Join('\n', history.Skip(before))}\n");
                 feedback.Append($"The user broke in and corrected you: \"{fix}\". The lines you wrote after that did not run. Go on with the correction.\n");
@@ -459,7 +517,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             }
             if (done != null && !failed) return new(true, done, turn, steps, sw.Elapsed.TotalMilliseconds, first, tier.Label);
             trouble = failed ? trouble + 1 : 0;
-            if (!forced && tier.Level < 2 && (hard != null || trouble >= (game ? 5 : 2) || !game && since >= (tier.Level == 0 ? 7 : 12)))
+            if (!forced && tier.Level < 2 && (hard != null || trouble >= (game ? 5 : 2) || !game && !engine.Teaching && since >= (tier.Level == 0 ? 7 : 12)))
             {
                 await brain.DisposeAsync();
                 tier = Tier.All[tier.Level + 1];

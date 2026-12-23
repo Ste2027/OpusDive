@@ -327,6 +327,10 @@ static unsafe class Native
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
     [DllImport("user32.dll")] static extern bool IsWindow(nint h);
     public static bool Exists(nint h) => IsWindow(h);
+    /// <summary>Pressed since the last time this was asked, even if only for a moment.</summary>
+    public static bool Struck(int vk) => (GetAsyncKeyState(vk) & 1) != 0;
+    /// <summary>Is this one of OpusDive's own windows?</summary>
+    public static bool Mine(nint h) { GetWindowThreadProcessId(h, out uint pid); return pid == (uint)Environment.ProcessId; }
     public static bool Down(int vk) => GetAsyncKeyState(vk) < 0;
 
     /// <summary>Is a key of the shortcut still down? Text typed now would turn into shortcuts.</summary>

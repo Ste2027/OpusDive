@@ -175,7 +175,7 @@ sealed class Host : IHuman
             }
             _last = m.pt;
         }
-        else if (code >= 0 && w == 0x20A) Ui(_board.Clear); // what the marks point at scrolls away
+        else if (code >= 0 && w == 0x20A) Ui(_board.Scrolled);
         else if (code >= 0 && (w == 0x201 || w == 0x202))
         {
             var m = Marshal.PtrToStructure<Native.MSLL>(l);
@@ -312,7 +312,7 @@ sealed class Host : IHuman
             string said = _island.Said;
             bool typing = _catch && _island.Box.Text.Length > 0;
             _catch = false;
-            _island.Result(r.Done, (said.Length > 0 ? said + "\n" : "") + r.Summary, $"{(r.Model.Length > 0 ? r.Model + " · " : "")}{r.Ms / 1000:0.0} s");
+            _island.Result(r.Done, (said.Length > 0 ? said + "\n" : "") + r.Summary, $"{(r.Model.Length > 0 ? r.Model + " · " : "")}{r.Ms / 1000:0.0} s", agent.Offers);
             _ = Task.Run(() => agent.Warm(Tier.All[0]));
             if (next is { } more) { next = null; Go(more); return; }
             // Half a correction is on the way and the task is over: it goes on as a new request, with the answer below.
@@ -489,6 +489,8 @@ sealed class Host : IHuman
         }
 
         _island.Submit += text => Go(text);
+        _island.ReportClicked += () => { if (!busy) Go(T("Cosa hai fatto?", "What did you do?")); };
+        _island.UndoClicked += () => { if (!busy) Go(T("Annulla quello che hai fatto", "Undo what you did")); };
         _island.OpenClicked += SwitchOpen;
         ToggleOpen = SwitchOpen;
         _island.SettingsClicked += () => { Leave(); SettingsWindow.Show(ChangeKeys); };

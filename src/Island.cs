@@ -28,7 +28,7 @@ sealed class Island
     internal static readonly Brush Ink = Solid(0xF4, 0xF1, 0xEA), Soft = Solid(0xB4, 0xAF, 0xA4), Paper = Solid(0x1B, 0x1A, 0x18), Edge = Solid(0x45, 0x42, 0x3C),
         Clay = Solid(0xD9, 0x77, 0x57), Good = Solid(0x8F, 0xC2, 0x7A), Bad = Solid(0xF0, 0x8F, 0x7E), Hover = Solid(0xFF, 0xFF, 0xFF, 0x1C);
     internal static readonly FontFamily Face = new("Segoe UI Variable Text, Segoe UI"), Icons = new("Segoe Fluent Icons, Segoe MDL2 Assets");
-    const string MicIcon = "\uE720", StopIcon = "\uE71A", CloseIcon = "\uE711", PowerIcon = "\uE7E8", OkIcon = "\uE73E", CopyIcon = "\uE8C8", OpenIcon = "\uE95B", GearIcon = "\uE713";
+    const string MicIcon = "\uE720", StopIcon = "\uE71A", CloseIcon = "\uE711", PowerIcon = "\uE7E8", OkIcon = "\uE73E", CopyIcon = "\uE8C8", OpenIcon = "\uE95B", GearIcon = "\uE713", ListIcon = "\uE8FD", UndoIcon = "\uE7A7";
 
     readonly Border _shell;
     readonly Grid _slot = new();
@@ -38,7 +38,7 @@ sealed class Island
     readonly RotateTransform _spin = new();
     readonly TextBlock _hint, _title, _said, _step, _model, _tier, _last, _mark, _summary, _foot, _action, _reason, _asks, _hears, _live;
     readonly TextBlock _ghost;
-    readonly Button _halt, _allow, _copy;
+    readonly Button _halt, _allow, _copy, _report, _undo;
     Action<bool>? _answer;
     long _armedAt;
     float _level;
@@ -53,7 +53,7 @@ sealed class Island
     public Func<bool> RealClick { get; set; } = () => false;
 
     public event Action<string>? Submit;
-    public event Action? MicClicked, OpenClicked, SettingsClicked, ListenStop, Cancel, Quit;
+    public event Action? MicClicked, OpenClicked, SettingsClicked, ReportClicked, UndoClicked, ListenStop, Cancel, Quit;
 
     public Island()
     {
@@ -128,7 +128,9 @@ sealed class Island
         var shut = Icon(CloseIcon, T("Chiudi", "Close"), () => Cancel?.Invoke()); shut.VerticalAlignment = VerticalAlignment.Top;
         var told = Column(Scroll(_summary, 300), _foot); told.Margin = new Thickness(0, 6, 8, 4);
         _copy = Icon(CopyIcon, T("Copia", "Copy"), Copy); _copy.VerticalAlignment = VerticalAlignment.Top;
-        var tools = Line(_copy, shut); tools.VerticalAlignment = VerticalAlignment.Top;
+        _report = Icon(ListIcon, T("Cosa ho fatto, passo per passo", "What I did, step by step"), () => ReportClicked?.Invoke()); _report.VerticalAlignment = VerticalAlignment.Top;
+        _undo = Icon(UndoIcon, T("Annulla quello che ho fatto", "Undo what I did"), () => UndoClicked?.Invoke()); _undo.VerticalAlignment = VerticalAlignment.Top;
+        var tools = Line(_report, _undo, _copy, shut); tools.VerticalAlignment = VerticalAlignment.Top;
         Add(View.Result, 440, Row(_mark, told, Right(tools)));
 
         // Ask
@@ -305,8 +307,11 @@ sealed class Island
     /// <summary>The main line of the view (tests).</summary>
     public string Shown => Now switch { View.Listen => _hears.Text, View.Work => $"{_title.Text} | {_step.Text}", View.Result => _summary.Text, _ => "" };
 
-    public void Result(bool ok, string summary, string foot)
+    /// <summary>`offers`: which buttons make sense for the last task, its report and its undo.</summary>
+    public void Result(bool ok, string summary, string foot, (bool Report, bool Undo) offers = default)
     {
+        _report.Visibility = offers.Report ? Visibility.Visible : Visibility.Collapsed;
+        _undo.Visibility = offers.Undo ? Visibility.Visible : Visibility.Collapsed;
         _mark.Text = ok ? OkIcon : CloseIcon; _mark.Foreground = ok ? Good : Bad;
         AutomationProperties.SetName(_mark, ok ? T("Fatto", "Done") : T("Non riuscito", "Failed"));
         _summary.Text = _last.Text = summary; _foot.Text = foot; _copy.Content = CopyIcon; _copy.Foreground = Ink;

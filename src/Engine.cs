@@ -101,6 +101,11 @@ sealed class Engine(IHuman human)
     public int QuietMs { get; set; } = 2500;
     public int GiveUpMs { get; set; } = 120000;
 
+    /// <summary>Writes down what the running task does; null when nobody will ask.</summary>
+    public Journal? Book { get; set; }
+    /// <summary>The user wants to do it themself: point, do not act.</summary>
+    public bool Teaching { get; set; }
+
     /// <summary>The user's own words in this task: only they may go into the memory.</summary>
     public Func<string> Said { get; set; } = () => "";
 
@@ -204,6 +209,7 @@ sealed class Engine(IHuman human)
                     .OrderBy(e => (long)e.Box.W * e.Box.H).FirstOrDefault();
             }
 
+            if (Teaching && c.Mutates && c.Verb is not ("open" or "url" or "focus" or "scroll")) return End(false, "teacher mode: the user does this themself, point at it with guide");
             (int X, int Y)? goal = null;
             if (c.Mover > 0 && (goal = _eye?.Aim(c.Mover)) == null) return End(false, _eye == null ? "moving things are followed in games only" : $"m{c.Mover} has stopped or is gone");
             bool buttons = c.Verb == "key" && c.Keys.Any(k => k is 1 or 2);
@@ -238,8 +244,10 @@ sealed class Engine(IHuman human)
                 return End(false, $"nothing on the screen changed, so it was let go after {IdleMs} ms: wrong place, wrong direction or blocked");
             }
             _idle = "";
+            if (c.Mutates) Book?.Before(c, target);
             string note = Do(c, target);
             _launched = c.Verb is "open" or "url";
+            if (c.Mutates) Book?.After(c, target);
             return End(true, note);
         }
         catch (ElementNotAvailableException) { return End(false, "the element is gone"); }
@@ -378,6 +386,7 @@ sealed class Engine(IHuman human)
                 throw new TimeoutException("the text did not appear within 8 s");
             case "watch": return Watch(c);
             case "draw": human.Draw(Outline(c, t)); return "";
+            case "guide": return Guide(c, t);
             case "say": human.Say(c.Text); return "";
             case "remember":
                 if (Memory.Notice(c.Text, Said()) is { Length: > 0 } why) return "not kept: " + why;
@@ -615,6 +624,75 @@ sealed class Engine(IHuman human)
         }
         if (Cut(true) is { Length: > 0 } cut) return cut;
         return $"nothing changed in {most} s" + (most < c.Count ? ". That is the most one call may take: watch again to go on" : "");
+    }
+
+    /// <summary>Teaching: mark the next thing, then wait until the person has done it. Nothing here touches mouse or keyboard.</summary>
+    string Guide(Command c, Element? t)
+    {
+        nint window = Native.GetForegroundWindow();
+        if (Blocked.Is(window)) throw new InvalidOperationException("refused: the user blocked this app");
+        List<(int X, int Y)> Corners(Native.RECT b) => [(b.L, b.T), (b.R, b.B)];
+        Native.RECT? box = t?.Box;
+        if (c.HasPoint) { var ((x1, y1), (x2, y2)) = (Point(c.Points[0], c.Points[1]), Point(c.Points[2], c.Points[3])); box = new() { L = x1, T = y1, R = x2, B = y2 }; }
+        void Mark()
+        {
+            human.Draw(new("clear", [], "", ""));
+            if (box is { } b) human.Draw(new("box", Corners(b), c.Text, "") { Pinned = true });
+            else { var m = Native.MonitorOf(window); human.Draw(new("text", [(m.L + m.W / 3, m.T + m.H / 5)], c.Text, "") { Pinned = true }); }
+        }
+        bool field = t?.Role is "edit" or "document";
+        int most = Math.Min(300, Patience);
+        long typed = 0, due = 0, looked = 0, away = 0;
+        bool held = false;
+        for (int k = 1; k < 255; k++) Native.Struck(k); // forget what was pressed before
+        Mark();
+        try
+        {
+            for (var sw = Stopwatch.StartNew(); sw.ElapsedMilliseconds < most * 1000L; Brief.WaitHandle.WaitOne(25))
+            {
+                if (Cut(true) is { Length: > 0 } cut) return cut;
+                if (Token.IsCancellationRequested) return "stopped";
+                long now = sw.ElapsedMilliseconds;
+                bool struck = Native.Struck(1) | Native.Struck(2), down = Native.Down(1) || Native.Down(2);
+                held |= struck || down;
+                if (held && !down)
+                {
+                    held = false;
+                    var (x, y) = Native.Cursor();
+                    if (Native.Mine(Native.WindowAt(x, y))) continue; // the island
+                    bool there = box is not { } b || x >= b.L - 14 && x < b.R + 14 && y >= b.T - 14 && y < b.B + 14;
+                    if (there && field) due = now + 4000; // now they type
+                    else return Then(there ? "the user clicked it" : $"the user clicked somewhere else{(Probe(() => AutomationElement.FromPoint(new System.Windows.Point(x, y)))?.Name is { Length: > 0 } n ? $": \"{(n.Length > 60 ? n[..60] : n)}\"" : "")}");
+                }
+                for (int k = 8; k < 255; k++)
+                    if (Native.Struck(k) && k is not (0x10 or 0x11 or 0x12 or 0x14 or 0x1B or 0x5B or 0x5C or (>= 0xA0 and <= 0xA5))) (typed, due) = (now, now + (k is 0x0D or 0x09 ? 300 : 1500));
+                if (due > 0 && now >= due) return Then(typed > 0 ? "the user used the keyboard" : "the user clicked into it, but typed nothing yet");
+                if (now - looked < 200) continue;
+                looked = now;
+                nint front = Native.GetForegroundWindow();
+                if (front != window && front != 0 && !Native.Mine(front))
+                {
+                    if (away == 0) away = now; else if (now - away > 700 && typed == 0) return Then("another window came to the front");
+                }
+                else away = 0;
+                if (t == null) continue;
+                Native.RECT at;
+                try { var r = t.Node.Current.BoundingRectangle; at = r.IsEmpty ? default : new() { L = (int)r.Left, T = (int)r.Top, R = (int)r.Right, B = (int)r.Bottom }; }
+                catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException) { at = default; }
+                if (at.W <= 0) { if (typed == 0 && due == 0) return Then("the marked element is gone"); }
+                else if (box is { } was && (at.L, at.T, at.R, at.B) != (was.L, was.T, was.R, was.B)) { box = at; Mark(); }
+            }
+            return $"the user has done nothing for {most} s" + (Patience < 300 ? ": ask them, or guide again" : "");
+        }
+        finally { human.Draw(new("clear", [], "", "")); }
+
+        string Then(string what)
+        {
+            // Give the app a moment to react to what the person did.
+            _watch.Mark(Native.FrontArea());
+            _watch.Settle(Token, reactMs: 450, quietMs: 120, maxMs: 1800, area: Native.FrontArea);
+            return what;
+        }
     }
 
     string Press(Element t)

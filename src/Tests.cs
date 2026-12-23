@@ -461,7 +461,7 @@ static class Tests
         var human = new FakeHuman(true);
         var engine = new Engine(human);
         using var app = Fixture.Start(engine);
-        try { SettingsChecks(host, engine); await NewChecks(engine, human); await BoardChecks(host, picture); }
+        try { SettingsChecks(host, engine); await UndoAndTeach(engine); await NewChecks(engine, human); await BoardChecks(host, picture); }
         finally
         {
             try { app.Kill(); } catch (InvalidOperationException) { }
@@ -470,6 +470,90 @@ static class Tests
         }
         Console.WriteLine($"{_pass} passed, {_fail} failed");
         return _fail == 0 ? 0 : 1;
+    }
+
+    static async Task UndoAndTeach(Engine engine)
+    {
+        static Command? Line(string s) => Parser.Parse(s, out _);
+        // Report and undo
+        Check("asked for a report", Journal.AsksReport("Cosa hai fatto?") && Journal.AsksReport("fammi un resoconto") && Journal.AsksReport("What did you do?") && !Journal.AsksReport("cosa hai fatto ieri sera al cinema") && !Journal.AsksReport("fammi un resoconto della riunione in Word"));
+        Check("asked to undo", Journal.AsksUndo("Annulla quello che hai fatto") && Journal.AsksUndo("rimetti tutto com'era prima") && Journal.AsksUndo("Undo what you did.") && !Journal.AsksUndo("annulla") && !Journal.AsksUndo("annulla l'abbonamento"));
+        Fixture.Front();
+        engine.Read();
+        int Num(string name) => engine.Ui.Last!.Elements.First(e => e.Name == name).Id;
+        string Notes1() => ((System.Windows.Automation.ValuePattern)engine.Ui.Find("Notes")!.Node.GetCurrentPattern(System.Windows.Automation.ValuePattern.Pattern)).Current.Value;
+        string Tick() => ((System.Windows.Automation.TogglePattern)engine.Ui.Find("Option")!.Node.GetCurrentPattern(System.Windows.Automation.TogglePattern.Pattern)).Current.ToggleState.ToString();
+        double Size() => ((System.Windows.Automation.RangeValuePattern)engine.Ui.Find("Size")!.Node.GetCurrentPattern(System.Windows.Automation.RangeValuePattern.Pattern)).Current.Value;
+        engine.Run(Line($"set #{Num("Notes")} \"testo mio\"")!);
+        var (tick0, size0) = (Tick(), Size());
+        var asks = new List<string>();
+        string script = $"set #{Num("Notes")} \"altro\"\ntype #{Num("Notes")} \" e poi\"\npress #{Num("Option")}\nset #{Num("Size")} \"30\"\ndone \"ok\"";
+        await using (var worker = new Agent(engine, (_, _) => new ScriptBrain(5, m => { asks.Add(m); return script; })))
+        {
+            Check("nothing done yet", (await worker.Run("cosa hai fatto?")).Summary.Contains("Non ho ancora") && !(await worker.Run("annulla quello che hai fatto")).Done);
+            Fixture.Front();
+            var did = await worker.Run("cambia i campi");
+            Check("the task changed three things", did.Done && Notes1() != "testo mio" && Tick() != tick0 && Size() == 30 && worker.Offers == (true, true), $"{Notes1()} {Tick()} {Size()} {worker.Offers}");
+            var report = await worker.Run("cosa hai fatto?");
+            Check("the report names steps and what can be undone", report.Done && report.Summary.Contains("1. ") && report.Summary.Contains("«altro»") && report.Summary.Contains("«Option»") && report.Summary.Contains("«Size»"), report.Summary);
+            int before = asks.Count;
+            var undone = await worker.Run("annulla quello che hai fatto");
+            Check("undo puts all three back without Claude", undone.Done && Notes1() == "testo mio" && Tick() == tick0 && Size() == size0 && asks.Count == before, $"{undone.Summary} | {Notes1()} {Tick()} {Size()} {asks.Count - before}");
+            Check("undo works once", !(await worker.Run("annulla quello che hai fatto")).Done);
+            Fixture.Front();
+            await worker.Run("cambia i campi");
+            engine.Run(Line($"set #{Num("Notes")} \"scritto da me dopo\"")!);
+            undone = await worker.Run("rimetti tutto com'era");
+            Check("what the user changed later stays", Notes1() == "scritto da me dopo" && Tick() == tick0 && undone.Summary.Contains("cambiato tu"), $"{undone.Summary} | {Notes1()}");
+            script = $"press #{Num("Add one")}\ndone \"ok\"";
+            Fixture.Front();
+            await worker.Run("premi il pulsante");
+            script = "done \"non si può\"";
+            undone = await worker.Run("annulla quello che hai fatto");
+            Check("the rest goes to Claude with the steps", asks[^1].Contains("wants your last task undone") && asks[^1].Contains("«Add one»") && undone.Summary == "non si può", asks[^1][..Math.Min(500, asks[^1].Length)]);
+            Fixture.Front();
+            engine.Read();
+            script = $"type #{Num("Secret")} \"x\"\nset #{Num("Notes")} \"\"\ndone \"ok\"";
+            await worker.Run("prova la password");
+            Check("a password field never gets into the report", !(await worker.Run("cosa hai fatto?")).Summary.Contains("Secret"));
+        }
+
+        // Teacher mode
+        Check("asked to be taught", Teacher.After("insegnami a cambiare lo sfondo", false) && Teacher.After("Teach me how to do it", false) && !Teacher.After("cambia lo sfondo", false) && Teacher.After("avanti", true) && !Teacher.After("fallo tu", true) && !Teacher.After("insegnami, anzi fallo tu", false));
+        Check("guide parses", Line("guide #3 \"Premi qui\"") is { Id: 3, Mutates: false } && Line("guide 1 2 30 40 \"qui\"") is { HasPoint: true, Points.Count: 4 } && Line("guide \"Premi Ctrl+S\"") is { Id: null } && Line("guide #3") == null && Line("guide 30 40 1 2 \"qui\"") == null);
+        Fixture.Front();
+        engine.Read();
+        engine.Teaching = true;
+        Check("the teacher does not act", engine.Run(Line($"press #{Num("Add one")}")!) is { Ok: false } no1 && no1.Note.Contains("teacher mode") && !engine.Run(Line("type \"a\"")!).Ok);
+        (StepResult R, long Ms) Lesson(string line, Action person)
+        {
+            Fixture.Front();
+            engine.Read();
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            _ = Task.Run(async () => { await Task.Delay(700); person(); });
+            var r = engine.Run(Line(line)!);
+            return (r, sw.ElapsedMilliseconds);
+        }
+        var add1 = engine.Ui.Find("Add one")!.Center;
+        var other = engine.Ui.Find("Grow")!.Center;
+        var lesson = Lesson($"guide #{Num("Add one")} \"Premi qui\"", () => Native.Click(add1.X, add1.Y));
+        Check("the right click goes on", lesson.R.Ok && lesson.R.Note == "the user clicked it" && lesson.Ms is > 700 and < 3500, $"{lesson.R.Note} {lesson.Ms}");
+        lesson = Lesson($"guide #{Num("Add one")} \"Premi qui\"", () => Native.Click(other.X, other.Y));
+        Check("a wrong click is told", lesson.R.Note.Contains("somewhere else") && lesson.R.Note.Contains("Grow"), lesson.R.Note);
+        var field1 = engine.Ui.Find("Notes")!.Center;
+        lesson = Lesson($"guide #{Num("Notes")} \"Scrivi il tuo nome\"", () => { Native.Click(field1.X, field1.Y); Thread.Sleep(300); Native.Type("ciao"); });
+        Check("typing is waited for", lesson.R.Note == "the user used the keyboard" && lesson.Ms > 2300 && Notes1().Contains("ciao"), $"{lesson.R.Note} {lesson.Ms} {Notes1()}");
+        lesson = Lesson("guide \"Aspetta\"", () => engine.Stop("prova"));
+        Check("a stop ends the lesson", lesson.Ms < 1500, $"{lesson.R.Note} {lesson.Ms}");
+        engine.Reset();
+        engine.Teaching = false;
+        asks.Clear();
+        await using (var teacher = new Agent(engine, (_, _) => new ScriptBrain(5, m => { asks.Add(m); return asks.Count == 1 ? $"press #{Num("Add one")}" : "done \"ok\""; })))
+        {
+            Fixture.Front();
+            await teacher.Run("insegnami a usare questa finestra");
+            Check("a lesson never acts by itself", asks[0].Contains("Teacher mode is on") && asks.Count == 2 && asks[1].Contains("teacher mode: the user") && !engine.Teaching, string.Join(" || ", asks.Select(a => a[..Math.Min(200, a.Length)])));
+        }
     }
 
     static void SettingsChecks(Host host, Engine engine)
