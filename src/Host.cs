@@ -22,6 +22,7 @@ sealed class Host : IHuman
     readonly Window _pointer;
     readonly Island _island;
     readonly Board _board;
+    volatile Shortcut _keys = Settings.Keys;
     volatile bool _holding; // the talk key is down and the recording runs
     readonly Native.HookProc _keyProc, _mouseProc; // kept alive: Windows calls them
     Engine? _engine;
@@ -40,6 +41,8 @@ sealed class Host : IHuman
     public Action? TalkDown { get; private set; }
     public Action? TalkUp => OnTalkKeyUp;
     public Func<float[]>? Recording { get; set; }
+    /// <summary>Takes other keys for the island; false when another app has them.</summary>
+    public Func<Shortcut, bool>? ChangeKeys { get; private set; }
     /// <summary>Switches the open microphone on or off.</summary>
     public Action? ToggleOpen { get; private set; }
 
@@ -114,9 +117,9 @@ sealed class Host : IHuman
                 if (OnEscape?.Invoke() == true) return 1;
             }
             // While the user holds the keys to talk, Claude may type: the held keys must not reach the app.
-            if (_holding && (k.flags & 0x10) == 0 && (k.vk is 0x20 or 0xA2 or 0xA3 or 0x11)) return 1;
+            if (_holding && (k.flags & 0x10) == 0 && _keys.Holds(k.vk)) return 1;
         }
-        else if (code >= 0 && OnTalkKeyUp != null && Marshal.PtrToStructure<Native.KBDLL>(l) is { vk: 0x20 or 0xA2 or 0xA3 or 0x11 } up && (up.flags & 0x10) == 0) OnTalkKeyUp();
+        else if (code >= 0 && OnTalkKeyUp != null && Marshal.PtrToStructure<Native.KBDLL>(l) is var up && (up.flags & 0x10) == 0 && _keys.Holds(up.vk)) OnTalkKeyUp();
         return Native.CallNextHookEx(0, code, w, l);
     }
 
@@ -196,7 +199,7 @@ sealed class Host : IHuman
 
     // ------------------------------------------------------------------ panel
 
-    /// <summary>Ctrl+Space: hold to talk, tap to type. The island shows the rest.</summary>
+    /// <summary>The shortcut, Ctrl+Space unless changed: hold to talk, tap to type. The island shows the rest.</summary>
     public void ShowPanel(Agent agent, Engine engine, bool quiet, Action quit)
     {
         _panel = true;
@@ -420,7 +423,7 @@ sealed class Host : IHuman
             catch (OperationCanceledException) { why = T("Download annullato.", "Download cancelled."); }
             catch (Exception e) { why = T("Download non riuscito: ", "Download failed: ") + e.Message; }
             busy = false;
-            _island.Result(why == null, why ?? T("Voce pronta. Tieni premuto Ctrl+Spazio e parla.", "Voice is ready. Hold Ctrl+Space and talk."), "");
+            _island.Result(why == null, why ?? T($"Voce pronta. Tieni premuto {_keys.Name} e parla.", $"Voice is ready. Hold {_keys.Name} and talk."), "");
             if (next is { } more) { next = null; Go(more); }
         }
 
@@ -435,7 +438,7 @@ sealed class Host : IHuman
         _island.Submit += text => Go(text);
         _island.OpenClicked += SwitchOpen;
         ToggleOpen = SwitchOpen;
-        _island.SettingsClicked += () => { Leave(); SettingsWindow.Show(); };
+        _island.SettingsClicked += () => { Leave(); SettingsWindow.Show(ChangeKeys); };
         _island.Cancel += Leave;
         _island.Quit += () => { engine.Stop(T("chiuso", "closed")); Drop(); quit(); };
         _island.ListenStop += async () => { if (!pressed.IsRunning) await Hear(); };
@@ -466,7 +469,7 @@ sealed class Host : IHuman
             return true;
         };
 
-        // Ctrl+Space: a tap opens the text field, holding it talks. Recording starts at once so the first word is not lost.
+        // The shortcut: a tap opens the text field, holding it talks. Recording starts at once so the first word is not lost.
         OnTalkKeyUp = () => Ui(async () =>
         {
             if (!pressed.IsRunning) return;
@@ -482,7 +485,7 @@ sealed class Host : IHuman
         async void Hold()
         {
             if (pressed.IsRunning || _island.Now == Island.View.Transcribe) return;
-            // At once: with Ctrl held down, keys that Claude presses would turn into shortcuts.
+            // At once: with Ctrl or Alt held down, keys that Claude presses would turn into shortcuts.
             if (busy) engine.Pause();
             Remember();
             pressed.Restart();
@@ -495,7 +498,7 @@ sealed class Host : IHuman
             {
                 // Claude may start to type while the keys are still down.
                 _holding = true;
-                try { Native.FreeCtrl(); } catch (InvalidOperationException) { }
+                try { Native.Free(_keys); } catch (InvalidOperationException) { }
             }
             Follow(m);
             while (mic == m && pressed.IsRunning)
@@ -512,7 +515,27 @@ sealed class Host : IHuman
         string? note = null;
         // An island that this one replaces may still hold the keys for a moment.
         bool Grab(int n, uint mods, uint key, int tries) { for (int i = 0; ; i++) { if (Native.RegisterHotKey(handle, n, mods | 0x4000, key)) return true; if (i == tries) return false; Thread.Sleep(100); } }
-        if (!Grab(id, 0x2, 0x20, 30)) { note = T("Ctrl+Spazio è già usato da un'altra app: tieni aperta l'isola.", "Ctrl+Space is taken by another app: keep the island open."); _island.Pinned = true; }
+        if (!Grab(id, _keys.Mods, _keys.Key, 30))
+        {
+            note = T($"{_keys.Name} è già usato da un'altra app: tieni aperta l'isola, o scegli altri tasti nelle impostazioni.", $"{_keys.Name} is taken by another app: keep the island open, or choose other keys in the settings.");
+            _island.Pinned = true;
+        }
+        _island.Keys(_keys.Name);
+        // From the settings window: take the new keys, or keep the old ones when another app has them.
+        ChangeKeys = to =>
+        {
+            if (to == _keys && !_island.Pinned) return true;
+            Native.UnregisterHotKey(handle, id);
+            if (!Grab(id, to.Mods, to.Key, 0))
+            {
+                if (!_island.Pinned) Grab(id, _keys.Mods, _keys.Key, 0);
+                return false;
+            }
+            _keys = to;
+            _island.Pinned = false;
+            _island.Keys(to.Name);
+            return true;
+        };
         HwndSource.FromHwnd(handle)!.AddHook((nint h, int msg, nint w, nint l, ref bool handled) =>
         {
             if (msg == 0x0312 && w == id) { Hold(); handled = true; }

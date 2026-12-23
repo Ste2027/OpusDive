@@ -60,6 +60,9 @@ static class Settings
         set => Put("mouse", value.ToString().ToLowerInvariant());
     }
 
+    /// <summary>The keys to talk and to open the island.</summary>
+    public static Shortcut Keys { get => Shortcut.Of(Get("shortcut")); set => Put("shortcut", value.Id); }
+
     public static string Instructions
     {
         get

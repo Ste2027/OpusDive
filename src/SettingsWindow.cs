@@ -18,12 +18,15 @@ sealed class SettingsWindow
     readonly Window _window;
     readonly TextBox _own;
     readonly Dictionary<Pace, RadioButton> _paces = [];
+    readonly Dictionary<Shortcut, RadioButton> _keys = [];
+    Func<Shortcut, bool>? _change; // takes the new keys; false when another app has them
     readonly TextBlock _count, _wrong;
 
     /// <summary>Open the window, or bring the open one to the front.</summary>
-    public static SettingsWindow Show()
+    public static SettingsWindow Show(Func<Shortcut, bool>? change = null)
     {
         _open ??= new SettingsWindow();
+        _open._change = change ?? _open._change;
         _open._window.Show();
         Native.Activate(new WindowInteropHelper(_open._window).Handle);
         _open._window.Activate();
@@ -46,13 +49,12 @@ sealed class SettingsWindow
         Count();
         _count.HorizontalAlignment = HorizontalAlignment.Right; _count.Margin = new Thickness(0, 4, 0, 0);
 
+        RadioButton Choice(string group, string label, bool on) => new() { Content = label, GroupName = group, IsChecked = on, FontSize = 14, FontFamily = Island.Face, Foreground = Island.Ink, Margin = new Thickness(0, 0, 22, 6), VerticalContentAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand };
+        var keys = new WrapPanel();
+        foreach (var s in Shortcut.All) keys.Children.Add(_keys[s] = Choice("keys", s.Name, Settings.Keys == s));
         var paces = Island.Line();
         foreach (var (pace, label) in new[] { (Pace.Fast, T("Immediato", "Instant")), (Pace.Medium, T("Medio", "Medium")), (Pace.Slow, T("Lento", "Slow")) })
-        {
-            var r = new RadioButton { Content = label, GroupName = "pace", IsChecked = Settings.Mouse == pace, FontSize = 14, FontFamily = Island.Face, Foreground = Island.Ink, Margin = new Thickness(0, 0, 22, 0), VerticalContentAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand };
-            _paces[pace] = r;
-            paces.Children.Add(r);
-        }
+            paces.Children.Add(_paces[pace] = Choice("pace", label, Settings.Mouse == pace));
 
         _wrong = Island.Text(13, Island.Bad); _wrong.TextWrapping = TextWrapping.Wrap; _wrong.Visibility = Visibility.Collapsed; _wrong.Margin = new Thickness(0, 12, 0, 0);
         var cancel = Island.Pill(T("Annulla", "Cancel"), Island.Hover, Island.Ink); cancel.IsCancel = true; cancel.Click += (_, _) => _window!.Close();
@@ -62,6 +64,7 @@ sealed class SettingsWindow
         var body = Island.Column(
             Head(T("Istruzioni personali", "Your instructions"), T("Valgono per ogni richiesta. Per esempio: «Usa sempre Brave» o «Rispondi in due righe». Non scrivere password.", "They count for every request. For example: \"Always use Brave\" or \"Answer in two lines\". Do not write passwords.")),
             new Border { BorderBrush = Island.Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Child = _own }, _count,
+            Head(T("Scorciatoia", "Shortcut"), T("Tienila premuta per parlare, toccala per scrivere.", "Hold it to talk, tap it to type.")), keys,
             Head(T("Velocità del mouse", "Mouse speed"), T("Più lento è più facile da seguire e da fermare. Nei giochi resta immediato.", "Slower is easier to follow and to stop. In games it stays instant.")), paces,
             _wrong, buttons);
         body.Margin = new Thickness(24, 8, 24, 22);
@@ -86,21 +89,26 @@ sealed class SettingsWindow
     {
         try
         {
+            var keys = _keys.First(k => k.Value.IsChecked == true).Key;
+            if (_change?.Invoke(keys) == false) { Wrong(T($"{keys.Name} è già usato da un'altra app. Scegli altri tasti.", $"{keys.Name} is taken by another app. Choose other keys.")); return; }
+            Settings.Keys = keys;
             Settings.Instructions = _own.Text;
             Settings.Mouse = _paces.First(p => p.Value.IsChecked == true).Key;
             _window.Close();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            _wrong.Text = T("Non riesco a salvare: ", "Cannot save: ") + e.Message;
-            _wrong.Visibility = Visibility.Visible;
+            Wrong(T("Non riesco a salvare: ", "Cannot save: ") + e.Message);
         }
     }
+
+    void Wrong(string why) { _wrong.Text = why; _wrong.Visibility = Visibility.Visible; }
 
     // ------------------------------------------------------------------ checks
 
     public nint Handle => new WindowInteropHelper(_window).Handle;
-    public void Fill(string own, Pace pace) { _own.Text = own; _paces[pace].IsChecked = true; }
+    public void Fill(string own, Pace pace, string keys = "ctrl+space") { _own.Text = own; _paces[pace].IsChecked = true; _keys[Shortcut.Of(keys)].IsChecked = true; }
+    public string Problem => _wrong.Visibility == Visibility.Visible ? _wrong.Text : "";
     public void ClickSave() => Save();
     public void Close() => _window.Close();
     public static bool IsOpen => _open != null;

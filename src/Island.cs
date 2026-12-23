@@ -37,6 +37,7 @@ sealed class Island
     readonly ScaleTransform[] _wave = new ScaleTransform[5], _small = new ScaleTransform[5];
     readonly RotateTransform _spin = new();
     readonly TextBlock _hint, _title, _said, _step, _model, _tier, _last, _mark, _summary, _foot, _action, _reason, _asks, _hears, _live;
+    readonly TextBlock _ghost;
     readonly Button _halt, _allow, _copy;
     Action<bool>? _answer;
     long _armedAt;
@@ -85,7 +86,7 @@ sealed class Island
             VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(0), MinHeight = 28,
         };
         AutomationProperties.SetName(Box, T("Richiesta per Claude", "Request for Claude"));
-        var ghost = Text(15, Soft, T("Scrivi, o tieni premuto Ctrl+Spazio", "Type, or hold Ctrl+Space"));
+        var ghost = _ghost = Text(15, Soft); Keys(Settings.Keys.Name);
         ghost.IsHitTestVisible = false; ghost.Margin = new Thickness(3, 0, 0, 0);
         _tier = Text(12, Soft); _tier.Margin = new Thickness(10, 0, 4, 0);
         Box.TextChanged += (_, _) =>
@@ -158,6 +159,9 @@ sealed class Island
     }
 
     // ------------------------------------------------------------------ states
+
+    /// <summary>Name the keys to hold in the empty text field.</summary>
+    public void Keys(string name) => _ghost.Text = T($"Scrivi, o tieni premuto {name}", $"Type, or hold {name}");
 
     /// <summary>Send what is in the text field.</summary>
     public void Enter() => Submit?.Invoke(Box.Text);

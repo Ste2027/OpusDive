@@ -193,6 +193,20 @@ static class Tests
             await Task.Delay(1500);
             Fixture.Front();
 
+            // Other keys: Windows hands them over at once, and the old ones are free again
+            bool took = false;
+            host.OnUi(() => took = host.ChangeKeys!(Shortcut.Of("f9")));
+            Native.Chord([0x78]);
+            await Until(() => Now() == Island.View.Listen, 3000);
+            Check("the new keys start the recording", took && Now() == Island.View.Listen, $"{took} {Now()}");
+            host.OnUi(host.TalkUp!);
+            await Until(() => Now() == Island.View.Result, 20000);
+            host.OnUi(island.Close);
+            bool other = Native.RegisterHotKey(0, 77, 0x4000 | 0x1, 0x20), refused = true; // Alt+Space, held by "another app"
+            if (other) { host.OnUi(() => refused = !host.ChangeKeys!(Shortcut.Of("alt+space"))); Native.UnregisterHotKey(0, 77); }
+            Check("taken keys are refused", refused, $"{other}");
+            Fixture.Front();
+
             // By voice
             await Begin();
             Check("works", Now() == Island.View.Work, Now().ToString());
@@ -407,6 +421,20 @@ static class Tests
             w.ClickSave();
             Check("saving closes the window", !SettingsWindow.IsOpen);
         });
+        host.OnUi(() =>
+        {
+            Shortcut? asked = null;
+            var w = SettingsWindow.Show(s => { asked = s; return false; });
+            w.Fill("altro", Pace.Fast, "f9");
+            w.ClickSave();
+            Check("keys that another app has are refused and nothing is saved", SettingsWindow.IsOpen && asked?.Id == "f9" && w.Problem.Contains("F9") && Settings.Keys.Id == "ctrl+space" && Settings.Instructions == "Usa sempre Brave.", w.Problem);
+            w.Close();
+            w = SettingsWindow.Show(_ => true);
+            w.Fill("Usa sempre Brave.", Pace.Slow, "alt+space");
+            w.ClickSave();
+            Check("new keys are kept", !SettingsWindow.IsOpen && Settings.Keys.Id == "alt+space");
+        });
+        Check("held keys", Shortcut.Of("alt+space") is var alt && alt.Holds(0xA4) && alt.Holds(0x20) && !alt.Holds(0xA2) && alt.Modifiers is [0xA4, 0xA5] && Shortcut.Of("f9") is { Modifiers.Length: 0 } f9 && f9.Holds(0x78) && !f9.Holds(0x20) && Shortcut.Of("ctrl+c") == Shortcut.All[0]);
         Check("settings are kept", Settings.Mouse == Pace.Slow && Settings.Instructions == "Usa sempre Brave.", $"{Settings.Mouse} {Settings.Instructions}");
         Check("instructions go to Claude", Settings.ForClaude().Contains("Usa sempre Brave.") && Settings.ForClaude().Contains("never lift"));
         Settings.Instructions = new string('x', 5000);

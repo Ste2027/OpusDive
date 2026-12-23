@@ -306,7 +306,14 @@ static unsafe class Native
     }
 
     /// <summary>Let go of Ctrl for the apps although the user still holds it: with Ctrl down, typed text would turn into shortcuts.</summary>
-    public static void FreeCtrl() => Send([Vk(0xA2, true), Vk(0xA3, true)]);
+    public static void Free(Shortcut s)
+    {
+        // Alt let go on its own opens the menu of the app in front; an unused key in between prevents that.
+        var keys = new List<INPUT>();
+        if (s.HasAlt) { keys.Add(Vk(0xE8, false)); keys.Add(Vk(0xE8, true)); }
+        foreach (ushort k in s.Modifiers) keys.Add(Vk(k, true));
+        if (keys.Count > 0) Send(CollectionsMarshal.AsSpan(keys));
+    }
 
     public static RECT MonitorOf(nint h)
     {
