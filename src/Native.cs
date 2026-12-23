@@ -71,6 +71,7 @@ static unsafe class Native
         fixed (INPUT* p = s)
             if (SendInput((uint)s.Length, p, sizeof(INPUT)) != s.Length)
                 throw new InvalidOperationException("Windows refused the input. The target window may run as administrator.");
+        _sent = Environment.TickCount64;
     }
 
     static INPUT MoveTo(int x, int y)
@@ -183,8 +184,54 @@ static unsafe class Native
         finally { for (int i = vks.Count - 1; i >= 0; i--) Send([Vk(vks[i], true)]); }
     }
 
+    [StructLayout(LayoutKind.Sequential)] struct FocusInfo { public int Size; public uint Flags; public nint Active, Focus, Capture, Menu, Move, Caret; public RECT Box; }
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref FocusInfo info);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern nint SendMessageTimeoutW(nint h, uint msg, nint w, string l, uint flags, uint ms, out nint result);
+    static long _sent; // when the last key or click went out
+
+    /// <summary>
+    /// The text fields of Windows itself take a whole text at once, at the cursor, as if pasted, and it can be undone. Typed fast, letters go wrong there:
+    /// the new Notepad spoiled 20 of 20 texts of 100 letters. False when the field in use is of another kind.
+    /// </summary>
+    static bool Insert(string text)
+    {
+        var info = new FocusInfo { Size = Marshal.SizeOf<FocusInfo>() };
+        nint front = GetForegroundWindow();
+        if (text.Length == 0 || !GetGUIThreadInfo(GetWindowThreadProcessId(front, out _), ref info) || info.Focus == 0) return false;
+        string kind = Class(info.Focus);
+        bool rich = kind.StartsWith("RichEdit", StringComparison.OrdinalIgnoreCase);
+        if (!rich && kind != "Edit") return false;
+        long style = GetWindowLongW(info.Focus, -16);
+        const int Multiline = 0x4, Password = 0x20, ReadOnly = 0x800, WantReturn = 0x1000;
+        if ((style & (Password | ReadOnly)) != 0) return false;
+        // Enter may mean "send" or "OK" here: then it has to be a key.
+        if (text.AsSpan().ContainsAny('\n', '\t') && !(kind == "RichEditD2DPT" || (style & Multiline) != 0 && (style & WantReturn) != 0)) return false;
+        // The message overtakes keys that the program has not seen yet, such as ctrl+a: give it time for them.
+        if (Environment.TickCount64 - _sent < 1500) Drain(info.Focus);
+        if (GetForegroundWindow() != front) return false;
+        return SendMessageTimeoutW(info.Focus, 0xC2, 1, text.ReplaceLineEndings("\r\n"), 2, 3000, out _) != 0 || Marshal.GetLastWin32Error() == 1460; // too late, but it will arrive: not a second time with keys
+    }
+
+    [DllImport("kernel32.dll", EntryPoint = "GetCurrentThreadId")] static extern uint CurrentThread();
+    [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool on);
+    /// <summary>Wait until the program has taken every key sent so far: a key without a meaning goes last, and when it counts as pressed there, all before it are done.</summary>
+    static void Drain(nint window)
+    {
+        const ushort Nothing = 0xE8;
+        uint me = CurrentThread(), other = GetWindowThreadProcessId(window, out _);
+        if (!AttachThreadInput(me, other, true)) { Thread.Sleep(80); return; }
+        try
+        {
+            Send([Key(Nothing, 0, 0)]);
+            for (var sw = System.Diagnostics.Stopwatch.StartNew(); GetKeyState(Nothing) >= 0 && sw.ElapsedMilliseconds < 1500;) Thread.Sleep(2);
+        }
+        finally { Send([Key(Nothing, 0, 2)]); AttachThreadInput(me, other, false); }
+        Thread.Sleep(15);
+    }
+
     public static void Type(string text, CancellationToken ct = default)
     {
+        if (ct.IsCancellationRequested || Insert(text)) return;
         // Chunks keep apps with a slow input queue from dropping characters.
         for (int at = 0; at < text.Length && !ct.IsCancellationRequested; at += 64)
         {

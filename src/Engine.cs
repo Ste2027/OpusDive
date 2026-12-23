@@ -212,6 +212,13 @@ sealed class Engine(IHuman human)
         {
             Element? target = null;
             if (_launched && c.Mutates) { WaitReady(); _launched = false; }
+            if (_opening && c.Verb is "type" or "set" && !Game)
+            {
+                // A new tab or a dialog that is still being drawn swallows letters: "sable flint number 1" arrived as "sable 1".
+                _watch.Settle(Hands, reactMs: 200, quietMs: 60, maxMs: 700, area: Native.FrontArea);
+                _marked = false;
+            }
+            if (c.Mutates) _opening = c.Verb == "key" && Opens(c.Keys);
             if (c.Id is int id)
             {
                 target = Ui.Find(id);
@@ -352,7 +359,18 @@ sealed class Engine(IHuman human)
                 if (t != null) { Aim(t.Center.X, t.Center.Y); FocusOn(t); }
                 Native.Type(c.Text, Hands);
                 if (Hands.IsCancellationRequested) return "cut short: the user took the mouse, check how much of the text is there";
-                return Game ? "" : Misread(c.Text);
+                if (Game) return "";
+                string wrong = Misread(c.Text);
+                if (wrong != Holes) return wrong;
+                // Nothing but a part of this text is in the field: write it again. Not with a line break, which may send something.
+                if (!c.Text.Contains('\n') && !Hands.IsCancellationRequested)
+                {
+                    Hands.WaitHandle.WaitOne(150);
+                    Native.Chord([0xA2, 'A']);
+                    Native.Type(c.Text, Hands);
+                    if ((wrong = Misread(c.Text)) != Holes) return wrong;
+                }
+                return "letters are missing in the field, check it";
             case "set": return Set(t!, c.Text);
             case "key": if (c.Count > 1 || Game) Native.Hold(c.Keys, Math.Max(c.Count, 40), Brief); else Native.Chord(c.Keys); return Cut(c.Count > 1);
             case "snake":
@@ -581,11 +599,27 @@ sealed class Engine(IHuman human)
             Thread.Sleep(i == 0 ? 10 : 50); // the app may still be working through the keys
         }
         if (whole && have.Length > 0) return $"the field now shows \"{(have.Length > 60 ? have[..60] + "…" : have)}\"";
+        if (want.Length >= 4 && have.Length > 0 && have.Length < want.Length && Part(have, want)) return Holes;
         // Fields that show something quite different (formatting, completion) are not typing errors.
         if (have.Length < want.Length / 2 || want.Length < 8) return "";
         int at = 0; while (at < have.Length && at < want.Length && have[at] == want[at]) at++;
         return at == 0 ? "" : $"check the field: from character {at + 1} on (spaces not counted) it does not hold what you typed";
     }
+
+    const string Holes = "holes";
+    /// <summary>All of `have` stands in `want` in the same order, beginning with the same letter: the rest got lost.</summary>
+    internal static bool Part(string have, string want)
+    {
+        if (have[0] != want[0]) return false;
+        int at = 0;
+        foreach (char ch in want) if (at < have.Length && have[at] == ch) at++;
+        return at == have.Length;
+    }
+
+    bool _opening; // the last keys may have opened a tab, a dialog or a menu
+    /// <summary>Shortcuts after which something new gets the letters. Not those that work inside the text.</summary>
+    internal static bool Opens(IReadOnlyList<ushort> keys) => keys.Count > 1 && keys.Any(k => k is 0x11 or 0xA2 or 0xA3 or 0x12 or 0xA4 or 0x5B or 0x5C) && keys[^1] is not ('A' or 'C' or 'V' or 'X' or 'Z' or 'Y' or 'L' or (>= 0x21 and <= 0x28) or 0x08 or 0x2E)
+        || keys.Count == 1 && keys[0] is 0x5B or 0x5C or >= 0x70 and <= 0x7B;
 
     static (int, int) WindowCenter()
     {

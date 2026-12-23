@@ -275,6 +275,15 @@ static class Parser
         return null;
     }
 
+    /// <summary>"C:\new\list" is a path; "Vitamin C:\nGood for" is a line that ends there.</summary>
+    static bool IsPath(string s, int colon, int start)
+    {
+        if (s[colon + 2] is not ('n' or 't')) return true;
+        int end = colon + 2;
+        while (end < s.Length && !char.IsWhiteSpace(s[end])) end++;
+        return s.AsSpan(colon + 2, end - colon - 2).Contains('\\') || colon - 1 == start && end == s.Length;
+    }
+
     static List<(string Text, bool Quoted)>? Split(string s, out string error)
     {
         error = "";
@@ -287,9 +296,22 @@ static class Parser
             if (s[i] == '"')
             {
                 bool closed = false;
+                // A path written as C:\new\text means what it says; written as C:\\new it uses the same signs as the rest.
+                int start = i + 1, plain = 0; // up to where backslashes are only backslashes
                 for (i++; i < s.Length; i++)
                 {
-                    if (s[i] == '\\' && i + 1 < s.Length)
+                    if (i >= plain && s[i] == ':' && i > start && char.IsAsciiLetter(s[i - 1]) && (i - 1 == start || !char.IsLetterOrDigit(s[i - 2])) && i + 2 < s.Length && s[i + 1] == '\\' && s[i + 2] != '\\' && s[i + 2] != '"' && IsPath(s, i, start))
+                    {
+                        // A field that holds just the path: to the end. In the middle of a sentence: to the next space.
+                        plain = i;
+                        while (plain < s.Length && (i - 1 == start || !char.IsWhiteSpace(s[plain]))) plain++;
+                    }
+                    if (i < plain && s[i] == '\\')
+                    {
+                        if (i + 1 < s.Length && s[i + 1] == '\\') i++;
+                        sb.Append('\\');
+                    }
+                    else if (s[i] == '\\' && i + 1 < s.Length)
                     {
                         i++;
                         sb.Append(s[i] switch { 'n' => "\n", 't' => "\t", '"' => "\"", '\\' => "\\", var o => "\\" + o });

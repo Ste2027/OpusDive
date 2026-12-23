@@ -147,7 +147,34 @@ static class MotionTest
     }
 
     /// <summary>With and without the small pictures: how often Claude names the right lane, how long it takes, what it costs.</summary>
-    static async Task<string> Dodge(Func<Tier, string, IBrain> make, Tier tier, int rounds, bool strip)
+    /// <summary>The tracker over a scrolling ground, without Claude: finds the three blocks and nothing else.</summary>
+    public static (int Found, int Wrong, double Ms) TrackLanes(int seeds)
+    {
+        int found = 0, wrong = 0; double ms = 0;
+        for (int seed = 0; seed < seeds; seed++)
+        {
+            var (lanes, _) = Lanes(seed);
+            var (f, t) = Seen(lanes, seed);
+            var sw = Stopwatch.StartNew();
+            var got = Motion.Find(f, t, W / 2, H / 2);
+            ms = Math.Max(ms, seed == 0 ? 0 : sw.Elapsed.TotalMilliseconds);
+            for (int i = 0; i < 3; i++)
+                if (got.FirstOrDefault(m => Math.Abs(m.Y - 160 - i * 200) < 24 && Math.Abs(m.X - (lanes[i].X - lanes[i].V * t[^1] / 1000)) < 24 && Math.Abs(m.Vx + lanes[i].V) < 40) is { } hit) { found++; got.Remove(hit); }
+                else if (Show) Console.WriteLine($"  lanes {seed}: missed {lanes[i]}");
+            wrong += got.Count;
+            if (Show) foreach (var m in got) Console.WriteLine($"  lanes {seed}: wrong {m}");
+        }
+        return (found, wrong, ms);
+    }
+
+    static (List<uint[]> Frames, List<double> Times) Seen(List<Lane> lanes, int seed)
+    {
+        var rnd = new Random(seed);
+        List<double> times = [.. Enumerable.Range(0, 16).Select(i => Now - (15 - i) * 33.3 + (i == 15 ? 0 : rnd.Next(-3, 4)))];
+        return ([.. times.Select(t => Half(PaintLanes(lanes, t)))], times);
+    }
+
+    static async Task<string> Dodge(Func<Tier, string, IBrain> make, Tier tier, int rounds, bool strip, bool words = false)
     {
         await using var brain = make(tier, Agent.Prompt);
         int right = 0, far = 0; var delays = new List<double>(); var tokens = new List<int>();
@@ -160,6 +187,7 @@ static class MotionTest
             else jpeg = Jpeg(now);
             string text = "User request: gioca. New round: three red blocks fly to the left at the blue hero, each at its own steady speed. Go to the lane whose block arrives last: key 1 (top), key 2 (middle) or key 3 (bottom). "
                 + $"Write that one line only, no when and no react.\nWindow: \"Game\" (game)\nScreenshot attached: {W}x{H} pixels.\n{more}";
+            if (words) { var (f, t) = Seen(lanes, n + 1); text += Motion.Describe(Motion.Pick(Motion.Find(f, t, W / 2, H / 2))); }
             var sw = Stopwatch.StartNew();
             string reply = "";
             await foreach (string s in brain.Ask(text, jpeg, default)) reply += s;
@@ -171,7 +199,7 @@ static class MotionTest
             if (m.Success && int.Parse(m.Groups[1].Value) - 1 == where.IndexOf(where.Max())) far++;
         }
         delays.Sort();
-        return $"lanes, {(strip ? "film strip  " : "picture only")}: {right}/{rounds} right, {far} took the farthest, reply {delays[rounds / 2]:0} ms (median, {delays[0]:0} to {delays[^1]:0}), tokens {tokens.Average():0} on average";
+        return $"lanes, {(words ? "words" : strip ? "film strip" : "picture only")}: {right}/{rounds} right, {far} took the farthest, reply {delays[rounds / 2]:0} ms (median, {delays[0]:0} to {delays[^1]:0}), tokens {tokens.Average():0} on average";
     }
 
     static byte[] Jpeg(uint[] px)
@@ -188,7 +216,9 @@ static class MotionTest
     {
         var (found, wrong, place, speed, slowest) = Track(40);
         Console.WriteLine($"tracker: {found}/120 found, {wrong} wrong, place off by at most {place:0.0} px, speed by at most {speed:0} px/s, slowest {slowest:0} ms");
-        if (rounds == 0) return found >= 114 && wrong == 0 ? 0 : 1;
+        var (blocks, false2, ms2) = TrackLanes(40);
+        Console.WriteLine($"over a scrolling ground: {blocks}/120 found, {false2} wrong, slowest {ms2:0} ms");
+        if (rounds == 0) return found >= 114 && wrong == 0 && blocks >= 114 ? 0 : 1;
         string[] names = ["red", "green", "blue"];
         var tier = Tier.All[1] with { Effort = "low" }; // what games use
         async Task<string> Series(bool words, bool strip = false)
@@ -235,6 +265,8 @@ static class MotionTest
             return $"{(words ? "with words" : "picture only")}{(strip ? " and strip" : "")}: {hits}/{rounds} hits, off by {off[rounds / 2]:0} px (median), first line {delays[rounds / 2]:0} ms (median, {delays[0]:0} to {delays[^1]:0}), tokens {tokens.Average():0}";
         }
         // One after the other: side by side they would slow each other down.
+        Console.WriteLine(await Dodge(make, tier, rounds, false, words: true));
+        if (Environment.GetEnvironmentVariable("OPUSDIVE_ALL") != "1") return 0;
         foreach (bool strip in new[] { false, true }) Console.WriteLine(await Dodge(make, tier, rounds, strip));
         foreach (bool strip in new[] { false, true }) Console.WriteLine(await Series(true, strip));
         return 0;

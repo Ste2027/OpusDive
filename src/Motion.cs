@@ -26,7 +26,24 @@ static class Motion
         var diff = new bool[w * h];
         int changed = 0;
         for (int i = 0; i < now.Length; i++) if (now[i] != old[i] && Far(now[i], old[i]) > 60) { diff[i] = true; changed++; }
-        if (changed > w * h / 4) return found; // the whole picture moves: a camera, a video, another window
+        (double X, double Y) camera = (0, 0); // how the ground moves, in pixels of these frames per second
+        int atX = 0, atY = 0; // where the ground of the oldest frame has gone since
+        if (changed > w * h / 4)
+        {
+            // The whole picture moves. When it simply scrolls, take that away and look at what moves in a different way.
+            if (Scrolled(frames, w, h) is not { } s) return found; // a video, another window, a turning camera
+            (atX, atY) = s;
+            double span = (times[^1] - times[0]) / 1000;
+            if (span <= 0) return found;
+            camera = (atX / span, atY / span);
+            Array.Clear(diff);
+            changed = 0;
+            for (int y = Math.Max(0, atY); y < Math.Min(h, h + atY); y++)
+                for (int x = Math.Max(0, atX); x < Math.Min(w, w + atX); x++)
+                    if (Far(now[y * w + x], old[(y - atY) * w + x - atX]) > 60) { diff[y * w + x] = true; changed++; }
+            if (changed > w * h / 4) return found;
+        }
+        bool scrolls = atX != 0 || atY != 0;
         bool[] seen = new bool[w * h], taken = new bool[w * h];
         var todo = new Stack<int>();
         var clock = Stopwatch.StartNew();
@@ -74,7 +91,7 @@ static class Motion
             if (bw > 200 || bh > 200) continue;
             // It stands still, and only something else has passed over it.
             uint[] lately = frames[^4];
-            if (body.Count(p => Far(now[p], lately[p]) > 60) < Math.Max(3, body.Count / 50)) continue;
+            if (!scrolls && body.Count(p => Far(now[p], lately[p]) > 60) < Math.Max(3, body.Count / 50)) continue;
 
             // Follow its picture back in time, a little further in the first steps, when its speed is not known yet.
             var path = new List<(double Ms, double X, double Y)> { (times[^1], L, T) };
@@ -112,11 +129,46 @@ static class Motion
             if (den <= 0) continue;
             double vx = fit.Sum(p => (p.Ms - mt) * (p.X - mx)) / den * 1000 * Scale, vy = fit.Sum(p => (p.Ms - mt) * (p.Y - my)) / den * 1000 * Scale;
             if (Math.Abs(vx) + Math.Abs(vy) < 20) continue;
+            if (scrolls && Math.Abs(vx - camera.X * Scale) + Math.Abs(vy - camera.Y * Scale) < 40) continue; // part of the ground
             found.Add(new(L + R + 1, T + B + 1, vx, vy, bw * Scale, bh * Scale, now[(T + B) / 2 * w + (L + R) / 2] & 0xFFFFFF));
             if (found.Count > 40) return []; // rain, snow, a scrolling page: no list helps
             }
         }
         return Join(found);
+    }
+
+    /// <summary>How far the ground has scrolled from the oldest frame to the newest: the shift that most of the picture agrees on, step by step. Null when there is none.</summary>
+    static (int X, int Y)? Scrolled(IReadOnlyList<uint[]> frames, int w, int h)
+    {
+        const int Reach = 24;
+        int x = 0, y = 0, gx = 0, gy = 0;
+        for (int k = frames.Count - 1; k > 0; k--)
+        {
+            uint[] a = frames[k], b = frames[k - 1];
+            // Points with an edge: on a plain area every shift looks right.
+            var points = new List<int>();
+            for (int v = Reach + 2; v < h - Reach - 2 && points.Count < 1500; v += 7)
+                for (int u = Reach + 2 + v % 5; u < w - Reach - 2; u += 5)
+                    if (Far(a[v * w + u], a[v * w + u + 1]) > 40 || Far(a[v * w + u], a[(v + 1) * w + u]) > 40) points.Add(v * w + u);
+            if (points.Count < 60) return null;
+            int step = Math.Max(1, points.Count / 300), most = 0, bx = 0, by = 0, tried = (points.Count + step - 1) / step, reach = k == frames.Count - 1 ? Reach : 6;
+            for (int dy = -reach; dy <= reach; dy++)
+                for (int dx = -reach; dx <= reach; dx++)
+                {
+                    int sx = gx + dx, sy = gy + dy, hits = 0;
+                    if (Math.Abs(sx) > Reach || Math.Abs(sy) > Reach) continue;
+                    for (int i = 0; i < points.Count; i += step)
+                    {
+                        int p = points[i], q = p - sy * w - sx;
+                        if (Far(a[p], b[q]) < 40 && Far(a[p + 1], b[q + 1]) < 40 && Far(a[p + w], b[q + w]) < 40) hits++;
+                    }
+                    if (hits > most || hits == most && Math.Abs(dx) + Math.Abs(dy) < Math.Abs(bx - gx) + Math.Abs(by - gy)) (most, bx, by) = (hits, sx, sy);
+                }
+            if (most < tried * 0.6) return null;
+            (gx, gy) = (bx, by);
+            x += bx; y += by;
+        }
+        return x == 0 && y == 0 ? null : (x, y);
     }
 
     /// <summary>Parts that touch and move alike are one thing; it gets the colour of the largest part.</summary>
