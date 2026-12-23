@@ -265,6 +265,9 @@ sealed class Island
         _hide.Start();
     }
 
+    /// <summary>Change the small line below a result.</summary>
+    public void Foot(string text) { _foot.Text = text; Fold(_foot); Fit(false); }
+
     /// <summary>Put the result on the clipboard.</summary>
     void Copy()
     {

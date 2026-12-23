@@ -35,6 +35,13 @@ static partial class Phrase
     /// <summary>Did the sentence end with "stop"?</summary>
     public static bool EndsInStop(string s) => Instant.IsStop(s.TrimEnd('.', '!', ' ').Split('.', ',', ';', '!')[^1]);
 
+    /// <summary>Does a second thing to do follow, as in "I use Brave and open YouTube"?</summary>
+    public static bool GoesOn(string s)
+    {
+        string[] w = Words(s);
+        return Enumerable.Range(1, Math.Max(0, w.Length - 1)).Any(i => Verb().IsMatch(Norm(w[i])) && (Joint().IsMatch(Norm(w[i - 1])) || w[i - 1][^1] is ',' or '.' or ';'));
+    }
+
     /// <summary>The part to act on now, or null. `before` and `now` are two transcripts in a row, `quietMs` is the silence at the end.</summary>
     public static string? Settled(string before, string now, int quietMs)
     {

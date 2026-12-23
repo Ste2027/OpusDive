@@ -8,25 +8,26 @@ namespace OpusDive;
 enum Pace { Fast, Medium, Slow }
 
 /// <summary>
-/// What the user chose, in two files next to the notes: the settings, and their own standing instructions as plain text.
-/// Both can be changed by hand. Claude gets the instructions from here only: it can neither see nor write these files.
+/// What the user chose, in files next to the notes: the settings, their own standing instructions, and what is remembered about them (see Memory).
+/// All can be changed by hand. Claude gets the instructions from here only: it can neither see nor write these files.
 /// </summary>
 static class Settings
 {
     /// <summary>Instructions go along with every request, so they stay short.</summary>
     public const int Most = 2000;
-    const string File1 = "opusdive-settings.json", File2 = "opusdive-instructions.txt";
+    const string File1 = "opusdive-settings.json", File2 = "opusdive-instructions.txt", File3 = "opusdive-memory.txt";
     public const string TitleIt = "Impostazioni di OpusDive", TitleEn = "OpusDive settings";
 
     public static string Folder { get; set; } = Home.Folder;
     static string Choices => Path.Combine(Folder, File1);
+    public static string MemoryPath => Path.Combine(Folder, File3);
     public static string InstructionsPath => Path.Combine(Folder, File2);
 
     static readonly object Lock = new();
 
     /// <summary>Does this text (a title, a path being typed) name one of these files or the settings window?</summary>
     public static bool Named(string text) =>
-        new[] { File1, File2, TitleIt, TitleEn }.Any(n => text.Contains(n, StringComparison.OrdinalIgnoreCase));
+        new[] { File1, File2, File3, TitleIt, TitleEn }.Any(n => text.Contains(n, StringComparison.OrdinalIgnoreCase));
 
     static JsonObject Read()
     {
@@ -47,7 +48,7 @@ static class Settings
     }
 
     /// <summary>Write beside the file and swap, so a crash never leaves half a file.</summary>
-    static void Replace(string path, string text)
+    public static void Replace(string path, string text)
     {
         Directory.CreateDirectory(Folder);
         File.WriteAllText(path + ".new", text);
@@ -62,6 +63,12 @@ static class Settings
 
     /// <summary>The keys to talk and to open the island.</summary>
     public static Shortcut Keys { get => Shortcut.Of(Get("shortcut")); set => Put("shortcut", value.Id); }
+
+    /// <summary>May habits be kept and used?</summary>
+    public static bool Memory { get => Get("memory") != "off"; set => Put("memory", value ? "on" : "off"); }
+
+    /// <summary>Read answers aloud?</summary>
+    public static bool Speak { get => Get("speak") == "on"; set => Put("speak", value ? "on" : "off"); }
 
     public static string Instructions
     {

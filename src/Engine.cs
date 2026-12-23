@@ -87,6 +87,9 @@ sealed class Engine(IHuman human)
     public int QuietMs { get; set; } = 2500;
     public int GiveUpMs { get; set; } = 120000;
 
+    /// <summary>The user's own words in this task: only they may go into the memory.</summary>
+    public Func<string> Said { get; set; } = () => "";
+
     /// <summary>The user did something with the real mouse or keyboard.</summary>
     public void Touch() => Volatile.Write(ref _touched, Environment.TickCount64);
 
@@ -351,6 +354,10 @@ sealed class Engine(IHuman human)
                 throw new TimeoutException("the text did not appear within 8 s");
             case "draw": human.Draw(Outline(c, t)); return "";
             case "say": human.Say(c.Text); return "";
+            case "remember":
+                if (Memory.Notice(c.Text, Said()) is { Length: > 0 } why) return "not kept: " + why;
+                human.Say(Lang.T("Ricordo: ", "I will remember: ") + c.Text);
+                return "";
             case "note": Notes.Add(c.Topic, c.Text); return "";
             default: return "";
         }

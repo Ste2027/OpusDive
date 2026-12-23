@@ -24,7 +24,7 @@ sealed record Command(string Verb, string Raw)
     public string Button { get; init; } = "left";
     public int Count { get; init; } = 1;
     public IReadOnlyList<ushort> Keys { get; init; } = [];
-    public bool Mutates => Verb is not ("say" or "done" or "wait" or "see" or "look" or "hard" or "note" or "draw" or "when");
+    public bool Mutates => Verb is not ("say" or "done" or "wait" or "see" or "look" or "hard" or "note" or "remember" or "draw" or "when");
 }
 
 /// <summary>A command in words for the person watching. Typed text is not repeated.</summary>
@@ -53,6 +53,7 @@ static class Plain
             "wait" => T("Aspetto", "Wait"),
             "draw" => c.Kind == "clear" ? T("Tolgo i disegni", "Wipe the drawings") : T("Indico", "Point at") + (on.Length > 0 ? on : T(" sullo schermo", " the screen")),
             "say" => T("Rispondo", "Answer"),
+            "remember" => T("Lo ricordo", "Remember it"),
             "note" => T("Prendo appunti su ", "Take notes on ") + Cut(c.Topic),
             _ => Cut(c.Raw),
         };
@@ -91,7 +92,7 @@ static class Parser
         done "summary"        the task is complete
         """;
 
-    static readonly HashSet<string> Verbs = ["press", "click", "type", "set", "key", "hold", "turn", "scroll", "drag", "open", "url", "focus", "wait", "see", "look", "say", "note", "done", "hard", "snake", "dash", "draw", "when", "react"];
+    static readonly HashSet<string> Verbs = ["press", "click", "type", "set", "key", "hold", "turn", "scroll", "drag", "open", "url", "focus", "wait", "see", "look", "say", "note", "remember", "done", "hard", "snake", "dash", "draw", "when", "react"];
     static readonly HashSet<string> Extras = ["left", "right", "middle", "double", "triple", "smooth", "oval"];
     static readonly HashSet<string> Colors = ["red", "green", "blue", "yellow", "white", "black", "orange"];
 
@@ -225,6 +226,7 @@ static class Parser
                 if (!enough) { error = "draw needs #N or the right number of points"; return null; }
                 return c with { Kind = kind, Points = id == null ? nums : [], Color = words.FirstOrDefault(Colors.Contains) ?? "" };
             case "say" when text != null: return c;
+            case "remember" when text is { Length: > 0 }: return c;
             case "note" when a.Count == 2 && a.All(p => p.Quoted && p.Text.Trim().Length > 0): return c with { Topic = a[0].Text, Text = a[1].Text };
             case "done" or "hard": return c;
         }

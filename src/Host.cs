@@ -114,6 +114,7 @@ sealed class Host : IHuman
             {
                 _engine?.Stop(T("fermato dall'utente (Esc)", "stopped by the user (Esc)"));
                 Ui(_board.Clear);
+                if (Speaker.Talking) Task.Run(Speaker.Hush); // not inside the hook: Windows drops slow hooks
                 if (OnEscape?.Invoke() == true) return 1;
             }
             // While the user holds the keys to talk, Claude may type: the held keys must not reach the app.
@@ -255,6 +256,7 @@ sealed class Host : IHuman
             agent.OpenMic = open;
             if (busy) { _island.Box.Clear(); Amend(request); return; }
             busy = true;
+            Speaker.Hush();
             if (live) agent.Talk();
             _board.Clear();
             engine.Resume();
@@ -272,7 +274,14 @@ sealed class Host : IHuman
             string said = _island.Said;
             _island.Result(r.Done, (said.Length > 0 ? said + "\n" : "") + r.Summary, $"{(r.Model.Length > 0 ? r.Model + " · " : "")}{r.Ms / 1000:0.0} s");
             _ = Task.Run(() => agent.Warm(Tier.All[0]));
-            if (next is { } more) { next = null; Go(more); }
+            if (next is { } more) { next = null; Go(more); return; }
+            if (mic == null || mic == door) Aloud((said.Length > 0 ? said + "\n" : "") + r.Summary);
+        }
+
+        async void Aloud(string text)
+        {
+            try { await Speaker.Say(text); }
+            catch (Exception e) { if (!busy && _island.Now == Island.View.Result) _island.Foot(T("Voce: ", "Voice: ") + e.Message); }
         }
 
         void Drop()
@@ -286,6 +295,7 @@ sealed class Host : IHuman
         void Leave()
         {
             bool active = _island.Window.IsActive;
+            Speaker.Hush();
             Drop();
             if (busy) _island.Back(); else _island.Close();
             if (active && target != 0) Native.Activate(target);
@@ -389,7 +399,7 @@ sealed class Host : IHuman
                 await Task.Delay(50);
                 if (door != m) return;
                 if (mic == null || mic == m) _island.Level(m.Level);
-                if (mic == null && (pressed.IsRunning || _island.Now is Island.View.Type or Island.View.Transcribe or Island.View.Ask) || mic != null && mic != m) { m.Finish(); continue; }
+                if (mic == null && (pressed.IsRunning || Speaker.Talking || _island.Now is Island.View.Type or Island.View.Transcribe or Island.View.Ask) || mic != null && mic != m) { m.Finish(); continue; }
                 if (mic == null && m.Door!.Speaking) { mic = m; Follow(m); }
                 else if (mic == m && (m.Door!.QuietMs >= 1400 || m.Seconds > 40)) await Hear();
                 else if (mic == null && !busy && Environment.TickCount64 - asked > 600000)
@@ -453,6 +463,7 @@ sealed class Host : IHuman
         // The microphone button listens until the user stops talking.
         _island.MicClicked += async () =>
         {
+            Speaker.Hush();
             if (!Listen()) return;
             _island.Listen(byKey: false, fix: busy);
             var m = mic!;
@@ -487,6 +498,7 @@ sealed class Host : IHuman
             if (pressed.IsRunning || _island.Now == Island.View.Transcribe) return;
             // At once: with Ctrl or Alt held down, keys that Claude presses would turn into shortcuts.
             if (busy) engine.Pause();
+            Speaker.Hush();
             Remember();
             pressed.Restart();
             if (!Listen()) return;

@@ -19,5 +19,6 @@ routines/
 blocked.txt
 opusdive-settings.json
 opusdive-instructions.txt
+opusdive-memory.txt
 # release packages
 dist/

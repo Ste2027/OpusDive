@@ -16,7 +16,9 @@ sealed class SettingsWindow
     static SettingsWindow? _open;
 
     readonly Window _window;
-    readonly TextBox _own;
+    readonly TextBox _own, _known;
+    readonly CheckBox _keep, _speak;
+    readonly string _knew; // the memory as it was when the window opened
     readonly Dictionary<Pace, RadioButton> _paces = [];
     readonly Dictionary<Shortcut, RadioButton> _keys = [];
     Func<Shortcut, bool>? _change; // takes the new keys; false when another app has them
@@ -36,18 +38,29 @@ sealed class SettingsWindow
 
     SettingsWindow()
     {
-        _own = new TextBox
+        TextBox Field(string name, string text, int most)
         {
-            Text = Settings.Instructions, MaxLength = Settings.Most, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 150, FontSize = 14, FontFamily = Island.Face,
-            Background = Brushes.Transparent, Foreground = Island.Ink, CaretBrush = Island.Clay, SelectionBrush = Island.Clay, BorderThickness = new Thickness(0),
-            Padding = new Thickness(8), VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-        };
-        AutomationProperties.SetName(_own, T("Istruzioni personali", "Your instructions"));
+            var f = new TextBox
+            {
+                Text = text, MaxLength = most, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 104, FontSize = 14, FontFamily = Island.Face,
+                Background = Brushes.Transparent, Foreground = Island.Ink, CaretBrush = Island.Clay, SelectionBrush = Island.Clay, BorderThickness = new Thickness(0),
+                Padding = new Thickness(8), VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            };
+            AutomationProperties.SetName(f, name);
+            return f;
+        }
+        static Border Frame(UIElement e) => new() { BorderBrush = Island.Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Child = e };
+        _own = Field(T("Istruzioni personali", "Your instructions"), Settings.Instructions, Settings.Most);
         _count = Island.Text(12, Island.Soft);
         void Count() => _count.Text = $"{_own.Text.Length} / {Settings.Most}";
         _own.TextChanged += (_, _) => Count();
         Count();
         _count.HorizontalAlignment = HorizontalAlignment.Right; _count.Margin = new Thickness(0, 4, 0, 0);
+        _knew = Memory.Text.ReplaceLineEndings("\n");
+        _known = Field(T("Memoria", "Memory"), _knew, 3000);
+        static CheckBox Tick(string label, bool on) => new() { Content = label, IsChecked = on, FontSize = 14, FontFamily = Island.Face, Foreground = Island.Ink, Margin = new Thickness(0, 8, 0, 0), VerticalContentAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand };
+        _keep = Tick(T("Ricorda le mie abitudini", "Remember my habits"), Settings.Memory);
+        _speak = Tick(T("Leggi le risposte ad alta voce", "Read answers aloud"), Settings.Speak);
 
         RadioButton Choice(string group, string label, bool on) => new() { Content = label, GroupName = group, IsChecked = on, FontSize = 14, FontFamily = Island.Face, Foreground = Island.Ink, Margin = new Thickness(0, 0, 22, 6), VerticalContentAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand };
         var keys = new WrapPanel();
@@ -63,9 +76,11 @@ sealed class SettingsWindow
 
         var body = Island.Column(
             Head(T("Istruzioni personali", "Your instructions"), T("Valgono per ogni richiesta. Per esempio: «Usa sempre Brave» o «Rispondi in due righe». Non scrivere password.", "They count for every request. For example: \"Always use Brave\" or \"Answer in two lines\". Do not write passwords.")),
-            new Border { BorderBrush = Island.Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Child = _own }, _count,
+            Frame(_own), _count,
+            Head(T("Memoria", "Memory"), T("Quello che OpusDive sa di te, una cosa per riga. Puoi cambiarlo o cancellarlo.", "What OpusDive knows about you, one thing per line. You can change or delete it.")), Frame(_known), _keep,
             Head(T("Scorciatoia", "Shortcut"), T("Tienila premuta per parlare, toccala per scrivere.", "Hold it to talk, tap it to type.")), keys,
             Head(T("Velocità del mouse", "Mouse speed"), T("Più lento è più facile da seguire e da fermare. Nei giochi resta immediato.", "Slower is easier to follow and to stop. In games it stays instant.")), paces,
+            Head(T("Voce", "Voice"), T("Usa una voce di Windows, su questo PC. Esc la ferma.", "Uses a Windows voice, on this PC. Esc stops it.")), _speak,
             _wrong, buttons);
         body.Margin = new Thickness(24, 8, 24, 22);
         _window = new Window
@@ -93,6 +108,9 @@ sealed class SettingsWindow
             if (_change?.Invoke(keys) == false) { Wrong(T($"{keys.Name} è già usato da un'altra app. Scegli altri tasti.", $"{keys.Name} is taken by another app. Choose other keys.")); return; }
             Settings.Keys = keys;
             Settings.Instructions = _own.Text;
+            Settings.Memory = _keep.IsChecked == true;
+            Settings.Speak = _speak.IsChecked == true;
+            if (_known.Text.ReplaceLineEndings("\n") is var now && now != _knew) Memory.Text = now; // else a fact kept meanwhile would be lost
             Settings.Mouse = _paces.First(p => p.Value.IsChecked == true).Key;
             _window.Close();
         }
@@ -108,6 +126,8 @@ sealed class SettingsWindow
 
     public nint Handle => new WindowInteropHelper(_window).Handle;
     public void Fill(string own, Pace pace, string keys = "ctrl+space") { _own.Text = own; _paces[pace].IsChecked = true; _keys[Shortcut.Of(keys)].IsChecked = true; }
+    public void Recall(string known, bool keep) { _known.Text = known; _keep.IsChecked = keep; }
+    public void Voice(bool on) => _speak.IsChecked = on;
     public string Problem => _wrong.Visibility == Visibility.Visible ? _wrong.Text : "";
     public void ClickSave() => Save();
     public void Close() => _window.Close();
