@@ -12,15 +12,16 @@ namespace OpusDive;
 
 /// <summary>
 /// The phones that may ask this PC for something. A phone proves itself with a key that it made and cannot give away; the PC keeps only the public
-/// half. It joins with a code that works once, for two minutes, and after a yes at the PC. There is no password and no cookie, so there is nothing to
+/// half. It joins with a code that works once, for five minutes, and after a yes at the PC. There is no password and no cookie, so there is nothing to
 /// guess and nothing a foreign page could send along.
 /// </summary>
 sealed class Phones(Func<DateTime> clock)
 {
-    public sealed record Device(string Id, string Name, string Key, DateTime Since);
+    public sealed record Device(string Id, string Name, string Key, DateTime Since) { public Push.Address? Push { get; init; } }
     public const string FileName = "opusdive-phones.json";
     static string PathOf => Path.Combine(Settings.Folder, FileName);
-    static readonly TimeSpan Slack = TimeSpan.FromSeconds(60), CodeLife = TimeSpan.FromMinutes(2);
+    static readonly TimeSpan Slack = TimeSpan.FromSeconds(60);
+    internal static readonly TimeSpan CodeLife = TimeSpan.FromMinutes(5);
     const int Tries = 5;
 
     readonly object _lock = new();
@@ -88,6 +89,9 @@ sealed class Phones(Func<DateTime> clock)
     }
 
     public void Remove(string? id = null) { lock (_lock) { var all = All; if (id == null) all.Clear(); else all.RemoveAll(d => d.Id == id); Save(all); } }
+
+    /// <summary>Where this phone wants its notifications; null for none.</summary>
+    public void Notify(string id, Push.Address? to) { lock (_lock) { var all = All; int i = all.FindIndex(d => d.Id == id); if (i < 0) return; all[i] = all[i] with { Push = to }; Save(all); } }
 
     /// <summary>What the phone signs: everything that decides what happens.</summary>
     public static byte[] Signed(string method, string path, string time, string nonce, byte[] body) =>
@@ -189,9 +193,10 @@ sealed class PhoneServer : IDisposable
         var h = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (string l in lines.Skip(1))
             if (l.IndexOf(':') is > 0 and var at && !h.TryAdd(l[..at], l[(at + 1)..].Trim())) { await Send(s, Reply.None(400), limit.Token); return; } // a header twice is a trick
+        // Funnel, Tailscale's door to the open internet, is not let in.
         // A page of another site can reach a local address by a name of its own: only names that are ours are answered.
         if (!Local(h.GetValueOrDefault("Host", "")) || h.TryGetValue("Origin", out string? origin) && !(Uri.TryCreate(origin, UriKind.Absolute, out var o) && o.Authority.Equals(h["Host"], StringComparison.OrdinalIgnoreCase))
-            || h.ContainsKey("Transfer-Encoding")) { await Send(s, Reply.None(403), limit.Token); return; }
+            || h.ContainsKey("Transfer-Encoding") || h.ContainsKey("Tailscale-Funnel-Request")) { await Send(s, Reply.None(403), limit.Token); return; }
         int size = 0;
         if (h.TryGetValue("Content-Length", out string? length) && (!int.TryParse(length, out size) || size is < 0 or > MostBody)) { await Send(s, Reply.None(413), limit.Token); return; }
         var body = new byte[size];
@@ -241,7 +246,7 @@ static class PhonePage
     public static PhoneServer.Reply? File(string path) => path switch
     {
         "/" => Get("index.html", "text/html; charset=utf-8"), "/app.js" => Get("app.js", "text/javascript; charset=utf-8"), "/app.css" => Get("app.css", "text/css; charset=utf-8"),
-        "/app.webmanifest" => Get("app.webmanifest", "application/manifest+json"), "/icon.png" => Get("icon.png", "image/png"), _ => null,
+        "/app.webmanifest" => Get("app.webmanifest", "application/manifest+json"), "/icon.png" => Get("icon.png", "image/png"), "/sw.js" => Get("sw.js", "text/javascript; charset=utf-8"), _ => null,
     };
     static PhoneServer.Reply? Get(string name, string type) => Known.GetOrAdd(name, n =>
     {

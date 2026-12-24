@@ -279,8 +279,13 @@ sealed class Island
     }
 
     /// <summary>Begin a task: title on top, steps below.</summary>
+    /// <summary>What is going on, for the phone: read from any thread.</summary>
+    public sealed record Sight(string Title, string Step, string Last, bool Ok, int Count);
+    public Sight Seen { get; private set; } = new("", "", "", true, 0);
+
     public void Begin(string request)
     {
+        Seen = Seen with { Title = request, Step = T("Penso…", "Thinking…") };
         _title.Text = request; _said.Text = ""; _model.Text = ""; _step.Text = T("Penso…", "Thinking…");
         Show(View.Work);
     }
@@ -291,6 +296,7 @@ sealed class Island
     {
         StepsShown++;
         _step.Text = text;
+        Seen = Seen with { Step = text };
         if (Free) Show(View.Work);
     }
 
@@ -300,7 +306,7 @@ sealed class Island
     /// <summary>Back to the task after the user talked, or to the question that was open. With `now`, that is the task from here on.</summary>
     public void Back(string? now = null)
     {
-        if (now != null) { _title.Text = now; _step.Text = T("Penso…", "Thinking…"); }
+        if (now != null) { Seen = Seen with { Title = now }; _title.Text = now; _step.Text = T("Penso…", "Thinking…"); }
         Show(_answer != null ? View.Ask : View.Work);
     }
 
@@ -320,6 +326,7 @@ sealed class Island
     public void Result(bool ok, string summary, string foot, (bool Report, bool Undo) offers = default, bool stay = false)
     {
         _pinned = stay ? Environment.TickCount64 : 0;
+        Seen = new("", "", summary, ok, Seen.Count + 1);
         _report.Visibility = offers.Report ? Visibility.Visible : Visibility.Collapsed;
         _undo.Visibility = offers.Undo ? Visibility.Visible : Visibility.Collapsed;
         _mark.Text = ok ? OkIcon : CloseIcon; _mark.Foreground = ok ? Good : Bad;

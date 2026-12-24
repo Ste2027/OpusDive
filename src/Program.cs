@@ -246,6 +246,19 @@ static class Program
                         Console.WriteLine($"{System.IO.Path.GetFileName(file)} {name}: {mine.Count - missed.Count} of {mine.Count} heard, {wrong.Count} of {lines.Count - mine.Count} wrong{(missed.Count + wrong.Count > 0 ? "\n   missed " + string.Join(" / ", missed.Select(l => l.Text)) + "\n   wrong " + string.Join(" / ", wrong.Select(l => l.Text)) : "")}");
                     }
                 return 0;
+            case "qr-card" when args.Length > 1: // Development: the window with the code as a picture, without a window
+                {
+                    var made = new Thread(() =>
+                    {
+                        var card = PhoneLink.Card("https://desktop-example.tail1234.ts.net/#join=" + new string('A', 32));
+                        card.Measure(new(double.PositiveInfinity, double.PositiveInfinity)); card.Arrange(new(card.DesiredSize)); card.UpdateLayout();
+                        var pic = new System.Windows.Media.Imaging.RenderTargetBitmap((int)card.ActualWidth, (int)card.ActualHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32); pic.Render(card);
+                        var png = new System.Windows.Media.Imaging.PngBitmapEncoder(); png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(pic));
+                        using var f = System.IO.File.Create(args[1]); png.Save(f);
+                    });
+                    made.SetApartmentState(ApartmentState.STA); made.Start(); made.Join();
+                    return 0;
+                }
             case "qr" when args.Length > 1: // Development: a QR code as rows of 0 and 1
                 { var q = Qr.Make(args[1]); for (int r = 0; r < q.GetLength(0); r++) Console.WriteLine(string.Concat(Enumerable.Range(0, q.GetLength(0)).Select(c => q[r, c] ? '1' : '0'))); return 0; }
             case "test-words": return Tests.Words(alone: true); // needs neither screen nor mouse

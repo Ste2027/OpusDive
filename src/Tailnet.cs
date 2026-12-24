@@ -43,14 +43,35 @@ static class Tailnet
         catch (System.ComponentModel.Win32Exception) { return (null, Lang.T("Tailscale non si avvia.", "Tailscale does not start.")); }
     }
 
+    /// <summary>Is the address free for us? Null when something else uses it, or when it is open to the whole internet; true when it is already ours.</summary>
+    internal static bool? Ours(string serve, int port)
+    {
+        try
+        {
+            var n = JsonNode.Parse(serve.Trim() is { Length: > 0 } s ? s : "{}") as JsonObject ?? [];
+            if (n["AllowFunnel"] is JsonObject open && open.Any(o => o.Value?.GetValueKind() == JsonValueKind.True)) return null;
+            if (n["TCP"]?["443"] == null) return false;
+            var web = (n["Web"] as JsonObject)?.Where(w => w.Key.EndsWith(":443")).Select(w => w.Value?["Handlers"] as JsonObject).ToList();
+            return web is [{ Count: 1 } one] && (string?)one["/"]?["Proxy"] == $"http://127.0.0.1:{port}" ? true : null;
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException) { return null; }
+    }
+    static bool? Ours(int port) => Ours(Run(6000, "serve", "status", "--json") is { Code: 0 } r ? r.Text : "?", port);
+
     /// <summary>Pass the private address on to the server on this PC. Returns what went wrong, or nothing.</summary>
     public static string Open(int port)
     {
+        switch (Ours(port))
+        {
+            case true: return "";
+            case null: return Lang.T("Tailscale su questo PC mostra già altro a quell'indirizzo, o è aperto a tutta Internet (Funnel). Non tocco nulla: guarda `tailscale serve status`.", "Tailscale on this PC already shows something else at that address, or is open to the whole internet (Funnel). I change nothing: see `tailscale serve status`.");
+        }
         var (code, text) = Run(15000, "serve", "--bg", "--https=443", $"http://127.0.0.1:{port}");
         // The first time Tailscale wants a yes on its own page: only the user may give it.
         string? page = System.Text.RegularExpressions.Regex.Match(text, @"https://login\.tailscale\.com/\S+").Value is { Length: > 0 } u ? u : null;
         return code == 0 ? "" : page != null ? Lang.T($"Tailscale chiede un tuo sì sulla sua pagina: {page}", $"Tailscale wants your yes on its page: {page}") : Lang.T("Tailscale ha rifiutato: ", "Tailscale refused: ") + text.Trim();
     }
 
-    public static void Close() { if (Exe != null) try { Run(8000, "serve", "--https=443", "off"); } catch (System.ComponentModel.Win32Exception) { } }
+    /// <summary>Close the way, if it is ours.</summary>
+    public static void Close(int port) { if (Exe != null) try { if (Ours(port) == true) Run(8000, "serve", "--https=443", "off"); } catch (System.ComponentModel.Win32Exception) { } }
 }

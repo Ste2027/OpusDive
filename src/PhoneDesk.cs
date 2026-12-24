@@ -58,6 +58,9 @@ static partial class SteamGames
 /// </summary>
 sealed class PhoneDesk(Func<PhoneDesk.Now> now, Func<string, bool> ask, Action stop)
 {
+    /// <summary>Keeps where a phone wants its notifications, or that it wants none.</summary>
+    public Action<string, Push.Address?>? Notify { get; set; }
+
     /// <summary>What the island shows. `Asks`: it waits for a yes at the PC.</summary>
     public sealed record Now(bool Busy, bool Asks, string Title, string Step, string Last, bool Ok, int Count);
 
@@ -99,6 +102,16 @@ sealed class PhoneDesk(Func<PhoneDesk.Now> now, Func<string, bool> ask, Action s
                 return await Task.Run(() => PhoneServer.Reply.Json(Told(AppSound.Song())));
             case ("GET", var p) when p.StartsWith("/cover/"):
                 return await Task.Run(() => SteamGames.Cover(p[7..]) is { } jpg ? new PhoneServer.Reply(200, "image/jpeg", jpg) : PhoneServer.Reply.None(404));
+            case ("GET", "/push"):
+                return PhoneServer.Reply.Json(new JsonObject { ["key"] = Push.PublicKey, ["on"] = r.Device.Push != null });
+            case ("POST", "/push"):
+                var sent = JsonNode.Parse(r.Body);
+                string F(string k) => (string?)sent?[k] ?? "";
+                Push.Address? to = F("endpoint").Length > 0 ? new(F("endpoint"), F("key"), F("auth")) : null;
+                if (to != null && !Push.Good(to)) return PhoneServer.Reply.Json(Told(Lang.T("Non conosco il servizio di notifiche di questo browser.", "I do not know this browser's notification service."), false), 409);
+                Notify?.Invoke(r.Device.Id, to);
+                if (to != null) _ = Push.Send(to, "OpusDive", Lang.T("Le notifiche funzionano.", "Notifications work."));
+                return PhoneServer.Reply.Json(Told(to != null ? Lang.T("Notifiche attive.", "Notifications are on.") : Lang.T("Notifiche spente.", "Notifications are off.")));
             case ("POST", "/stop"):
                 stop();
                 return PhoneServer.Reply.Json(Told(Lang.T("Fermato.", "Stopped.")));

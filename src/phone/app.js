@@ -38,10 +38,10 @@ async function join(code) {
   all.set(bytes(code)); all.set(pub, bytes(code).length);
   const sum = new DataView(await crypto.subtle.digest("SHA-256", all));
   const digits = String(sum.getUint32(0, true) % 10000).padStart(4, "0");
-  page(T("Collega", "Join"), [note(T("Sul PC compare una domanda. Premi Sì solo se mostra le stesse quattro cifre.", "The PC shows a question. Press Yes only if it shows the same four digits.")), el("div", { className: "digits", textContent: digits })]);
+  page(T("Collega", "Join"), [note(T("Sul PC compare una domanda. Premi Consenti solo se mostra le stesse quattro cifre.", "The PC shows a question. Press Allow only if it shows the same four digits.")), el("div", { className: "digits", textContent: digits })]);
   const name = /iPhone/.test(navigator.userAgent) ? "iPhone" : /iPad/.test(navigator.userAgent) ? "iPad" : /Android/.test(navigator.userAgent) ? "Android" : "Browser";
   const r = await fetch("/pair", { method: "POST", body: JSON.stringify({ code, key: b64(pub), name }) });
-  if (!r.ok) return lost(T("Non collegato. Il codice vale due minuti e una volta sola: di' di nuovo «collega il telefono» al PC.", "Not joined. The code lasts two minutes and works once: say \"connect my phone\" to the PC again."));
+  if (!r.ok) return lost(T("Non collegato. Il codice vale cinque minuti e una volta sola: di' di nuovo «collega il telefono» al PC.", "Not joined. The code lasts five minutes and works once: say \"connect my phone\" to the PC again."));
   me = { id: (await r.json()).id, keys };
   await keep("me", me);
   start();
@@ -86,7 +86,30 @@ function home() {
     tile("cube", "Minecraft", T("Cosa vuoi fare?", "What do you want to do?"), minecraft),
     tile("steps", T("Routine", "Routines"), T(`${tiles.routines.length} salvate`, `${tiles.routines.length} saved`), routines),
     tile("bell", T("Promemoria", "Reminders"), T(`${tiles.later.length} in arrivo`, `${tiles.later.length} coming up`), later),
-    tile("search", T("Ricerca", "Search"), T("In sottofondo", "In the background"), search))]);
+    tile("search", T("Ricerca", "Search"), T("In sottofondo", "In the background"), search)),
+    ...(push === false ? [wide(T("Attiva le notifiche", "Turn notifications on"), notify, true)] : push === true ? [el("button", { className: "plain", textContent: T("Spegni le notifiche", "Turn notifications off"), onclick: notify })] : [])]);
+}
+// Notifications: null when this browser has none (an iPhone has them only from the home screen).
+let push = null;
+const can = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+async function checkPush() {
+  if (!can) return;
+  await navigator.serviceWorker.register("/sw.js");
+  push = !!(await (await navigator.serviceWorker.ready).pushManager.getSubscription()) && (await (await call("GET", "/push")).json()).on;
+  if (!trail) home();
+}
+async function notify() {
+  try {
+    const ready = await navigator.serviceWorker.ready, old = await ready.pushManager.getSubscription();
+    if (push) { await old?.unsubscribe(); await call("POST", "/push", {}); push = false; home(); return show("OK", T("Notifiche spente.", "Notifications are off.")); }
+    if (await Notification.requestPermission() !== "granted") return show(T("Non fatto", "Not done"), T("Il telefono non lo permette: cambialo nelle impostazioni del browser.", "The phone does not allow it: change that in the browser's settings."));
+    await old?.unsubscribe();
+    const raw = (await (await call("GET", "/push")).json()).key.replace(/-/g, "+").replace(/_/g, "/");
+    const s = await ready.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(atob(raw), c => c.charCodeAt(0)) });
+    const url64 = k => b64(s.getKey(k)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const j = await (await call("POST", "/push", { endpoint: s.endpoint, key: url64("p256dh"), auth: url64("auth") })).json();
+    push = j.ok; hold = Date.now() + 4000; home(); show(j.ok ? "OK" : T("Non fatto", "Not done"), j.text);
+  } catch (e) { e.message === "out" ? trouble(e) : show(T("Non fatto", "Not done"), T("Le notifiche non si attivano: ", "Notifications do not turn on: ") + e.message); }
 }
 function question(title, text, hint, act, more = []) {
   const box = el("input", { className: "wide", placeholder: hint, maxLength: 200, autocomplete: "off", enterKeyHint: "go" });
@@ -186,6 +209,7 @@ async function start() {
   home();
   await look();
   await load();
+  checkPush().catch(() => { });
   clearInterval(timer);
   timer = setInterval(() => { if (!document.hidden) look(); }, 1500);
 }
@@ -197,6 +221,12 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && me
   const code = new URLSearchParams(location.hash.slice(1)).get("join");
   history.replaceState(null, "", "/");
   me = await read("me").catch(() => null);
+  // An iPhone keeps the app on the home screen apart from Safari, and only there it has notifications: so the code moves there first.
+  if (code && /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone) {
+    const copy = wide(T("1. Copia il codice", "1. Copy the code"), async () => { await navigator.clipboard.writeText(code); copy.textContent = T("Codice copiato", "Code copied"); }, true);
+    return page("OpusDive", [copy, note(T("2. Tocca Condividi, poi «Aggiungi alla schermata Home».", "2. Tap Share, then \"Add to Home Screen\".")), note(T("3. Apri OpusDive dalla schermata Home e incolla il codice.", "3. Open OpusDive from the home screen and paste the code.")),
+      el("button", { className: "plain", textContent: T("Usa Safari, senza notifiche", "Use Safari, without notifications"), onclick: () => join(code).catch(() => lost(T("Il PC non risponde.", "The PC does not answer."))) })]);
+  }
   if (code) return join(code).catch(() => lost(T("Il PC non risponde.", "The PC does not answer.")));
   if (me) return start();
   lost("");

@@ -27,7 +27,7 @@ static class Settings
 
     /// <summary>Does this text (a title, a path being typed) name one of these files or the settings window?</summary>
     public static bool Named(string text) =>
-        new[] { File1, File2, File3, File4, File5, File6, File7, File8, File9, TitleIt, TitleEn }.Any(n => text.Contains(n, StringComparison.OrdinalIgnoreCase));
+        new[] { File1, File2, File3, File4, File5, File6, File7, File8, File9, Push.FileName, TitleIt, TitleEn }.Any(n => text.Contains(n, StringComparison.OrdinalIgnoreCase));
 
     static JsonObject Read()
     {

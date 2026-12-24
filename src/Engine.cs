@@ -26,6 +26,8 @@ sealed record StepResult(string Line, bool Ok, string Note, double Ms);
 sealed class Engine(IHuman human)
 {
     public readonly Ui Ui = new();
+    /// <summary>The task was asked for from a phone, so nobody may be at the PC.</summary>
+    public bool Far { get; set; }
     public IHuman Human => human;
     readonly object _stopLock = new();
     CancellationTokenSource _stop = new();
@@ -548,6 +550,7 @@ sealed class Engine(IHuman human)
             case "guide": return Guide(c, t);
             case "say": human.Say(c.Text); return "";
             case "remember":
+                if (Far) return "not kept: a request from the phone changes nothing in the memory";
                 if (Memory.Notice(c.Text, Said()) is { Length: > 0 } why) return "not kept: " + why;
                 human.Say(Lang.T("Ricordo: ", "I will remember: ") + c.Text);
                 return "";

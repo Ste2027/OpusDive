@@ -229,6 +229,7 @@ sealed class Host : IHuman
     public bool Confirm(string action, string reason, CancellationToken ct)
     {
         _asking = true;
+        if (_engine?.Far == true) Tell?.Invoke(T("Il PC aspetta un sì", "The PC waits for a yes"), T("È un passo rischioso: si conferma solo al PC, entro un minuto.", "It is a risky step: it can only be allowed at the PC, within a minute."));
         try
         {
             var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -250,13 +251,74 @@ sealed class Host : IHuman
     /// <summary>May the island speak up by itself? Off in tests.</summary>
     public bool Speaks { get; set; }
 
+    /// <summary>Sends a notification to the joined phones: title, text.</summary>
+    public Action<string, string>? Tell { get; private set; }
+    /// <summary>What a phone may ask for; tests ask here without a phone.</summary>
+    public PhoneDesk? Desk { get; private set; }
+
     public void ShowPanel(Agent agent, Engine engine, bool quiet, Action quit)
     {
+        // The phone. Whatever it asks for arrives here on the window's thread, and only when the island is free.
+        PhoneLink link = null!;
+        bool Away() => engine.Untouched > 60000 || Native.FullScreen();
+
+        bool Agree(string name, string digits)
+        {
+            var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            bool free = _app.Dispatcher.Invoke(() =>
+            {
+                if (busyNow() || _island.Now == Island.View.Ask) return false;
+                PhoneLink.Hide();
+                _island.Ask(digits, T("Premi Consenti solo se il telefono mostra le stesse quattro cifre. Potrà avviare giochi e dare richieste a questo PC.", "Press Allow only if the phone shows the same four digits. It will be able to start games and give this PC requests."),
+                    yes => answer.TrySetResult(yes), T($"Collegare il telefono «{name}»?", $"Connect the phone \"{name}\"?"));
+                return true;
+            });
+            bool ok = free && answer.Task.Wait(60000) && answer.Task.Result;
+            if (free) Ui(() =>
+            {
+                _island.Answer(false);
+                if (ok) { Settings.Phone = true; _island.Result(true, T($"Telefono «{name}» collegato. «Scollega il telefono» lo toglie.", $"The phone \"{name}\" is connected. \"Disconnect my phone\" removes it."), ""); } else if (!busyNow()) _island.Close();
+            });
+            return ok;
+        }
+
+        async void Joining(PhoneLink.Wish wish)
+        {
+            if (wish == PhoneLink.Wish.Who)
+            {
+                var all = Phones.All;
+                _island.Result(true, all.Count == 0 ? T("Nessun telefono è collegato.", "No phone is connected.") : string.Join("\n", all.Select(d => $"{d.Name}, {d.Since:d}" + (d.Push != null ? T(", con notifiche", ", with notifications") : ""))), "");
+                return;
+            }
+            if (wish == PhoneLink.Wish.Leave)
+            {
+                _island.Result(true, T("Fatto: nessun telefono può più chiedere qualcosa a questo PC.", "Done: no phone can ask this PC for anything any more."), "");
+                await Task.Run(link.End);
+                return;
+            }
+            _island.Result(true, T("Guardo se Tailscale è collegato…", "Looking for Tailscale…"), "");
+            var (host, why) = await Task.Run(Tailnet.Find);
+            if (busyNow()) return;
+            if (host == null) { _island.Result(false, why, "", stay: true); return; }
+            async void Go()
+            {
+                string wrong = link.Start();
+                if (wrong.Length == 0) wrong = await Task.Run(() => Tailnet.Open(link.Port));
+                if (wrong.Length > 0) { if (Phones.All.Count == 0) link.Stop(); _island.Result(false, wrong, "", stay: true); return; }
+                _island.Close();
+                PhoneLink.Show($"https://{host}/#join={link.Phones.Invite()}");
+            }
+            if (link.Running) { Go(); return; }
+            _island.Ask(host, T("Apro questo indirizzo ai soli dispositivi della tua rete Tailscale. Il nome del PC finisce in un registro pubblico dei certificati; la pagina no.", "This address opens to the devices of your Tailscale network only. The PC's name gets into a public list of certificates; the page does not."),
+                yes => { if (yes) Go(); else _island.Close(); }, T("Aprire la strada per il telefono?", "Open the way for the phone?"));
+        }
+
         var jobs = new Background(Behind);
         var ready = new Queue<Background.Finished>(); // found in the background, not shown yet
         jobs.Done += f => Ui(() =>
         {
             ready.Enqueue(f);
+            if (Away()) Tell?.Invoke(f.Ok ? T("Ricerca finita", "Search done") : T("Ricerca non riuscita", "Search failed"), f.Plain);
             if (!f.Ok) return;
             agent.Recall(f.Job.Request, f.Plain);
             Diary.Keep(new(DateTime.Now, Diary.Found, "", f.Job.Request, f.Plain));
@@ -264,6 +326,7 @@ sealed class Host : IHuman
         _panel = true;
         nint target = 0;
         bool busy = false;
+        bool busyNow() => busy;
         var voice = new Voice();
         Mic? mic = null;
         var pressed = new System.Diagnostics.Stopwatch();
@@ -322,7 +385,15 @@ sealed class Host : IHuman
         int take = 0;            // number of the recording
         const int Slack = 1600;  // 0.1 s: loudness ends a little before or after the word
 
-        async void Go(string request, bool live = false, bool open = false)
+        bool FromPhone(string say)
+        {
+            bool aside = Background.Parse(say, DateTime.Now) != null; // needs neither the mouse nor the island
+            if (busy && !aside || _asking || _catch || mic != null || _island.Now == Island.View.Ask || _island.Now == Island.View.Type && _island.Box.Text.Length > 0) return false;
+            Go(say, phone: true);
+            return true;
+        }
+
+        async void Go(string request, bool live = false, bool open = false, bool phone = false)
         {
             request = request.Trim();
             if (_catch && request.Length == 0) { Leave(); return; }
@@ -336,6 +407,13 @@ sealed class Host : IHuman
                 Attend();
                 return;
             }
+            if (!live && !phone && !busy && PhoneLink.Of(request) is not PhoneLink.Wish.None and var wish)
+            {
+                _island.Box.Clear();
+                if (_island.Window.IsActive && target != 0) Native.Activate(target);
+                Joining(wish);
+                return;
+            }
             // Work in the background needs neither the mouse nor the task that is running now.
             if (!live && jobs.Manage(request, DateTime.Now) is { } behind)
             {
@@ -346,9 +424,11 @@ sealed class Host : IHuman
                 if (_island.Window.IsActive && target != 0) Native.Activate(target);
                 return;
             }
+            if (busy && phone) return;
             agent.OpenMic = open;
             if (busy) { _island.Box.Clear(); Amend(request); return; }
             busy = true;
+            engine.Far = phone;
             Speaker.Hush();
             if (live) agent.Talk();
             _board.Clear();
@@ -364,6 +444,7 @@ sealed class Host : IHuman
             busy = false;
             if (r.Done && r.Summary == Agent.NotForMe) { _island.Close(); _ = Task.Run(() => agent.Warm(Route.Usual)); if (next is { } later) { next = null; Go(later); } return; }
             asked = Environment.TickCount64;
+            if (phone || r.Ms > 20000 && Away()) Tell?.Invoke(r.Done ? T("Fatto", "Done") : T("Non riuscito", "Failed"), r.Summary);
             string said = _island.Said;
             bool typing = _catch && _island.Box.Text.Length > 0;
             _catch = false;
@@ -617,6 +698,7 @@ sealed class Host : IHuman
             var waiting = new Queue<(Events.Rule Rule, List<string> Files, DateTime Since)>();
             long look = Environment.TickCount64 + 120_000; // when to see whether something is worth saying
             bool hinted = false;
+            string told = ""; // the reminder the phone has got already
             bool own = false; // the last task came from an event: what is new now is its doing
             if (quiet) foreach (var r in Events.All.Where(r => r.Kind == "signin")) waiting.Enqueue((r, [], DateTime.Now));
             // An empty text field that nobody has touched for a minute is only a field left open.
@@ -628,6 +710,8 @@ sealed class Host : IHuman
                 try
                 {
                     var now = DateTime.Now;
+                    // The phone hears of it at once, also while the PC is locked or a task runs.
+                    if (link.Running && Later.Due(now) is { Remind: true } bell && told != $"{bell.At:O}{bell.What}") { told = $"{bell.At:O}{bell.What}"; link.Tell(T("Promemoria", "Reminder"), Later.Words(bell, now)); }
                     if (busy || Native.Locked) continue;
                     if (Events.All is { Count: > 0 } rules)
                     {
@@ -703,6 +787,11 @@ sealed class Host : IHuman
                 Go(what);
             }
         }
+        Desk = new PhoneDesk(() => { var s = _island.Seen; return new(busyNow(), _asking, s.Title, s.Step, s.Last, s.Ok, s.Count); }, say => _app.Dispatcher.Invoke(() => FromPhone(say)), () => engine.Stop(T("fermato dal telefono", "stopped from the phone")));
+        link = new PhoneLink(Desk, Agree);
+        Desk.Notify = link.Phones.Notify;
+        Tell = link.Tell;
+        if (Speaks && Settings.Phone && Phones.All.Count > 0 && link.Start() is { Length: > 0 } wrong) Console.Error.WriteLine("phone: " + wrong);
         Clock();
 
         _island.Submit += text => Go(text);
@@ -712,7 +801,7 @@ sealed class Host : IHuman
         ToggleOpen = SwitchOpen;
         _island.SettingsClicked += () => { Leave(); SettingsWindow.Show(ChangeKeys, Attend); };
         _island.Cancel += Leave;
-        _island.Quit += () => { ear?.Dispose(); ear = null; jobs.Stop(); engine.Stop(T("chiuso", "closed")); Drop(); quit(); };
+        _island.Quit += () => { ear?.Dispose(); ear = null; jobs.Stop(); link.Dispose(); PhoneLink.Hide(); engine.Stop(T("chiuso", "closed")); Drop(); quit(); };
         _island.ListenStop += async () => { if (!pressed.IsRunning) await Hear(); };
         // Start the likely model while the user is still typing.
         string warmed = Route.Usual.Label;

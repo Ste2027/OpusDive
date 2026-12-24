@@ -42,3 +42,5 @@ main{flex:1;overflow-y:auto;padding:4px 16px 16px;outline:0}
 #send{background:var(--clay);color:#1b1a18;font-weight:600;border-radius:14px;padding:0 18px;min-height:48px}
 @media(min-width:620px){.grid{grid-template-columns:repeat(4,1fr)}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.plain{background:none;color:var(--soft);text-decoration:underline;min-height:44px;margin-top:10px;width:100%}
+.grid+.wide{margin-top:14px}

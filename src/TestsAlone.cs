@@ -234,8 +234,8 @@ static partial class Tests
         string code = phones.Invite();
         Check("a phone joins with the code and a yes", phones.Join(code, pub64, "Pixel <b>", Agree) is { } id0 && id0 == Phones.All.Single().Id && shown == $"Pixel b {Phones.Digits(code, pub)}", shown);
         Check("a code works once", phones.Join(code, pub64, "x", Agree) == null);
-        code = phones.Invite(); time = time.AddMinutes(3);
-        Check("a code ends after two minutes", phones.Join(code, pub64, "x", Agree) == null && !phones.Inviting);
+        code = phones.Invite(); time = time.AddMinutes(6);
+        Check("a code ends after five minutes", phones.Join(code, pub64, "x", Agree) == null && !phones.Inviting);
         code = phones.Invite();
         for (int i = 0; i < 5; i++) phones.Join("0000", pub64, "x", Agree);
         Check("guessing ends the code", phones.Join(code, pub64, "x", Agree) == null);
@@ -303,6 +303,20 @@ static partial class Tests
         phones.Remove(id);
         Check("a removed phone is out at once", (await Call("GET", "/state")).Status == 401);
         Check("QR: error words as in the standard's example", Qr.Correct([32, 91, 11, 120, 209, 114, 220, 77, 67, 64, 236, 17, 236, 17, 236, 17], 10).SequenceEqual(new byte[] { 196, 35, 39, 119, 235, 215, 231, 226, 93, 23 }));
+        static byte[] U(string s) => System.Buffers.Text.Base64Url.DecodeFromChars(s);
+        const string Mine = "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8", Phone = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4";
+        Check("a notification is sealed as in RFC 8291", System.Buffers.Text.Base64Url.EncodeToString(Push.Seal(System.Text.Encoding.UTF8.GetBytes("When I grow up, I want to be a watermelon"), U(Mine), U("yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw"), U(Phone), U("BTBZMqHH6r4Tts7J_aSIgg"), U("DGv6ra1nlYgDCS1FRnbzlw")))
+            == "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN");
+        Push.Address To(string url) => new(url, Phone, "BTBZMqHH6r4Tts7J_aSIgg");
+        Check("notifications go to the known services only", Push.Good(To("https://fcm.googleapis.com/fcm/send/x")) && Push.Good(To("https://web.push.apple.com/x")) && new[] { "https://192.168.1.1/x", "http://fcm.googleapis.com/x", "https://fcm.googleapis.com.evil.it/x", "https://fcm.googleapis.com:8443/x", "https://a@fcm.googleapis.com/x", "https://evilpush.apple.com.it/x", "file:///c:/x", "" }.All(u => !Push.Good(To(u))) && !Push.Good(new("https://fcm.googleapis.com/x", "AAAA", "AAAA")));
+        string made = Push.PublicKey;
+        var letter = Push.Letter(To("https://fcm.googleapis.com/fcm/send/x"), "Promemoria", "la pizza SEGRETA", DateTimeOffset.UtcNow);
+        string sealedText = System.Text.Encoding.Latin1.GetString(await letter.Content!.ReadAsByteArrayAsync());
+        Check("the key for notifications stays and is not readable on the disk", made == Push.PublicKey && U(made).Length == 65 && !sealedText.Contains("SEGRETA") && letter.Headers.Contains("Authorization") && Settings.Named(Push.FileName));
+        Check("joining a phone in words", PhoneLink.Of("Collega il telefono.") == PhoneLink.Wish.Join && PhoneLink.Of("ok Claude, connetti il mio iPhone al PC") == PhoneLink.Wish.Join && PhoneLink.Of("connect my phone") == PhoneLink.Wish.Join && PhoneLink.Of("Scollega il telefono") == PhoneLink.Wish.Leave && PhoneLink.Of("disconnect my phone") == PhoneLink.Wish.Leave && PhoneLink.Of("quali telefoni sono collegati?") == PhoneLink.Wish.Who
+            && new[] { "collega il telefono alla stampante", "cerca un telefono", "collega Spotify", "scollega le cuffie", "chiama il telefono" }.All(x => PhoneLink.Of(x) == PhoneLink.Wish.None));
+        Check("Tailscale's address is taken only when free", Tailnet.Ours("", 47113) == false && Tailnet.Ours("{}", 47113) == false && Tailnet.Ours("{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"p.t.ts.net:443\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:47113\"}}}}}", 47113) == true
+            && Tailnet.Ours("{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"p.t.ts.net:443\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:3000\"}}}}}", 47113) == null && Tailnet.Ours("{\"AllowFunnel\":{\"p.t.ts.net:443\":true}}", 47113) == null && Tailnet.Ours("x", 47113) == null);
         Check("Tailscale's answers", Tailnet.Read("{\"BackendState\":\"Running\",\"Self\":{\"DNSName\":\"pc.tail1.ts.net.\"}}").Host == "pc.tail1.ts.net" && Tailnet.Read("{\"BackendState\":\"NoState\"}") is { Host: null, Why.Length: > 0 } && Tailnet.Read("x").Host == null && Tailnet.Read("{\"BackendState\":\"Running\",\"Self\":{\"DNSName\":\"evil.example\"}}").Host == null);
         Check("steam's files are read", SteamGames.Read("\"AppState\"\n{\n\t\"appid\"\t\t\"1118200\"\n\t\"name\"\t\t\"People Playground\"\n\t\"StateFlags\"\t\t\"4\"\n}") is { Id: "1118200", Name: "People Playground" }
             && SteamGames.Read("\"appid\" \"228980\"\n\"name\" \"Steamworks Common Redistributables\"\n\"StateFlags\" \"4\"") == null && SteamGames.Read("\"appid\" \"5\"\n\"name\" \"Half\"\n\"StateFlags\" \"1026\"") == null);
