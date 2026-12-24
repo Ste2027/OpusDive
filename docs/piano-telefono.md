@@ -1,6 +1,6 @@
 # App per il telefono
 
-Costruita il 24 dicembre 2026, spenta finché non si collega un telefono. **Mai provata con un telefono vero né attraverso Tailscale.** Lo studio precedente (pagina sulla rete di casa in HTTP) è stato scartato: chi può modificare il traffico poteva cambiare la pagina e rubare la chiave.
+Costruita il 24 dicembre 2026, spenta finché non si collega un telefono. Il collegamento attraverso Tailscale funziona su un Samsung S23 Ultra con Chrome; notifiche e compiti veri dal telefono sono da provare. Lo studio precedente (pagina sulla rete di casa in HTTP) è stato scartato: chi può modificare il traffico poteva cambiare la pagina e rubare la chiave.
 
 ## Come si collega
 
@@ -39,7 +39,6 @@ Con l'HTTPS di Tailscale il nome del PC finisce nel registro pubblico dei certif
 
 ## Da provare
 
-- Un telefono vero: codice QR, tessere, notifiche con app chiusa. Prima prova su Android, con Chrome.
-- `tailscale serve` su questo PC: il programma c'è, l'accesso no.
+- Dal telefono vero: notifiche con app chiusa e compiti. iPhone mai provato.
 - Il contatto dichiarato ad Apple e Google è un indirizzo generico: Apple potrebbe rifiutarlo.
 - Spotify: playlist e ricerca dentro l'app richiedono un'app registrata e Premium. Per ora si scrive cosa ascoltare.

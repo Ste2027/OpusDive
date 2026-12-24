@@ -102,6 +102,8 @@ sealed class PhoneDesk(Func<PhoneDesk.Now> now, Func<string, bool> ask, Action s
                 return await Task.Run(() => PhoneServer.Reply.Json(Told(AppSound.Song())));
             case ("GET", var p) when p.StartsWith("/cover/"):
                 return await Task.Run(() => SteamGames.Cover(p[7..]) is { } jpg ? new PhoneServer.Reply(200, "image/jpeg", jpg) : PhoneServer.Reply.None(404));
+            case ("GET", var p) when p.StartsWith("/icon/"):
+                return await Task.Run(() => AppIcon.Of(p[6..]) is { } png ? new PhoneServer.Reply(200, "image/png", png) : PhoneServer.Reply.None(404));
             case ("GET", "/push"):
                 return PhoneServer.Reply.Json(new JsonObject { ["key"] = Push.PublicKey, ["on"] = r.Device.Push != null });
             case ("POST", "/push"):

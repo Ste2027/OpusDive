@@ -71,19 +71,25 @@ const SVG = {
   bell: "M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 21h4",
   search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l5 5",
 };
-function tile(icon, name, sub, act) {
+// The programs' own icons, as they are on the PC; until one is here, and where there is none, the drawing stays.
+const icons = new Map();
+function tile(icon, name, sub, act, app) {
   const box = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS("http://www.w3.org/2000/svg", "path");
   box.setAttribute("viewBox", "0 0 24 24"); box.setAttribute("aria-hidden", "true"); p.setAttribute("d", SVG[icon]); box.append(p);
-  return el("button", { className: "tile", onclick: act }, box, el("span", {}, el("b", { textContent: name }), el("small", { textContent: sub })));
+  const show = url => { if (url) box.replaceWith(el("img", { src: url, alt: "" })); };
+  const b = el("button", { className: "tile", onclick: act }, box, el("span", {}, el("b", { textContent: name }), el("small", { textContent: sub })));
+  if (app && !icons.has(app)) icons.set(app, call("GET", "/icon/" + app).then(async r => r.ok ? URL.createObjectURL(await r.blob()) : null).catch(() => { icons.delete(app); return null; }));
+  if (app) icons.get(app).then(show);
+  return b;
 }
 
 // ---- pages
 let tiles = { games: [], routines: [], later: [] };
 function home() {
   page(tiles.pc || "OpusDive", [el("div", { className: "grid" },
-    tile("music", "Spotify", T("Cosa vuoi ascoltare?", "What do you want to hear?"), music),
-    tile("game", "Steam", T(`${tiles.games.length} giochi`, `${tiles.games.length} games`), steam),
-    tile("cube", "Minecraft", T("Cosa vuoi fare?", "What do you want to do?"), minecraft),
+    tile("music", "Spotify", T("Cosa vuoi ascoltare?", "What do you want to hear?"), music, "spotify"),
+    tile("game", "Steam", T(`${tiles.games.length} giochi`, `${tiles.games.length} games`), steam, "steam"),
+    tile("cube", "Minecraft", T("Cosa vuoi fare?", "What do you want to do?"), minecraft, "minecraft"),
     tile("steps", T("Routine", "Routines"), T(`${tiles.routines.length} salvate`, `${tiles.routines.length} saved`), routines),
     tile("bell", T("Promemoria", "Reminders"), T(`${tiles.later.length} in arrivo`, `${tiles.later.length} coming up`), later),
     tile("search", T("Ricerca", "Search"), T("In sottofondo", "In the background"), search)),

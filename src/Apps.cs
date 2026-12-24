@@ -38,6 +38,9 @@ static class Apps
         return done.Task;
     }
 
+    /// <summary>Everything with just this name; a program comes before a page of the browser that is called the same.</summary>
+    public static IEnumerable<string> Named(string name) => Index.Result.Where(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).OrderBy(a => a.Id.Contains("._crx_")).Select(a => a.Id);
+
     public static (string Name, string Id)? Match(string wanted, bool exact = false)
     {
         var all = Index.Result;
