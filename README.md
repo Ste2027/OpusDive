@@ -67,7 +67,7 @@ For voice, hold `Ctrl+Space`: the first time it asks to download the speech mode
 - "Save this as *work*" keeps the last finished request as a routine. "Do *work*" repeats it. "Which routines do I have?" and "delete the routine *work*" manage them.
 - **"Watch how I do it":** do something once by hand, then say "done". It lists the steps it saw. "Save this as *invoice*, the customer changes" keeps them, and "do *invoice* for Rossi" repeats them with the new name. While it watches, a red dot stays on the island; `Esc` ends it, and so do ten minutes.
 - **At a set time:** "Tidy my downloads every Friday at 6 pm". "Which schedules do I have?" and "remove the schedule ..." manage them.
-- **When something happens:** "When a PDF arrives in Downloads, move it to Study". It knows new files in a folder, an app being opened, and signing in to Windows. "Which events do I have?" lists them.
+- **When something happens:** "When a PDF arrives in Downloads, move it to Study". It knows new files in a folder, an app being opened, and signing in to Windows. "Which events do I have?" lists them. A program that arrives this way is never opened by itself.
 - Both work while the island is running. They wait until you have left the PC alone, show ten seconds of warning (`Esc` skips), ask before risky steps as always, and do not start on a locked PC or above 90% of the plan's 5-hour limit. A schedule that was missed asks you first.
 - "How much have I used?" shows how much of your Claude plan is gone, for the 5 hours and the week. At 80% it says so by itself.
 - `opusdive.exe block "My Bank"` adds an app or site name that Claude can neither see nor use, `unblock` removes it, `block` alone lists them.
