@@ -252,14 +252,14 @@ static unsafe class Native
         return true;
     }
 
-    [DllImport("user32.dll")] static extern short VkKeyScanExW(char c, nint layout);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern short VkKeyScanExW(char c, nint layout);
 
     /// <summary>The keys for a letter on this keyboard, Shift, Ctrl and Alt first. Null when no key makes it.</summary>
-    internal static ushort[]? KeysOf(char c, nint layout)
+    internal static ushort[]? KeysOf(char c, nint layout = 0)
     {
         if (c == '\n') return [0x0D];
         if (c == '\t') return [0x09];
-        short k = VkKeyScanExW(c, layout);
+        short k = VkKeyScanExW(c, layout == 0 ? GetKeyboardLayout(0) : layout);
         if (k == -1) return null;
         int with = k >> 8 & 255;
         List<ushort> keys = [];
