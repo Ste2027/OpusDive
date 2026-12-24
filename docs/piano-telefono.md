@@ -66,3 +66,18 @@ Spento all'inizio. Quando è acceso, l'isola mostra un segno.
 
 1. Va bene solo in casa e solo con le routine salvate?
 2. Va bene il rischio dell'HTTP descritto sopra, oppure meglio HTTPS con l'avviso da accettare una volta?
+
+## Idea dell'utente per il prototipo (24 dicembre 2026)
+
+Un'app con una grafica curata, a pulsanti grandi con le icone dei programmi, come uno Stream Deck. Toccando un'icona non si apre solo il programma: OpusDive chiede che cosa fare.
+
+| Tocco | Che cosa mostra | Poi |
+|---|---|---|
+| Spotify | "Che cosa vuoi ascoltare?" con le scelte | Il PC fa partire la musica |
+| Steam | "Che gioco vuoi?" con la libreria | Il PC avvia il gioco |
+| Minecraft | "Che cosa vuoi fare?" con testo libero, per esempio "batti il gioco" | OpusDive gioca |
+
+- **Notifiche sul telefono:** promemoria, routine finite e altro.
+- **Pulsanti rapidi:** pausa, brano successivo, volume.
+
+Da risolvere prima di costruirla: le richieste libere dal telefono erano escluse per sicurezza, quindi servono un collegamento cifrato e conferme sul PC per i passi rischiosi. Le notifiche fuori dalla pagina aperta richiedono un'app vera o un servizio in mezzo.

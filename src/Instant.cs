@@ -30,6 +30,38 @@ static partial class Instant
     private static partial Regex OpenApp();
     [GeneratedRegex(@"^((metti|imposta|porta|alza|abbassa|set|turn) )?((il|the) )?volume (al|a|to) (?<to>\d{1,3}|metà|meta|half|massimo|max|maximum|full|minimo|minimum) ?(%|per ?cento|percent)?$", RegexOptions.IgnoreCase)]
     private static partial Regex Loudness();
+    const string The = "(l'|il |lo |la |i |gli |le |the |di |del |dell'|dello |della |a |ad |al |allo |alla |of |for )*";
+    [GeneratedRegex(@"^(metti|imposta|porta|alza|abbassa|set|turn( down| up)?) (il |the )?(volume |audio )?" + The + @"(?<app>.+?) (al|a|to|at) (?<to>\d{1,3}) ?(%|per ?cento|percent)?$|^(il |the )?volume " + The + @"(?<app>.+?) (al|a|to|at) (?<to>\d{1,3}) ?(%|per ?cento|percent)?$", RegexOptions.IgnoreCase)]
+    private static partial Regex AppTo();
+    [GeneratedRegex(@"^(?<down>abbassa|turn down|lower)( di)?( un po'?| a bit)? (il volume |l'audio |the volume )?" + The + @"(?<app>.+?)( un po'?| a bit)?$|^(alza|turn up|raise)( un po'?| a bit)? (il volume |l'audio |the volume )?" + The + @"(?<app>.+?)( un po'?| a bit)?$", RegexOptions.IgnoreCase)]
+    private static partial Regex AppStep();
+    [GeneratedRegex(@"^(?<on>togli il muto|smuta|riattiva( l'audio| il volume)?|riaccendi l'audio|unmute) " + The + @"(?<app>.+)$|^(muta|silenzia|zittisci|togli l'audio|spegni l'audio|mute) " + The + @"(?<app>.+)$", RegexOptions.IgnoreCase)]
+    private static partial Regex AppMute();
+    [GeneratedRegex(@"^(che|quale|qual è la|what|which) (canzone|brano|musica|traccia|song|track|music)( è| e'| sta suonando| c'è| is (this|it|playing))?( questa| adesso| ora| now)*$|^(cosa|che cosa) sta suonando( ora| adesso)?$|^what('s| is) playing( now)?$", RegexOptions.IgnoreCase)]
+    private static partial Regex Playing();
+    [GeneratedRegex(@"^(?<stop>ferma|metti in pausa|pausa|stoppa|pause|stop)( la| the)? (musica|canzone|music|song)$|^(riprendi|fai ripartire|resume|play)( la| the)? (musica|canzone|music|song)$", RegexOptions.IgnoreCase)]
+    private static partial Regex Music();
+
+    /// <summary>Is this the name of a program? Only then "turn X down" is about sound. Replaced in the checks.</summary>
+    internal static Func<string, bool> IsApp = name => AppSound.Get(name) != null || Apps.Match(name, exact: true) != null;
+
+    /// <summary>One program's loudness and the music, without leaving the window in front.</summary>
+    static string? Sounds(string s)
+    {
+        if (Playing().IsMatch(s)) return "song";
+        if (Music().Match(s) is { Success: true } m) return m.Groups["stop"].Success ? "song pause" : "song play";
+        string? Line(Match hit, string how)
+        {
+            string app = hit.Groups["app"].Value.Trim().Replace("\"", "");
+            if (app.Length < 2 || Regex.IsMatch(app, "^(volume|audio|musica|music|tutto|everything|all|pc|computer)$", RegexOptions.IgnoreCase)) return null;
+            try { return IsApp(app) ? $"volume {how} \"{app}\"" : null; } catch (System.Runtime.InteropServices.COMException) { return null; }
+        }
+        if (AppTo().Match(s) is { Success: true } to) return int.Parse(to.Groups["to"].Value) <= 100 ? Line(to, to.Groups["to"].Value) : null;
+        if (AppMute().Match(s) is { Success: true } off) return Line(off, off.Groups["on"].Success ? "unmute" : "mute");
+        if (AppStep().Match(s) is { Success: true } step) return Line(step, step.Groups["down"].Success ? "-20" : "+20");
+        return null;
+    }
+
     [GeneratedRegex(@"^(premi|press) (?<k>(ctrl|alt|shift|win)(\+\w+)+|f\d+|esc|tab)$", RegexOptions.IgnoreCase)]
     private static partial Regex PressKey();
 
@@ -48,6 +80,7 @@ static partial class Instant
             int level = to is "metà" or "meta" or "half" ? 50 : to is "massimo" or "max" or "full" or "maximum" ? 100 : to is "minimo" or "minimum" ? 5 : int.Parse(to);
             if (level <= 100) return $"volume {level}";
         }
+        if (Sounds(s) is { } sound) return sound;
         var k = PressKey().Match(s);
         if (k.Success) return "key " + k.Groups["k"].Value;
         var m = OpenApp().Match(s);

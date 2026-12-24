@@ -270,6 +270,18 @@ sealed class Host : IHuman
         void Amend(string said)
         {
             if (Instant.IsStop(said)) { engine.Stop(T("fermato dall'utente", "stopped by the user")); _island.Back(); }
+            else if (Instant.Match(said) is { } line && Parser.Parse(line, out _) is { Verb: "volume" or "song" } sound)
+            {
+                // "Turn Spotify down" while it plays a game is no correction: the task goes on.
+                _island.Back();
+                Task.Run(() =>
+                {
+                    string heard;
+                    try { if (Engine.Sounds(sound) is { } note) heard = note; else { Sound.Level = sound.Count; heard = Plain.Describe(sound); } }
+                    catch (InvalidOperationException e) { heard = e.Message; }
+                    Ui(() => _island.Say(heard));
+                });
+            }
             else
             {
                 if (!agent.Correct(said)) next = said;

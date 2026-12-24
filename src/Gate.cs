@@ -23,6 +23,11 @@ static partial class Gate
     [GeneratedRegex(@"whatsapp|telegram|messenger|gmail|outlook|discord|slack|teams|posta in arrivo|inbox|instagram|/ X\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ChatTitle();
 
+    [GeneratedRegex(@"\b(invia\w*|send|pubblica\w*|publish|posta|post|rispondi|reply|tweet|condividi|share)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Sending();
+    /// <summary>A button that sends what stands in a field.</summary>
+    public static bool Sends(string name) => Sending().IsMatch(name);
+
     public static (Verdict Verdict, string Reason) Check(Command c, Element? target, string process, string title, bool secretFocus)
     {
         if (!c.Mutates) return (Verdict.Allow, "");

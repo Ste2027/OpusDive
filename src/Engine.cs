@@ -303,10 +303,25 @@ sealed class Engine(IHuman human)
             if (verdict == Verdict.Confirm)
             {
                 if (Talking()) return End(false, Later);
-                if (!human.Confirm(Plain.Describe(c, _ => judged?.Name) + (c.Verb is "type" or "set" ? ":\n" + c.Text : ""), reason, Token)) return End(false, "the user said no");
+                // The person must see what goes out and where. What they approved is what runs: anything else is asked about again.
+                string where = Proof.Calm(Native.Title(hit));
+                bool goes = c.Verb == "type" && target == null || c.Verb == "key" || target != null && c.Verb is "press" or "click" && Gate.Sends(target.Name);
+                var draft = goes ? Proof.Draft() : ("", null);
+                if (!human.Confirm(Question(c, judged?.Name, where, goes, draft), reason, Token)) return End(false, "the user said no");
                 if (!Native.Activate(front)) return End(false, "the window went away while asking");
+                if (Proof.Calm(Native.Title(hit)) != where) return End(false, "the window changed while the user was asked, so nothing was sent: look again");
+                if (draft.Text != null)
+                {
+                    bool same = false;
+                    for (int i = 0; i < 12 && !(same = Proof.Draft().Text == draft.Text); i++) Token.WaitHandle.WaitOne(40); // the field takes a moment to get the keyboard back
+                    if (!same) return End(false, "the text in the field changed while the user was asked, so nothing was sent: look again");
+                }
             }
 
+            // Nothing done here opened another program, and yet one is in front: what is typed now would go there.
+            if (c.Verb == "type" && target == null && !Game && _verbBefore is "type" or "set" && _frontBefore != 0 && front != _frontBefore && Native.IsWindowVisible(_frontBefore) && Native.ProcessName(front) != Native.ProcessName(_frontBefore))
+                return End(false, $"another program came to the front (\"{(Blocked.Is(front) ? "" : Native.Title(front))}\"), so nothing was typed: focus the right window first");
+            if (c.Mutates) (_frontBefore, _verbBefore) = (c.Verb is "open" or "url" or "focus" || c.Verb == "key" && c.Keys.Any(k => k is 0x5B or 0x12 or 0xA4) ? 0 : front, c.Verb);
             if (c.Mutates) Mark();
             if (Game && c.Mutates) (_beforeMove, _lastMove, _dull) = (Small(), c.Raw.Length > 60 ? c.Raw[..60] : c.Raw, "");
             _acting = c.Mutates && c.Verb is not ("open" or "url"); // waiting for an app is no reason to stop when the mouse moves
@@ -333,6 +348,18 @@ sealed class Engine(IHuman human)
             return End(false, e.Message);
         }
         finally { _acting = false; }
+    }
+
+    /// <summary>What the person is asked: the step, the window, the field and the words that go out.</summary>
+    internal static string Question(Command c, string? on, string window, bool goes, (string Field, string? Text) draft)
+    {
+        var q = new System.Text.StringBuilder(Plain.Describe(c, _ => on));
+        if (window.Length > 0) q.Append(Lang.T("\nFinestra: ", "\nWindow: ")).Append(window.Length > 90 ? window[..90] + "…" : window);
+        if (goes && draft.Field.Length > 0) q.Append(Lang.T("\nCampo: ", "\nField: ")).Append(draft.Field.Length > 90 ? draft.Field[..90] + "…" : draft.Field);
+        string? text = c.Verb == "set" ? c.Text : c.Verb == "type" ? draft.Text + c.Text : draft.Text;
+        if (!string.IsNullOrWhiteSpace(text)) q.Append(Lang.T("\nTesto: ", "\nText: ")).Append('«').Append(text.Trim()).Append('»');
+        else if (goes && text == null) q.Append(Lang.T("\nIl testo non si può leggere da qui: controllalo nella finestra.", "\nThe text cannot be read from here: check it in the window."));
+        return q.ToString();
     }
 
     /// <summary>A new window shows up before it accepts keys: wait until its content is there and stops growing.</summary>
@@ -381,6 +408,9 @@ sealed class Engine(IHuman human)
         return e with { Name = name.Length > 0 ? name : e.Name, Enabled = now.IsEnabled, Secret = now.IsPassword, Box = new Native.RECT { L = (int)r.Left, T = (int)r.Top, R = (int)r.Right, B = (int)r.Bottom } };
     }
 
+    /// <summary>Loudness of one program and the music: needs no window, so it also runs beside a task. Null for any other command.</summary>
+    public static string? Sounds(Command c) => c.Verb == "song" ? AppSound.Song(c.Kind) : c.Verb == "volume" && c.Text.Length > 0 ? AppSound.Set(c.Text, c.Kind) : null;
+
     string Do(Command c, Element? t)
     {
         switch (c.Verb)
@@ -407,20 +437,27 @@ sealed class Engine(IHuman human)
                 return "";
             case "type":
                 if (t != null) { Aim(t.Center.X, t.Center.Y); FocusOn(t); }
+                nint into = Native.GetForegroundWindow();
+                bool sends = c.Text.EndsWith('\n'); // Enter may close the window or empty the field
+                bool field = Game || !sends || Proof.Field(0) != null;
                 Native.Type(c.Text, Hands);
                 if (Hands.IsCancellationRequested) return "cut short: the user took the mouse, check how much of the text is there";
                 if (Game) return "";
+                if (sends) { if (!field) Doubtful("It cannot be told whether the text went into a field"); return ""; }
+                if (Native.GetForegroundWindow() is var after && after != into)
+                    throw new InvalidOperationException($"another window came to the front while typing (\"{(Blocked.Is(after) ? "" : Native.Title(after))}\"): look where the text went and put it right");
                 string wrong = Misread(c.Text);
-                if (wrong != Holes) return wrong;
+                if (wrong == Unread) { Doubtful("It cannot be told whether the typed text arrived"); return ""; }
+                if (wrong != Holes) return wrong.Length > 0 ? Doubtful(wrong) : "";
                 // Nothing but a part of this text is in the field: write it again. Not with a line break, which may send something.
                 if (!c.Text.Contains('\n') && !Hands.IsCancellationRequested)
                 {
                     Hands.WaitHandle.WaitOne(150);
                     Native.Chord([0xA2, 'A']);
                     Native.Type(c.Text, Hands);
-                    if ((wrong = Misread(c.Text)) != Holes) return wrong;
+                    if ((wrong = Misread(c.Text)) != Holes) return wrong is "" or Unread ? "" : Doubtful(wrong);
                 }
-                return "letters are missing in the field, check it";
+                return Doubtful("letters are missing in the field, check it");
             case "set": return Set(t!, c.Text);
             case "key" when Saves(c.Keys, Native.ProcessName(Native.GetForegroundWindow())): if (!Ui.Invoke(Native.GetForegroundWindow(), "FileSave")) Native.Chord([0xA0, 0x7B]); return "";
             case "key": if (c.Count > 1 || Game) Native.Hold(c.Keys, Math.Max(c.Count, 40), Brief); else Native.Chord(c.Keys); return Cut(c.Count > 1);
@@ -473,6 +510,7 @@ sealed class Engine(IHuman human)
                 }
                 if (Cut(true) is { Length: > 0 } cut) return cut;
                 throw new TimeoutException("the text did not appear within 8 s");
+            case "volume" or "song" when Sounds(c) is { } heard: return heard;
             case "volume": int was = Sound.Level; Sound.Level = c.Count; return $"it was {was}";
             case "countdown": return Countdown(c.Count);
             case "study":
@@ -648,24 +686,41 @@ sealed class Engine(IHuman human)
         if (want.Length == 0) return "";
         for (int i = 0; i < 6; i++)
         {
-            try
-            {
-                if (AutomationElement.FocusedElement is not { } f || f.Current.IsPassword || !f.TryGetCurrentPattern(ValuePattern.Pattern, out object p)) return "";
-                have = Flat(((ValuePattern)p).Current.Value ?? "");
-            }
-            catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException or TimeoutException) { return ""; }
-            if (whole ? have == want : have.Contains(want, StringComparison.Ordinal)) return "";
+            if (Proof.Field(text.Length) is not { } field) return Unread;
+            if (!whole && Proof.Holds(field, text)) return "";
+            have = Flat(field);
+            if (whole && have == want) return "";
             Thread.Sleep(i == 0 ? 10 : 50); // the app may still be working through the keys
         }
         if (whole && have.Length > 0) return $"the field now shows \"{(have.Length > 60 ? have[..60] + "…" : have)}\"";
         if (want.Length >= 4 && have.Length > 0 && have.Length < want.Length && Part(have, want)) return Holes;
         // Fields that show something quite different (formatting, completion) are not typing errors.
-        if (have.Length < want.Length / 2 || want.Length < 8) return "";
+        if (have.Length < want.Length / 2 || want.Length < 8) return Unread;
         int at = 0; while (at < have.Length && at < want.Length && have[at] == want[at]) at++;
-        return at == 0 ? "" : $"check the field: from character {at + 1} on (spaces not counted) it does not hold what you typed";
+        return at == 0 ? Unread : $"check the field: from character {at + 1} on (spaces not counted) it does not hold what you typed";
     }
 
     const string Holes = "holes";
+    /// <summary>Nobody can tell whether the text arrived. No error, but Claude has to look before it says done.</summary>
+    const string Unread = "unread";
+
+    /// <summary>What Claude has not seen yet and must not call done.</summary>
+    readonly List<string> _doubts = [];
+    nint _frontBefore; string _verbBefore = "";
+
+    string Doubtful(string what) { lock (_doubts) if (_doubts.Count < 6) _doubts.Add(what); return what; }
+
+    /// <summary>Claude is about to see the screen as it is now: older doubts are over.</summary>
+    public void Seen() { lock (_doubts) _doubts.Clear(); (_frontBefore, _verbBefore) = (0, ""); }
+
+    /// <summary>Why "done" may be wrong, or "" when nothing speaks against it.</summary>
+    public string Doubt()
+    {
+        nint now = Native.GetForegroundWindow();
+        string late = !Blocked.Is(now) && Proof.Intruder(_frontBefore, now, Native.GetWindow(now, 4), Native.ProcessName(now) == Native.ProcessName(_frontBefore), Native.IsWindowVisible(_frontBefore) && !Native.IsIconic(_frontBefore))
+            ? $"The window \"{Native.Title(now)}\" has come to the front. " : "";
+        lock (_doubts) return late + string.Concat(_doubts.Select(d => d + ". "));
+    }
     /// <summary>All of `have` stands in `want` in the same order, beginning with the same letter: the rest got lost.</summary>
     internal static bool Part(string have, string want)
     {
@@ -951,7 +1006,9 @@ sealed class Engine(IHuman human)
         FocusOn(t);
         Native.Chord([0xA2, 'A']);
         if (text.Length == 0) Native.Chord([0x2E]); else Native.Type(text);
-        return Misread(text, whole: true) is { Length: > 0 } note ? note : "typed";
+        string note = Misread(text, whole: true);
+        if (note == Unread) Doubtful("It cannot be told whether the typed text arrived");
+        return note is "" or Unread ? "typed" : Doubtful(note);
     }
 
     string Open(string name)

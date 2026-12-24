@@ -94,7 +94,8 @@ sealed class FakeHuman(bool answer) : IHuman
 {
     public List<string> Asked { get; } = [];
     public List<string> Said { get; } = [];
-    public bool Confirm(string action, string reason, CancellationToken ct) { Asked.Add(action); return answer; }
+    public bool Confirm(string action, string reason, CancellationToken ct) { Asked.Add(action); Meanwhile?.Invoke(); return answer; }
+    public Action? Meanwhile { get; set; }
     public void Pointer(int x, int y) { }
     public void Status(string text) { }
     public void Say(string text) => Said.Add(text);
@@ -435,6 +436,38 @@ static class Tests
 
         Check("the volume by number", Instant.Match("metti il volume a metà") == "volume 50" && Instant.Match("volume al 30%") == "volume 30" && Instant.Match("alza il volume al massimo") == "volume 100" && Instant.Match("volume a 300") == null
             && Parser.Parse("volume 50", out _) is { Count: 50 } && Parser.Parse("volume 101", out _) == null && Parser.Parse("volume", out _) == null);
+        foreach (string yes in new[] { "continua", "Ok, continua pure.", "riprendi il lavoro", "riprendi da dove eri rimasto", "continue where you left off", "resume" }) Check("asked to go on: " + yes, Unfinished.Asks(yes));
+        foreach (string no in new[] { "continua a leggere la pagina", "riprendi la musica", "vai avanti", "finisci il livello" }) Check("not asked to go on: " + no, !Unfinished.Asks(no));
+        Check("typed words are not kept for later", Unfinished.Bare("type \"password mia\"") == "type (12 characters)" && Unfinished.Bare("set \"Note\" \"segreto\"  # in word, edit") == "set \"Note\" (7 characters)  # in word, edit"
+            && Unfinished.Bare("type \"Note\" \"segreto\"") == "type \"Note\" (7 characters)" && Unfinished.Bare("press \"Invia\"  # in x, button") == "press \"Invia\"  # in x, button", Unfinished.Bare("type \"Note\" \"segreto\"") + " | " + Unfinished.Bare("set \"Note\" \"segreto\"  # in word, edit"));
+        string unfinished = Unfinished.File;
+        Unfinished.File = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "opusdive-test-" + Guid.NewGuid().ToString("N") + ".txt");
+        Unfinished.Begin("scrivi la lettera"); Unfinished.Step("open \"Word\""); Unfinished.Step("type \"caro Mario\"");
+        bool crash = Unfinished.Last() is { Request: "scrivi la lettera" } cr && cr.Rule.Contains("open \"Word\"") && !cr.Rule.Contains("Mario"); // the program ended here
+        Unfinished.End(false, "fermato");
+        bool halted = Unfinished.Last() is { } h && h.Rule.Contains("(fermato)") && h.Steps.Count == 2;
+        Unfinished.Begin("altro"); Unfinished.End(false, "x");
+        bool idle = Unfinished.Last() == null;
+        Unfinished.Begin("terzo"); Unfinished.Step("key a"); Unfinished.End(true, "");
+        Check("a broken off task is kept, a finished one is not", crash && halted && idle && Unfinished.Last() == null, $"{crash} {halted} {idle}");
+        Unfinished.File = unfinished;
+        foreach (string yes in new[] { "spiega", "Spiegami questo", "traduci in inglese", "riassumi", "correggi", "cosa significa?", "explain this", "translate to Italian", "apri Word e incolla il testo selezionato" }) Check("about a marked text: " + yes, Selected.About(yes));
+        foreach (string no in new[] { "traduci la pagina", "spiegami come si cambia lo sfondo", "riassumi il video", "apri Spotify", "sistema le finestre" }) Check("not about a marked text: " + no, !Selected.About(no));
+        var known = Instant.IsApp;
+        Instant.IsApp = n => n.ToLowerInvariant() is "spotify" or "discord" or "minecraft" or "google chrome";
+        foreach (var (say, line) in new (string, string?)[]
+        {
+            ("abbassa Spotify al 30%", "volume 30 \"Spotify\""), ("metti il volume di Spotify al 30", "volume 30 \"Spotify\""), ("volume di discord al 50%", "volume 50 \"discord\""), ("set Spotify to 40%", "volume 40 \"Spotify\""),
+            ("abbassa un po' Spotify", "volume -20 \"Spotify\""), ("alza Minecraft", "volume +20 \"Minecraft\""), ("alza il volume di Google Chrome", "volume +20 \"Google Chrome\""), ("turn down Spotify", "volume -20 \"Spotify\""),
+            ("muta Discord", "volume mute \"Discord\""), ("riattiva l'audio di Discord", "volume unmute \"Discord\""), ("silenzia Spotify.", "volume mute \"Spotify\""), ("mute discord", "volume mute \"discord\""), ("unmute Discord", "volume unmute \"Discord\""),
+            ("che canzone è?", "song"), ("che canzone è questa", "song"), ("cosa sta suonando?", "song"), ("what's playing?", "song"), ("ferma la musica", "song pause"), ("riprendi la musica", "song play"),
+            ("abbassa la luminosità al 30%", null), ("metti il titolo al 50", null), ("abbassa il volume", "key volumedown"), ("abbassa il volume al 20", "volume 20"), ("muto", "key mute"), ("metti Spotify", null), ("abbassa Spotify al 300", null), ("muta tutto", null),
+        }) Check("sound: " + say, Instant.Match(say) == line, Instant.Match(say));
+        Instant.IsApp = known;
+        Check("program volumes parse", Parser.Parse("volume -15 \"Spotify\"", out _) is { Kind: "-15", Text: "Spotify" } && Parser.Parse("volume mute \"Discord\"", out _) is { Kind: "mute" } && Parser.Parse("song pause", out _) is { Kind: "pause" }
+            && Parser.Parse("volume 130 \"Spotify\"", out _) == null && Parser.Parse("song loud", out _) == null && Parser.Parse("volume mute", out _) == null);
+        var mixer = new[] { ("Spotify", "Brano - Artista"), ("javaw", "Minecraft 26.4.1 - Singleplayer"), ("Discord", ""), ("Discord", "#generale | Discord"), ("chrome", "Spotify Web - Google Chrome") };
+        Check("a program is found by name or title", AppSound.Which("spotify", mixer) is [0] && AppSound.Which("minecraft", mixer) is [1] && AppSound.Which("Discord", mixer) is [2, 3] && AppSound.Which("google chrome", mixer) is [4] && AppSound.Which("vlc", mixer).Count == 0);
         int loud = Sound.Level;
         Check("the volume of this PC is read and kept", loud is >= 0 and <= 100, $"{loud}");
 
@@ -780,7 +813,18 @@ static class Tests
         var human = new FakeHuman(true);
         var engine = new Engine(human);
         using var app = Fixture.Start(engine);
-        try { SettingsChecks(host, engine); await UndoAndTeach(engine); await NewChecks(engine, human); await BoardChecks(host, picture); }
+        try
+        {
+            // OPUSDIVE_PART names one group, to try a change without the rest.
+            string part = Environment.GetEnvironmentVariable("OPUSDIVE_PART") ?? "";
+            bool On(string name) => part.Length == 0 || part == name;
+            if (On("settings")) SettingsChecks(host, engine);
+            if (On("undo")) await UndoAndTeach(engine);
+            if (On("proof")) await ProofChecks(engine);
+            if (On("replay")) ReplayChecks(engine);
+            if (On("new")) await NewChecks(engine, human);
+            if (On("board")) await BoardChecks(host, picture);
+        }
         finally
         {
             try { app.Kill(); } catch (InvalidOperationException) { }
@@ -789,6 +833,158 @@ static class Tests
         }
         Console.WriteLine($"{_pass} passed, {_fail} failed");
         return _fail == 0 ? 0 : 1;
+    }
+
+    /// <summary>"Done" must not be said on trust: unreadable fields, windows that push in, questions that come late.</summary>
+    static async Task ProofChecks(Engine engine)
+    {
+        Check("a text is found in spite of nicer quotes", Proof.Holds("Ha detto “ciao” – così", "ha detto \"ciao\" - così") && !Proof.Holds("ciao", "ciao a tutti"));
+        Check("an intruder is told from a window that belongs there", Proof.Intruder(1, 2, 0, false, true) && Proof.Intruder(1, 2, 1, true, true)
+            && !Proof.Intruder(1, 2, 0, true, true) && !Proof.Intruder(1, 2, 0, false, false) && !Proof.Intruder(1, 1, 0, true, true) && !Proof.Intruder(0, 2, 0, false, true));
+
+        Fixture.Front();
+        engine.Read();
+        int Num(string name) => engine.Ui.Last!.Elements.First(e => e.Name == name).Id;
+        string Notes() => ((System.Windows.Automation.ValuePattern)engine.Ui.Find("Notes")!.Node.GetCurrentPattern(System.Windows.Automation.ValuePattern.Pattern)).Current.Value;
+        var asks = new List<string>();
+        string script = "";
+        await using var worker = new Agent(engine, (_, _) => new ScriptBrain(5, m => { asks.Add(m); return asks.Count == 1 ? script : "done \"visto\""; }));
+        async Task<AgentResult> Go(string lines) { Fixture.Front(); engine.Read(); (asks, script) = ([], lines); return await worker.Run("fai la prova"); }
+
+        var did = await Go($"set #{Num("Notes")} \"\"\ntype #{Num("Notes")} \"pane e latte\"\ndone \"scritto\"");
+        Check("a text that arrived needs no second look", did.Summary == "scritto" && asks.Count == 1 && Notes() == "pane e latte", $"{did.Summary} {asks.Count} {Notes()}");
+        engine.Ui.Find("Add one")!.Node.SetFocus();
+        did = await Go("type \"perduto\"\ndone \"scritto\"");
+        Check("a text that nobody can find is looked at before done", did.Summary == "visto" && asks.Count == 2 && asks[1].Contains("Not done yet") && asks[1].Contains("cannot be told"), $"{did.Summary} {asks.Count} {asks[^1][..Math.Min(300, asks[^1].Length)]}");
+        did = await Go($"press #{Num("Add one")}\ndone \"premuto\"");
+        Check("a plain press stays as fast as before", did.Summary == "premuto" && asks.Count == 1, $"{did.Summary} {asks.Count}");
+
+        // A task broken off in the middle, then "continue"
+        string kept = Unfinished.File;
+        Unfinished.File = System.IO.Path.Combine(Settings.Folder, "unfinished.txt");
+        engine.Ui.Read(Native.GetForegroundWindow());
+        asks = [];
+        script = $"press #{Num("Add one")}\nwait 3000\npress #{Num("Add one")}\ndone \"finito\"";
+        var halt = Task.Run(async () => { while (asks.Count == 0) await Task.Delay(5); await Task.Delay(900); engine.Stop("fermato con Esc"); });
+        Fixture.Front(); engine.Read();
+        did = await worker.Run("premi due volte");
+        await halt;
+        bool broke = !did.Done && Unfinished.Last() is { Request: "premi due volte" };
+        asks = ["", ""]; // from now on the scripted Claude answers "seen"
+        did = await worker.Run("continua");
+        Check("continue takes up the broken off task", broke && did.Done && asks[^1].Contains("User request: premi due volte") && asks[^1].Contains("broken off") && asks[^1].Contains("fermato con Esc") && asks[^1].Contains("press \"Add one\"") && Unfinished.Last() == null,
+            $"{broke} {did} {asks[^1][..Math.Min(500, asks[^1].Length)]}");
+        did = await worker.Run("continua");
+        Check("nothing to go on with is said", !did.Done && did.Summary.Contains("Non c'è un lavoro"), did.Summary);
+        Unfinished.File = kept;
+
+        // A marked text goes along with the request
+        Fixture.Front();
+        engine.Read();
+        engine.Run(Parser.Parse($"set #{Num("Notes")} \"il gatto nero dorme\"", out _)!);
+        engine.Ui.Find("Notes")!.Node.SetFocus();
+        engine.Run(Parser.Parse("key home", out _)!);
+        Check("nothing marked, nothing told", Selected.ForClaude("spiega questo") == "", Selected.ForClaude("spiega questo"));
+        engine.Run(Parser.Parse("key ctrl+a", out _)!);
+        Check("the marked text is told, only when asked about", Selected.ForClaude("spiega questo").Contains("il gatto nero dorme") && Selected.ForClaude("apri Spotify") == "");
+        (asks, script) = ([], "type \"il cane\"\ndone \"corretto\"");
+        engine.Ui.Find("Notes")!.Node.SetFocus();
+        engine.Run(Parser.Parse("key ctrl+a", out _)!);
+        did = await worker.Run("correggi questo");
+        Check("new text takes the place of the marked one", did.Summary == "corretto" && asks[0].Contains("<selection>") && Notes() == "il cane", $"{did.Summary} {Notes()} {asks[0].Contains("<selection>")}");
+
+        // What the person is asked before something goes out
+        var ask = new FakeHuman(true);
+        var asker = new Engine(ask);
+        Fixture.Front();
+        asker.Read();
+        int On(string name) => asker.Ui.Last!.Elements.First(e => e.Name == name).Id;
+        StepResult Press() { asker.Ui.Find("Notes")!.Node.SetFocus(); return asker.Run(Parser.Parse($"press #{On("Invia")}", out _)!); }
+        asker.Run(Parser.Parse($"set #{On("Notes")} \"arrivo alle 8\"", out _)!);
+        var sent = Press();
+        Check("the question shows window, field and text", sent.Ok && ask.Asked.Count == 1 && ask.Asked[0].Contains(Fixture.Title) && ask.Asked[0].Contains("Notes") && ask.Asked[0].Contains("«arrivo alle 8»"), ask.Asked.FirstOrDefault() + " " + sent.Note);
+        ask.Meanwhile = () => ((System.Windows.Automation.ValuePattern)asker.Ui.Find("Notes")!.Node.GetCurrentPattern(System.Windows.Automation.ValuePattern.Pattern)).SetValue("altro testo");
+        sent = Press();
+        Check("a text changed while asking is not sent", !sent.Ok && sent.Note.Contains("changed while"), $"{sent.Ok} {sent.Note}");
+        Check("the question joins what stands there and what is added", Engine.Question(Parser.Parse("type \" alle 8\\n\"", out _)!, null, "Discord", true, ("Messaggio a #generale", "arrivo")) is var q && q.Contains("«arrivo alle 8»") && q.Contains("#generale")
+            && Engine.Question(Parser.Parse("key enter", out _)!, null, "Discord", true, ("", null)).Contains("non si può leggere"), q);
+        Check("unread counters do not change a window", Proof.Calm("(3) WhatsApp") == Proof.Calm("WhatsApp") && Proof.Calm("• Discord | #a") == "Discord | #a" && Gate.Sends("Invia messaggio") && !Gate.Sends("Elimina"));
+
+        using var thief = System.Diagnostics.Process.Start("charmap.exe");
+        try
+        {
+            for (int i = 0; i < 100 && thief.MainWindowHandle == 0; i++) { Thread.Sleep(50); thief.Refresh(); }
+            nint its = thief.MainWindowHandle;
+            void Later(int ms) => _ = Task.Run(async () => { await Task.Delay(ms); Native.Activate(its); });
+            Native.Activate(its);
+            Fixture.Front();
+            engine.Read();
+            engine.Ui.Find("Notes")!.Node.SetFocus();
+            nint box = Native.GetForegroundWindow();
+            _ = Task.Run(async () => { await Task.Delay(150); Native.ShowWindow(box, 6); }); // it vanishes, and the next one gets the keys
+            var r = engine.Run(Parser.Parse($"type \"{string.Concat(Enumerable.Repeat("abcdefghij", 600))}\"", out _)!);
+            Thread.Sleep(200);
+            Check("a window that pushes in while typing is reported", !r.Ok && r.Note.Contains("while typing"), $"{r.Ok} {r.Note} {r.Ms:0} ms, in front: {Native.Title(Native.GetForegroundWindow())}, arrived: {Notes().Length}");
+            Fixture.Front();
+            engine.Read();
+            engine.Run(Parser.Parse($"set #{Num("Notes")} \"uno\"", out _)!);
+            Native.Activate(its);
+            r = engine.Run(Parser.Parse("type \" due\"", out _)!);
+            Check("nothing is typed into a window that pushed in", !r.Ok && r.Note.Contains("nothing was typed") && Notes() == "uno", $"{r.Ok} {r.Note} {Notes()}");
+            Fixture.Front();
+            engine.Read();
+            string press = $"press #{Num("Add one")}\ndone \"premuto\"";
+            var late = Go(press);
+            while (asks.Count == 0) await Task.Delay(1);
+            Later(60);
+            did = await late;
+            Check("a window that comes late is looked at before done", did.Summary == "visto" && asks.Count == 2 && asks[1].Contains("has come to the front"), $"{did.Summary} {asks.Count}");
+        }
+        finally { try { thief.Kill(); } catch (InvalidOperationException) { } }
+        Fixture.Front();
+    }
+
+    /// <summary>Routines that the PC repeats by itself, ten times each with the window somewhere else.</summary>
+    static void ReplayChecks(Engine engine)
+    {
+        const string Here = "  # in opusdive, ";
+        bool Can(string request, params string[] steps) => Replay.Plan(request, string.Join('\n', steps)) != null;
+        Check("the PC repeats plain steps", Can("apri Spotify e premi play", "open \"Spotify\"", "press \"Play\"  # in Spotify, button", "key ctrl+l  # in Spotify", "volume 30 \"Spotify\""));
+        Check("the PC leaves the rest to Claude", !Can("dimmi il meteo", "open \"Meteo\"") && !Can("che ore sono?", "open \"Orologio\"") && !Can("premi", "press \"Play\"") && !Can("disegna", "drag 10 10 50 50  # in mspaint")
+            && !Can("clicca", "click 100 200  # in chrome") && !Can("x", [.. Observe.Keep(["press button \"Nuovo\""], "il cliente")]));
+
+        Fixture.Front();
+        engine.Read();
+        nint window = Native.GetForegroundWindow();
+        string Notes() => ((System.Windows.Automation.ValuePattern)engine.Ui.Find("Notes")!.Node.GetCurrentPattern(System.Windows.Automation.ValuePattern.Pattern)).Current.Value;
+        int Count() { engine.Ui.Read(window); return int.Parse(engine.Ui.Last!.Elements.First(e => e.Name.StartsWith("Count: ")).Name[7..]); }
+        var plan = Replay.Plan("fai i soliti passi", $"set \"Notes\" \"solito\"{Here}edit\npress \"Add one\"{Here}button\npress \"Add one\"{Here}button\npress \"Notes\"{Here}edit\nkey end{Here[..^2]}\ntype \" testo\"{Here[..^2]}")!;
+        int good = 0, before = Count();
+        var took = new List<long>();
+        string wrong = "";
+        for (int i = 0; i < 10; i++)
+        {
+            Native.SetWindowPos(window, 0, 60 + i * 90, 20 + i * 30, 0, 0, 0x1 | 0x4);
+            Fixture.Front();
+            var sw = Stopwatch.StartNew();
+            var (done, why) = Replay.Run(engine, plan, _ => { });
+            took.Add(sw.ElapsedMilliseconds);
+            if (done == plan.Count && why.Length == 0 && Notes() == "solito testo") good++; else wrong += $"{done} {why} {Notes()} | ";
+        }
+        Check("ten times with the window moved, nothing wrong", good == 10 && Count() == before + 20, $"{good} {Count() - before} {wrong}");
+        Console.WriteLine($"      a routine of 6 steps: median {took.Order().ElementAt(5)} ms");
+        using var other = Process.Start("charmap.exe");
+        try
+        {
+            for (int i = 0; i < 100 && other.MainWindowHandle == 0; i++) { Thread.Sleep(50); other.Refresh(); }
+            Native.Activate(other.MainWindowHandle);
+            before = Count();
+            var (done, why) = Replay.Run(engine, plan, _ => { });
+            Fixture.Front();
+            Check("another program in front stops the PC before the first step", done == 0 && why.Contains("not in front") && Count() == before, $"{done} {why}");
+        }
+        finally { try { other.Kill(); } catch (InvalidOperationException) { } }
+        Fixture.Front();
     }
 
     static async Task UndoAndTeach(Engine engine)
@@ -1748,9 +1944,12 @@ static class Tests
                 {
                     Check("nothing to save yet", !(await agent.Run("salva questo come prova uno")).Done);
                     Fixture.Front(); await agent.Run("premi il pulsante");
-                    Check("routine saved", (await agent.Run("salva questo come prova uno")).Done && Routines.Find("prova uno") is { Request: "premi il pulsante" } f && f.Steps == "press \"Add one\"", Routines.Find("prova uno")?.Steps ?? "none");
+                    Check("routine saved", (await agent.Run("salva questo come prova uno")).Done && Routines.Find("prova uno") is { Request: "premi il pulsante" } f && f.Steps == "press \"Add one\"  # in opusdive, button", Routines.Find("prova uno")?.Steps ?? "none");
                     Fixture.Front(); var a = await agent.Run("fai prova uno");
-                    Check("routine runs with its steps", a.Done && heard.Count == 2 && heard[1].Contains("User request: premi il pulsante") && heard[1].Contains("press \"Add one\""), heard[^1][..Math.Min(400, heard[^1].Length)]);
+                    Check("routine runs without Claude", a.Done && heard.Count == 1 && a.Steps == 1 && a.Model == "senza Claude" && a.Ms < 2500, $"{a} {heard.Count}");
+                    Routines.Save("prova due", "premi i pulsanti", ["press \"Add one\"  # in opusdive, button", "press \"Non esiste\"  # in opusdive, button"]);
+                    Fixture.Front(); a = await agent.Run("fai prova due");
+                    Check("where a routine differs Claude goes on", a.Done && heard.Count == 2 && heard[1].Contains("User request: premi i pulsanti") && heard[1].Contains("already repeated the first 1") && heard[1].Contains("there is no button"), heard[^1][..Math.Min(600, heard[^1].Length)]);
                 }
                 Blocked.Add(Fixture.Title);
                 r = T("look");

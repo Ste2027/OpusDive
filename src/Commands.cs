@@ -56,7 +56,9 @@ static class Plain
             "react" => T("Gioco di riflessi", "Play by reflex"),
             "wait" => T("Aspetto", "Wait"),
             "study" => T("Guardo il video", "Watch the video"),
+            "volume" when c.Text.Length > 0 => T("Volume di ", "Volume of ") + $"«{Cut(c.Text)}»: " + c.Kind,
             "volume" => T("Metto il volume a ", "Setting the volume to ") + c.Count,
+            "song" => T("Musica", "Music"),
             "countdown" => T("Conto alla rovescia: ", "Countdown: ") + c.Count + " s",
             "watch" => T("Tengo d'occhio la finestra", "Keep an eye on the window"),
             "draw" => c.Kind == "clear" ? T("Tolgo i disegni", "Wipe the drawings") : T("Indico", "Point at") + (on.Length > 0 ? on : T(" sullo schermo", " the screen")),
@@ -98,6 +100,8 @@ static class Parser
         watch 1800            keep an eye on the front window for up to that many seconds; you are woken when something in it changes.
                               watch 1800 X1 Y1 X2 Y2 looks only at that part of the screenshot
         volume 50             the loudness of the PC, 0 to 100
+        volume 30 "Spotify"   the loudness of one program; also -20 or +20, mute, unmute. No window has to come to the front
+        song                  what is playing now; song pause and song play stop the music and go on
         study                 look through the video in the front window: nine pictures from beginning to end, and what is said, with the times
         study 2:10 3:00       the same for that part only; up to 45 seconds give four large pictures, to read menus and small text
         see                   get a screenshot next (only when the list is not enough)
@@ -111,7 +115,7 @@ static class Parser
         done "summary"        the task is complete
         """;
 
-    static readonly HashSet<string> Verbs = ["press", "click", "type", "set", "key", "hold", "turn", "scroll", "drag", "open", "url", "focus", "wait", "countdown", "volume", "study", "see", "look", "say", "note", "remember", "watch", "guide", "done", "hard", "snake", "dash", "draw", "when", "react"];
+    static readonly HashSet<string> Verbs = ["press", "click", "type", "set", "key", "hold", "turn", "scroll", "drag", "open", "url", "focus", "wait", "countdown", "volume", "song", "study", "see", "look", "say", "note", "remember", "watch", "guide", "done", "hard", "snake", "dash", "draw", "when", "react"];
     static readonly HashSet<string> Extras = ["left", "right", "middle", "double", "triple", "smooth", "oval", "ctrl", "shift"];
     static readonly HashSet<string> Colors = ["red", "green", "blue", "yellow", "white", "black", "orange"];
 
@@ -281,7 +285,10 @@ static class Parser
             case "wait" when text != null: return c;
             case "wait" when nums.Count == 1: return c with { Count = Math.Clamp(nums[0], 0, 10000) };
             case "volume" when nums.Count == 1 && words.Count == 1 && text == null && id == null && nums[0] is >= 0 and <= 100: return c with { Count = nums[0] };
-            case "volume": error = "volume needs a number, 0 to 100"; return null;
+            case "volume" when a.Count == 2 && a[1].Text.Trim().Length > 0 && System.Text.RegularExpressions.Regex.IsMatch(a[0].Text, @"^([+-]?(\d{1,2}|100)|mute|unmute)$"): return c with { Kind = a[0].Text, Text = a[1].Text.Trim() };
+            case "volume": error = "volume needs a number, 0 to 100; for one program: volume 30 \"Spotify\", volume -15 \"Spotify\", volume mute \"Discord\""; return null;
+            case "song" when a.Count == 0 || a.Count == 1 && a[0].Text is "pause" or "play": return c with { Kind = a.Count == 0 ? "" : a[0].Text };
+            case "song": error = "song takes nothing, pause or play"; return null;
             case "study" when a.Count == 0: return c;
             case "study" when a.Count == 2 && Video.Seconds(a[0].Text) is int from && Video.Seconds(a[1].Text) is int to && to > from: return c with { Points = [from, to] };
             case "study": error = "study takes nothing, or two times such as 2:10 3:00"; return null;

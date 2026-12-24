@@ -22,9 +22,11 @@ static unsafe class Native
     [DllImport("user32.dll")] public static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(nint h);
     [DllImport("user32.dll")] static extern bool BringWindowToTop(nint h);
-    [DllImport("user32.dll")] static extern bool ShowWindow(nint h, int cmd);
-    [DllImport("user32.dll")] static extern bool IsIconic(nint h);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(nint h, int cmd);
+    [DllImport("user32.dll")] public static extern bool IsIconic(nint h);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(nint h);
+    [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+    [DllImport("user32.dll")] public static extern nint GetWindow(nint h, uint what);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(nint h, char* buf, int n);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(nint h, char* buf, int n);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(nint h, out uint pid);

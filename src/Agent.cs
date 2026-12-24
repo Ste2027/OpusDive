@@ -279,9 +279,17 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         }
         if (Journal.AsksUndo(request)) return await Undo(request, maxTurns);
         _routine = "";
-        if ((Routines.Find(request) ?? (shown && Observe.Again(request) ? (_lastDone!.Value.Request, string.Join('\n', _lastDone.Value.Steps)) : null)) is { } saved)
+        List<Replay.Step>? plan = null;
+        List<string>? earlier = null;
+        if (!byItself && Unfinished.Asks(request))
+        {
+            if (Unfinished.Last() is not { } open) return new(false, Lang.T("Non c'è un lavoro interrotto da riprendere.", "There is no interrupted task to go on with."), 0, 0, 0, null);
+            (request, earlier, _routine) = (open.Request, open.Steps, open.Rule);
+        }
+        else if ((Routines.Find(request) ?? (shown && Observe.Again(request) ? (_lastDone!.Value.Request, string.Join('\n', _lastDone.Value.Steps)) : null)) is { } saved)
         {
             request = saved.Request;
+            plan = Replay.Plan(request, saved.Steps);
             if (Observe.Shown(saved.Steps)) _routine = $"{Observe.Rule}Steps:\n{saved.Steps}\n\n";
             else if (saved.Steps.Length > 0) _routine = $"The user saved this request as a routine. Steps that worked last time; names replace element numbers, positions may have changed. Repeat them in as few replies as you can:\n{saved.Steps}\n\n";
         }
@@ -289,13 +297,14 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         _steps.Clear();
         var book = engine.Book = new Journal(request);
         Usage.Begin();
-        try { r = await Work(request, maxTurns); }
+        Unfinished.Begin(request, earlier);
+        try { r = Again(request, plan) ?? await Work(request, maxTurns); Unfinished.End(r.Done, r.Done ? "" : r.Summary); }
         finally { engine.Book = null; engine.Teaching = false; lock (_talk) { _open = false; _turn = null; _fixes.Clear(); } }
         request = _asked;
         Usage.End(request);
         if (Usage.Warning() is { Length: > 0 } full) r = r with { Summary = $"{r.Summary}\n{full}" };
         // One key by voice, such as "undo" or "louder", must not push out the task before it.
-        if (book.Count > 0 && (r.Turns > 0 || Instant.Match(request)?.StartsWith("open") == true))
+        if (book.Count > 0 && (r.Turns > 0 || r.Steps > 1 || Instant.Match(request)?.StartsWith("open") == true))
         {
             book.Close();
             _book = book;
@@ -362,6 +371,25 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
     /// <summary>What the island can offer after the last request: a report, an undo.</summary>
     public (bool Report, bool Undo) Offers { get; private set; }
 
+    /// <summary>A routine by the PC alone. Null when Claude has to do it, or to go on where the PC stopped.</summary>
+    AgentResult? Again(string request, List<Replay.Step>? plan)
+    {
+        if (plan == null || _live) return null;
+        var sw = Stopwatch.StartNew();
+        engine.Reset();
+        engine.Game = false;
+        double? first = null;
+        var (done, why) = Replay.Run(engine, plan, line => { first ??= sw.Elapsed.TotalMilliseconds; Unfinished.Step(line); });
+        for (int i = 0; i < done; i++) _steps.Add(plan[i] is { Name: { } n } s ? s.Line.Replace("#1", $"\"{n}\"") + $"  # in {s.Process}, {s.Role}" : plan[i].Line + (plan[i].Process.Length > 0 ? "  # in " + plan[i].Process : ""));
+        Trace?.Invoke($"        routine: {done} of {plan.Count} steps by the PC in {sw.ElapsedMilliseconds} ms{(why.Length > 0 ? ", then: " + why : "")}");
+        if (engine.Token.IsCancellationRequested) return new(false, engine.StopReason ?? Lang.T("fermato", "stopped"), 0, done, sw.Elapsed.TotalMilliseconds, first);
+        if (why == "the user said no") return new(false, Lang.T("Non l'ho fatto: hai detto di no.", "Not done: you said no."), 0, done, sw.Elapsed.TotalMilliseconds, first);
+        if (why.Length == 0) return new(true, Lang.T($"Fatto: {done} passi come l'ultima volta.", $"Done: {done} steps as last time."), 0, done, sw.Elapsed.TotalMilliseconds, first, Lang.T("senza Claude", "without Claude"));
+        _routine += done == 0 ? $"The PC tried to repeat them by itself and could not begin: {why}.\n\n"
+            : $"The PC has already repeated the first {done} of these steps by itself, now. Do not repeat them. {(done < plan.Count ? "The next one did not work" : "Check the result")}: {why}. Go on from the state you see.\n\n";
+        return null;
+    }
+
     /// <summary>Undo the last task: this PC puts back what it can do exactly, Claude tries the rest.</summary>
     async Task<AgentResult> Undo(string request, int maxTurns)
     {
@@ -427,7 +455,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             if (r.Ok) _steps.Add(c.Raw);
             double ms = sw.Elapsed.TotalMilliseconds;
             if (!live || await Next(request, wait: true) is not { } rest)
-                return new(r.Ok && !engine.Token.IsCancellationRequested, engine.StopReason ?? (r.Ok ? Plain.Describe(c) : r.Note), 0, 1, ms, ms, Lang.T("istantaneo", "instant"));
+                return new(r.Ok && !engine.Token.IsCancellationRequested, engine.StopReason ?? (r.Ok && !(c.Verb is "song" or "volume" && r.Note.Length > 0 && !r.Note.StartsWith("it was")) ? Plain.Describe(c) : r.Note), 0, 1, ms, ms, Lang.T("istantaneo", "instant"));
             // The user went on: Claude does the rest.
             request = _asked = rest;
             live = _talking;
@@ -439,7 +467,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         (var tier, request, bool forced) = Route.Pick(request, game);
         if (Try != null) tier = Try(tier);
         if (engine.Teaching && !forced && tier.Level == 0) tier = Tier.All[1];
-        string known = $"Now: {DateTime.Now.ToString("dddd d MMMM yyyy, HH:mm", System.Globalization.CultureInfo.InvariantCulture)}.\n" + Settings.ForClaude() + Memory.ForClaude() + Past() + Notes.For(request, front) + _routine;
+        string known = $"Now: {DateTime.Now.ToString("dddd d MMMM yyyy, HH:mm", System.Globalization.CultureInfo.InvariantCulture)}.\n" + Settings.ForClaude() + Memory.ForClaude() + Past() + Notes.For(request, front) + _routine + (game ? "" : Selected.ForClaude(request));
         var brain = Take(tier);
         int trouble = 0, since = 0;
         int watched = 0; // when nobody asked to wait, Claude may watch a little longer each time
@@ -452,6 +480,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         var feedback = new StringBuilder($"{known}User request: {request}\n\n");
         if (Video.Wanted(request)) feedback.Append("The user wants you to learn from a video first, also if you know the subject. Only study watches one: a video page that is merely open has not been watched.\n");
         bool unwatched = false;
+        int doubted = 0;
         if (engine.Teaching) feedback.Append(Teacher.Rule);
         if (OpenMic) feedback.Append($"An open microphone heard this. If it is plainly not meant for you, such as people talking to each other or a video, write only: done \"{NotForMe}\"\n");
         if (history.Count > 0) feedback.Append($"Already run while the user was talking, do not repeat it:\n{string.Join('\n', history)}\n");
@@ -467,6 +496,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             engine.Human.Status(Lang.T("Penso…", "Thinking…"));
             since++;
             feedback.Append(engine.Ui.Describe(engine.Read(), full: since == 1));
+            engine.Seen();
             Phase($"reading {engine.Ui.Last!.Elements.Count} elements");
             if (game || since > 1 && engine.Ui.Last!.Elements.Count < 5) see = engine.Studied == null; // nothing to read: a picture saves a turn
             byte[]? jpeg = null;
@@ -529,13 +559,14 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                     }
                     last = c.Verb;
                     if (acted && c.Id is int id && (engine.Ui.Find(id) == null || Native.GetForegroundWindow() != engine.Ui.Last?.Window)) { engine.Settle(); engine.Read(); }
-                    string? on = c.Id is int target ? engine.Ui.Find(target)?.Name : null;
+                    var on = c.Id is int target ? engine.Ui.Find(target) : null;
+                    string process = Native.ProcessName(Native.GetForegroundWindow());
                     var step = Stopwatch.StartNew();
                     var r = engine.Run(c);
                     Trace?.Invoke($"        {c.Verb} {(r.Ok ? "ok" : "failed: " + r.Note)} {step.ElapsedMilliseconds} ms");
                     lock (queue) runsUntil = 0; // it may have ended long before its time
                     steps++;
-                    if (r.Ok && c.Mutates && c.Raw.Length <= 400) _steps.Add(c.Id is int n ? c.Raw.Replace("#" + n, $"\"{on}\"") : c.Raw);
+                    if (r.Ok && c.Mutates && c.Raw.Length <= 400) { _steps.Add(Replay.Keep(c, on, process)); Unfinished.Step(_steps[^1]); }
                     history.Add($"{(r.Ok ? "ok" : "failed")}: {(c.Raw.Length > 160 && c.Verb != "say" ? c.Raw[..160] + "…" : c.Raw)}");
                     if (r.Ok && c.Mutates) { acted = true; first ??= sw.Elapsed.TotalMilliseconds; }
                     later |= r.Note == Engine.Later;
@@ -605,6 +636,13 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                     + "The window in front may be another one: go back to the one you need, check what is there, keep what the user changed, then go on with the task.\n");
                 (see, trouble) = (true, 0);
                 if (!live) continue;
+            }
+            // Written together with the steps, "done" is a guess. Where the PC cannot confirm it, Claude looks once before the user hears it.
+            if (done != null && !failed && acted && !game && doubted < 2 && engine.Doubt() is { Length: > 0 } doubt)
+            {
+                doubted++;
+                (done, see) = (null, true);
+                feedback.Append($"Not done yet, you have not seen the result. {doubt}Check it in the state below: if everything is as the user asked, write done again; if not, put it right. If it cannot be seen, say in done that you could not check it.\n");
             }
             if (live)
             {

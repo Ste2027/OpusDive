@@ -350,7 +350,7 @@ sealed class Island
     {
         Answer(false);
         _asks.Text = title ?? T("Claude vuole eseguire", "Claude wants to run");
-        _action.Text = action.Length > 600 ? action[..600] + "…" : action;
+        _action.Text = action.Length > 4000 ? action[..4000] + "…" : action;
         _reason.Text = reason;
         _answer = answer;
         // A short pause, so a click already on its way cannot approve by accident.
