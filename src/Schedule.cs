@@ -96,6 +96,9 @@ static partial class Schedule
         return at <= now && On(j, at) && j.Handled < at ? at : null;
     }
     /// <summary>What should start now.</summary>
+    /// <summary>Would this make, change or remove one? Changes nothing itself.</summary>
+    public static bool Changes(string request, DateTime now) => Parse(request, now) != null || DropWords().IsMatch(Plain(request));
+
     public static Job? Due(DateTime now) => All.Where(j => Open(j, now) is { } at && now - at <= Patience).OrderBy(j => j.At).FirstOrDefault();
     /// <summary>What today's time passed by: the PC was off, locked or in use for too long.</summary>
     public static Job? Missed(DateTime now) => All.Where(j => Open(j, now) is { } at && now - at > Patience).OrderBy(j => j.At).FirstOrDefault();

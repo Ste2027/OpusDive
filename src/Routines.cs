@@ -62,6 +62,9 @@ static partial class Routines
 
     public static List<string> Names => Directory.Exists(Folder) ? [.. Directory.EnumerateFiles(Folder, "*.txt").Select(f => Path.GetFileNameWithoutExtension(f)!).Order()] : [];
 
+    /// <summary>Would this make, change or remove one? Changes nothing itself.</summary>
+    public static bool Changes(string request) => SaveAs(request) != null || DropWords().IsMatch(Plain(request));
+
     /// <summary>Answers to "which routines are there" and "delete the routine X"; null for anything else.</summary>
     public static string? Manage(string request)
     {

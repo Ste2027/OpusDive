@@ -1,4 +1,5 @@
 using System.IO;
+using System.Net.Http;
 using System.Text.Json.Nodes;
 
 namespace OpusDive;
@@ -10,7 +11,7 @@ static partial class Tests
     {
         string home = Settings.Folder;
         Settings.Folder = Path.Combine(Path.GetTempPath(), "opusdive-alone-" + Guid.NewGuid().ToString("N"));
-        try { DiaryWords(); BehindWords(); Starts(); Names(); }
+        try { DiaryWords(); BehindWords(); Starts(); Names(); PhoneChecks().Wait(); }
         finally { try { Directory.Delete(Settings.Folder, true); } catch (IOException) { } Settings.Folder = home; }
     }
 
@@ -215,6 +216,92 @@ static partial class Tests
         Check("the name is set by saying so", Name.Manage("Chiamati Jarvis.")?.Contains("Jarvis") == true && Name.Mine == "Jarvis" && Name.Manage("chiamati Pippo")?.Contains("solo") == true && Name.Mine == "Jarvis");
         Check("and switched off", Name.Manage("disattiva il nome") != null && Name.Mine == "" && Name.Manage("attiva il nome") != null && Name.Mine == "Jarvis" && Name.Manage("apri Jarvis") == null && Name.Manage("chiama Marco") == null);
         Settings.Name = "";
+    }
+
+    /// <summary>The phone's way in, on this PC alone: a key that signs like a browser does, and everything that must be refused.</summary>
+    static async Task PhoneChecks()
+    {
+        var time = new DateTime(2026, 12, 24, 18, 0, 0, DateTimeKind.Utc);
+        var phones = new Phones(() => time);
+        using var key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+        using var other = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+        byte[] pub = key.ExportSubjectPublicKeyInfo();
+        string pub64 = System.Convert.ToBase64String(pub), shown = "";
+        bool agree = true;
+        bool Agree(string name, string digits) { shown = $"{name} {digits}"; return agree; }
+        string code = phones.Invite();
+        Check("a phone joins with the code and a yes", phones.Join(code, pub64, "Pixel <b>", Agree) is { } id0 && id0 == Phones.All.Single().Id && shown == $"Pixel b {Phones.Digits(code, pub)}", shown);
+        Check("a code works once", phones.Join(code, pub64, "x", Agree) == null);
+        code = phones.Invite(); time = time.AddMinutes(3);
+        Check("a code ends after two minutes", phones.Join(code, pub64, "x", Agree) == null && !phones.Inviting);
+        code = phones.Invite();
+        for (int i = 0; i < 5; i++) phones.Join("0000", pub64, "x", Agree);
+        Check("guessing ends the code", phones.Join(code, pub64, "x", Agree) == null);
+        agree = false; phones.Remove();
+        Check("without a yes at the PC nobody joins", phones.Join(phones.Invite(), pub64, "x", Agree) == null && Phones.All.Count == 0);
+        Check("a broken key does not join", phones.Join(phones.Invite(), "AAAA", "x", (_, _) => true) == null && phones.Join(phones.Invite(), "%%", "x", (_, _) => true) == null);
+        agree = true;
+        string id = phones.Join(phones.Invite(), pub64, "Pixel", Agree)!;
+
+        var asked = new List<string>();
+        int stops = 0; bool locked = false, waits = false;
+        string launched = "";
+        var desk = new PhoneDesk(() => new(false, waits, "", "", "fatto", true, 1), s => { asked.Add(s); return true; }, () => stops++) { Launch = g => { launched = g; return true; }, Games = () => [new("1118200", "People Playground")], Locked = () => locked };
+        using var server = new PhoneServer(phones, 0, desk.Answer, Agree);
+        using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{server.Port}") };
+        int n = 0;
+        async Task<(int Status, string Text)> Call(string method, string path, string body = "", Action<HttpRequestMessage>? bend = null, System.Security.Cryptography.ECDsa? by = null, string? sent = null, DateTime? at = null, string? nonce = null)
+        {
+            string ms = new DateTimeOffset(at ?? time).ToUnixTimeMilliseconds().ToString(), once = nonce ?? $"nonce-number-{n++:0000}";
+            var sign = (by ?? key).SignData(Phones.Signed(method, path, ms, once, System.Text.Encoding.UTF8.GetBytes(body)), System.Security.Cryptography.HashAlgorithmName.SHA256);
+            var m = new HttpRequestMessage(new HttpMethod(method), path);
+            if (method == "POST") m.Content = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes(sent ?? body));
+            m.Headers.Add("X-Phone", id); m.Headers.Add("X-Time", ms); m.Headers.Add("X-Nonce", once); m.Headers.Add("X-Sign", System.Convert.ToBase64String(sign));
+            bend?.Invoke(m);
+            using var r = await http.SendAsync(m);
+            return ((int)r.StatusCode, await r.Content.ReadAsStringAsync());
+        }
+        string play = "{\"game\":\"1118200\"}";
+        Check("a signed request is answered", (await Call("GET", "/state")).Text.Contains("\"last\":\"fatto\"") && (await Call("GET", "/tiles")).Text.Contains("People Playground"));
+        Check("a game of the list starts", (await Call("POST", "/do", play)).Status == 200 && launched == "1118200", launched);
+        launched = "";
+        var bad = new List<(string What, int Status)>
+        {
+            ("no signature", (int)(await http.GetAsync("/state")).StatusCode),
+            ("a foreign key", (await Call("POST", "/do", play, by: other)).Status),
+            ("a changed text", (await Call("POST", "/do", play, sent: "{\"game\":\"1118201\"}")).Status),
+            ("an old request", (await Call("POST", "/do", play, at: time.AddMinutes(-3))).Status),
+            ("one from the future", (await Call("POST", "/do", play, at: time.AddMinutes(3))).Status),
+            ("a foreign page", (await Call("POST", "/do", play, m => m.Headers.Add("Origin", "https://evil.example"))).Status),
+            ("a foreign name for this PC", (await Call("POST", "/do", play, m => m.Headers.Host = "evil.example")).Status),
+            ("a game that is not installed", (await Call("POST", "/do", "{\"game\":\"440\"}")).Status),
+            ("too much text", (await Call("POST", "/do", "{\"say\":\"" + new string('a', 20000) + "\"}")).Status),
+            ("no json", (await Call("POST", "/do", "xx")).Status),
+            ("an unknown path", (await Call("GET", "/../opusdive-settings.json")).Status),
+        };
+        await Call("GET", "/state", nonce: "the-same-number-1");
+        bad.Add(("the same request twice", (await Call("GET", "/state", nonce: "the-same-number-1")).Status));
+        Check("everything else is refused", bad.All(b => b.Status is >= 400 and < 500) && launched == "" && asked.Count == 0, string.Join(", ", bad));
+
+        Task<(int Status, string Text)> Say(string s) => Call("POST", "/do", new JsonObject { ["say"] = s }.ToJsonString());
+        Check("a request in words arrives", (await Say("Gioca a Minecraft: batti il gioco")).Status == 200 && asked is ["Gioca a Minecraft: batti il gioco"]);
+        asked.Clear();
+        var kept = new List<string>();
+        foreach (string s in new[] { "apri Spotify ogni giorno alle 9", "tra un'ora spegni il pc", "quando arriva un PDF in Download, aprilo", "salva questo come lavoro", "ricorda che mi chiamo Pippo", "chiamati Jarvis", "cancella il diario", "smettila di avvisarmi da solo", "elimina la routine lavoro", "guarda come faccio" })
+            if ((await Say(s)).Status != 409) kept.Add(s);
+        Check("what changes OpusDive is refused from the phone", kept.Count == 0 && asked.Count == 0, string.Join(", ", kept));
+        Check("a reminder is allowed", (await Say("Ricordami tra 20 minuti della pizza")).Status == 200 && asked.Count == 1);
+        locked = true;
+        Check("nothing starts on a locked PC", (await Say("apri Steam")).Status == 409 && (await Call("POST", "/do", play)).Status == 409 && launched == "");
+        (locked, waits) = (false, true);
+        Check("a question at the PC is not passed over", (await Say("apri Steam")).Status == 409 && asked.Count == 1);
+        Check("stop always works", (await Call("POST", "/stop", "{}")).Status == 200 && stops == 1);
+        var front = await http.GetAsync("/");
+        Check("the page itself needs no key and holds nothing", (int)front.StatusCode == 200 && front.Headers.Contains("Content-Security-Policy") && !(await front.Content.ReadAsStringAsync()).Contains(Environment.MachineName) && (int)(await http.GetAsync("/app.js")).StatusCode == 200 && (int)(await http.GetAsync("/icon.png")).StatusCode == 200);
+        phones.Remove(id);
+        Check("a removed phone is out at once", (await Call("GET", "/state")).Status == 401);
+        Check("steam's files are read", SteamGames.Read("\"AppState\"\n{\n\t\"appid\"\t\t\"1118200\"\n\t\"name\"\t\t\"People Playground\"\n\t\"StateFlags\"\t\t\"4\"\n}") is { Id: "1118200", Name: "People Playground" }
+            && SteamGames.Read("\"appid\" \"228980\"\n\"name\" \"Steamworks Common Redistributables\"\n\"StateFlags\" \"4\"") == null && SteamGames.Read("\"appid\" \"5\"\n\"name\" \"Half\"\n\"StateFlags\" \"1026\"") == null);
     }
 
     static void Starts()

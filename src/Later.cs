@@ -105,6 +105,9 @@ static partial class Later
     static void Keep(List<Job> all) => Settings.Replace(PathOf, JsonSerializer.Serialize(all, new JsonSerializerOptions { WriteIndented = true }));
     public static List<Job> All { get { lock (Lock) return Load(); } }
 
+    /// <summary>Would this start something later, or remove a reminder? A reminder itself does no harm.</summary>
+    public static bool Changes(string request, DateTime now) => Parse(request, now) is { Remind: false } || DropWords().IsMatch(Schedule.Plain(request));
+
     public static Job? Due(DateTime now) => All.Where(j => j.At <= now).OrderBy(j => j.At).FirstOrDefault();
     public static void Done(Job job) { lock (Lock) { var all = Load(); all.Remove(job); Keep(all); } }
 

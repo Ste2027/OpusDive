@@ -15,7 +15,7 @@ static class Settings
 {
     /// <summary>Instructions go along with every request, so they stay short.</summary>
     public const int Most = 2000;
-    const string File1 = "opusdive-settings.json", File2 = "opusdive-instructions.txt", File3 = "opusdive-memory.txt", File4 = Schedule.FileName, File5 = Events.FileName, File6 = Later.FileName, File7 = OpusDive.Diary.FileStart, File8 = OpusDive.Initiative.FileName;
+    const string File1 = "opusdive-settings.json", File2 = "opusdive-instructions.txt", File3 = "opusdive-memory.txt", File4 = Schedule.FileName, File5 = Events.FileName, File6 = Later.FileName, File7 = OpusDive.Diary.FileStart, File8 = OpusDive.Initiative.FileName, File9 = Phones.FileName;
     public const string TitleIt = "Impostazioni di OpusDive", TitleEn = "OpusDive settings";
 
     public static string Folder { get; set; } = Home.Folder;
@@ -27,7 +27,7 @@ static class Settings
 
     /// <summary>Does this text (a title, a path being typed) name one of these files or the settings window?</summary>
     public static bool Named(string text) =>
-        new[] { File1, File2, File3, File4, File5, File6, File7, File8, TitleIt, TitleEn }.Any(n => text.Contains(n, StringComparison.OrdinalIgnoreCase));
+        new[] { File1, File2, File3, File4, File5, File6, File7, File8, File9, TitleIt, TitleEn }.Any(n => text.Contains(n, StringComparison.OrdinalIgnoreCase));
 
     static JsonObject Read()
     {
@@ -69,6 +69,9 @@ static class Settings
 
     /// <summary>The name OpusDive answers to, "" for none: then the microphone is on only when the user turns it on.</summary>
     public static string Name { get => Get("name"); set => Put("name", value.ToLowerInvariant()); }
+
+    /// <summary>May phones that were joined at this PC ask for something? Off until the user joins one.</summary>
+    public static bool Phone { get => Get("phone") == "on"; set => Put("phone", value ? "on" : "off"); }
 
     /// <summary>May a line be kept about every request, to answer "where were we with…"?</summary>
     public static bool Diary { get => Get("diary") != "off"; set => Put("diary", value ? "on" : "off"); }

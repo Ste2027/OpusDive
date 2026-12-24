@@ -216,6 +216,24 @@ static class Program
                     return 0;
                 }
             case "test-name" when args.Length > 1: return Host.Run((host, engine) => Tests.Called(host, engine, args[1])); // recordings in place of the microphone
+            // Development: the phone's page on this PC, with a make-believe island. It joins without a question and does nothing.
+            case "phone-lab" when args.Length > 1:
+                {
+                    Settings.Folder = args[1];
+                    var phones = new Phones(() => DateTime.Now);
+                    long since = 0; string title = ""; int count = 0;
+                    PhoneDesk.Now Now()
+                    {
+                        long ms = Environment.TickCount64 - since;
+                        if (title.Length > 0 && ms > 9000) { title = ""; count++; }
+                        return new(title.Length > 0, ms is > 5000 and < 8000, title, ms < 2500 ? "Apro la finestra" : "Premo Riproduci", "Fatto: esempio di risultato, con due righe di testo per vedere come sta nel riquadro.", true, count);
+                    }
+                    var desk = new PhoneDesk(Now, s => { (title, since) = (s, Environment.TickCount64); return true; }, () => { title = ""; count++; }) { Launch = _ => true };
+                    using var server = new PhoneServer(phones, 8126, desk.Answer, (name, digits) => { Console.WriteLine($"{name} {digits}"); Thread.Sleep(2500); return true; });
+                    Console.WriteLine($"http://127.0.0.1:8126/#join={phones.Invite()}");
+                    Thread.Sleep(600_000);
+                    return 0;
+                }
             case "test-words": return Tests.Words(alone: true); // needs neither screen nor mouse
             case "test-new": return Host.Run((host, _) => Tests.New(host, args.ElementAtOrDefault(1)));
             case "snake" when args.Length > 1 && System.IO.Directory.Exists(args[1]): return Tests.WatchSnake(args[1]); // development: recorded frames, named <n>_<ms>.png

@@ -165,10 +165,14 @@ static partial class Initiative
 
     static readonly (string Pattern, string Topic)[] Topics = [("error|guast", "errori"), ("spazio|pien|space|full", "spazio"), ("disc|disk", "disco"), ("batteri|battery", "batteria"), ("lavor|interrott|task", "lavoro"), ("abitudin|habit", "abitudine")];
 
+    static string Plain(string request) => Regex.Replace(request.Trim().TrimEnd('.', '!', '?', ' ').Replace(",", ""), @"\s+", " ");
+    /// <summary>Would this change what it speaks up about?</summary>
+    public static bool Changes(string request) => Plain(request) is var s && (Off().IsMatch(s) || On().IsMatch(s) || Mute().IsMatch(s));
+
     /// <summary>Null when the request is about something else.</summary>
     public static string? Manage(string request, DateTime now)
     {
-        string s = Regex.Replace(request.Trim().TrimEnd('.', '!', '?', ' ').Replace(",", ""), @"\s+", " ");
+        string s = Plain(request);
         if (Off().IsMatch(s)) { Settings.Initiative = false; return Lang.T("Va bene, non ti avviso più da solo. Per riattivarmi: «riattiva gli avvisi».", "All right, I will not speak up by myself any more. To undo: \"turn on your notices\"."); }
         if (On().IsMatch(s)) { Settings.Initiative = true; lock (Lock) { var all = Load(); all.Muted.Clear(); Save(all); } return Lang.T("Va bene: ti avviso delle cose importanti, tre volte al giorno al massimo.", "All right: I will tell you about important things, three times a day at most."); }
         if (Why().IsMatch(s)) return _last?.Why;

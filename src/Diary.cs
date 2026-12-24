@@ -114,6 +114,8 @@ static partial class Diary
 
     static string Plain(string s) => s.Trim().TrimEnd('.', '!', '?', ' ');
 
+    public static bool Deletes(string request) => Wipe().IsMatch(Plain(request));
+
     /// <summary>The first words sound like the diary: when talking, wait for the whole sentence.</summary>
     public static bool Concerns(string request) => Regex.IsMatch(Plain(request), Opening + @"(a che punto|dove (eravamo|ero|siamo|ci eravamo|mi ero)|(che )?(cosa |cos['’])(abbiamo|ho) fatto|riprendiamo|torniamo|where (were|are|did) we|what (did|have) (we|i)|(segna|scrivi|annota|aggiungi|metti|cancella|elimina|svuota)( nel| sul| al| il| questo| tutto)*( mio)? diario)", Loose);
 

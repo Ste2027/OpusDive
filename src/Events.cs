@@ -113,6 +113,9 @@ static partial class Events
     };
 
     /// <summary>Makes, lists and removes. Null when the request is about something else.</summary>
+    /// <summary>Would this make, change or remove one? Changes nothing itself.</summary>
+    public static bool Changes(string request) => Parse(request, out string? why) != null || why != null || DropWords().IsMatch(Schedule.Plain(request));
+
     public static string? Manage(string request)
     {
         string s = Plain(request);
