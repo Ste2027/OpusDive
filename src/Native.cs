@@ -382,6 +382,9 @@ static unsafe class Native
     /// <summary>Above all other windows, also those that ask to stay on top, without taking the keyboard.</summary>
     public static void Raise(nint h) => SetWindowPos(h, -1, 0, 0, 0, 0, 0x1 | 0x2 | 0x10);
 
+    /// <summary>The program inside a frame of Windows, such as "SystemSettings"; "" for ordinary windows.</summary>
+    public static string Hosted(nint h) => Class(h) == "ApplicationFrameWindow" && FindWindowExW(h, 0, "Windows.UI.Core.CoreWindow", null) is not 0 and var inner ? ReadProcessName(inner) : "";
+
     static string ReadProcessName(nint h)
     {
         GetWindowThreadProcessId(h, out uint pid);

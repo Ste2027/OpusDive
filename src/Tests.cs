@@ -879,6 +879,14 @@ static class Tests
             if (On("proof")) await ProofChecks(engine);
             if (On("replay")) ReplayChecks(engine);
             if (On("top")) await TopChecks(host);
+            if (On("top"))
+            {
+                // Settings carry another title in every language and stay the same window.
+                var pages = new[] { "ms-settings:about", "ms-settings:display", "ms-settings:display" }.Select(p => engine.Run(Parser.Parse($"open \"{p}\"", out _)!)).ToList();
+                Check("settings that are open already show another page", pages.All(r => r.Ok) && Native.Hosted(Native.GetForegroundWindow()) == "SystemSettings", string.Join(" / ", pages.Select(r => r.Note)));
+                if (Native.Hosted(Native.GetForegroundWindow()) == "SystemSettings") engine.Run(Parser.Parse("key alt+f4", out _)!);
+                Fixture.Front();
+            }
             if (On("new")) await NewChecks(engine, human);
             if (On("board")) await BoardChecks(host, picture);
         }

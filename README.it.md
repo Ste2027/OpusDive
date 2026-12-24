@@ -59,6 +59,7 @@ Altri comandi: `voice`, `block`, `unblock`, `doctor`, `mic`, `look`, `act "riga"
 
 - Tieni premuto `Ctrl+Spazio`, parla, rilascia. Un tocco breve apre il campo di testo. L'isola mostra i passi, poi il risultato, e sparisce da sola. L'audio resta sul PC, a Claude arriva il testo.
 - **Dettatura ovunque:** tieni premuto `Ctrl+Maiusc+Spazio` e parla. Il testo compare dove hai il cursore, in qualsiasi app. Prima Claude sistema punteggiatura ed errori: richiede circa un secondo e si può spegnere. Non preme mai Invio e non scrive nei campi password.
+- L'isola resta sopra a tutte le app, anche a schermo intero. La coprono solo i giochi nel vecchio schermo intero esclusivo: lì scegli "senza bordi".
 - **Ingranaggio sull'isola:** apre le impostazioni. Istruzioni personali ("usa sempre Brave"), memoria, le due scorciatoie, velocità del mouse, risposte lette ad alta voce con una voce di Windows.
 - **"Cosa hai fatto?"** elenca i passi dell'ultimo compito. **"Annulla quello che hai fatto"**, o la freccia sull'isola, rimette com'era: il PC ripristina campi, caselle e cursori e chiude le finestre aperte dal compito; Claude prova il resto dentro l'app. Quello che hai cambiato tu nel frattempo resta. Ciò che è stato inviato, comprato o eliminato per sempre non torna.
 - **"Insegnami a..."** o "guidami passo passo": segna sullo schermo la prossima cosa, aspetta che tu la faccia e ti riporta sulla strada dopo un clic sbagliato. Non clicca al posto tuo, a meno che tu dica "fallo tu".
@@ -85,7 +86,7 @@ Altri comandi: `voice`, `block`, `unblock`, `doctor`, `mic`, `look`, `act "riga"
 
 ## Routine
 
-- "Salva questo come *lavoro*" conserva l'ultima richiesta riuscita. "Fai *lavoro*" la ripete. I passi semplici li rifà il PC da solo, senza Claude (sei passi in 0,8 s, giusti 10 volte su 10 con la finestra spostata). Alla prima differenza continua Claude.
+- "Salva questo come *lavoro*" conserva l'ultima richiesta riuscita. "Fai *lavoro*" la ripete. I passi semplici li rifà il PC da solo, senza Claude (cinque routine in cinque app di Windows, dieci volte ciascuna con la finestra altrove: giuste 50 volte su 50, da 0,7 a 2,8 s). Alla prima differenza continua Claude.
 - "Quali routine ho?" le elenca, "elimina la routine *lavoro*" la toglie. Sono file di testo in `routines`.
 - **"Guarda come faccio":** fai una cosa una volta a mano, poi di' "fatto". Elenca i passi che ha visto. "Salva come *fattura*, cambia il cliente" li conserva, "fai *fattura* per Rossi" li ripete con il nome nuovo. Mentre guarda resta un punto rosso sull'isola; lo fermano `Esc` o dieci minuti.
 - **A orario:** "Riordina i download ogni venerdì alle 18". "Quali orari ho?" e "togli l'orario di ..." li gestiscono.
@@ -98,6 +99,7 @@ Altri comandi: `voice`, `block`, `unblock`, `doctor`, `mic`, `look`, `act "riga"
 - Se Claude non conosce il gioco, prima cerca guide e legge le trascrizioni dei video, poi gioca.
 - Comandi `hold w 800` (tasto tenuto premuto), `hold lmb 1500` (tasto del mouse) e `turn 300 -50` (visuale): i due per il mouse valgono solo nei giochi. Fino a 400 turni per partita, `Esc` ferma.
 - Coda: mentre una mossa lunga è in corso, Claude guarda lo schermo e scrive già la prossima. L'isola mostra quante mosse sono in coda. Se una mossa fallisce, la coda si svuota. Una mossa che non cambia nulla sullo schermo viene lasciata dopo 0,9 s.
+- Minecraft Java (nuovo, ancora in prova): il PC legge i tuoi tasti e la sensibilità del mouse, gira la visuale in gradi, fabbrica con il libro delle ricette, si ferma se perdi cuori e mette in pausa il tuo mondo mentre Claude pensa. Usa solo schermo, file delle impostazioni e tasti. Prime partite in un mondo: banco da lavoro dopo 123 s invece di 355, prima pietra dopo 336 s invece di 451. Piccone di pietra entro otto minuti: non ancora raggiunto.
 - Snake: Claude trova il campo, poi guida il PC da solo, senza aspettare il modello.
 - Riflessi: Claude scrive le regole (`when ZONA left 90 jump space`), poi `react 240 again space` le fa eseguire al PC, partita dopo partita, cercando da solo il tempo giusto. Dinosauro di Chrome su uno schermo a 280 Hz: 1.232 punti nel video, 2.122 con regole scritte da noi a mano. Nei giochi di prova: 10 ms tra la luce e il tasto, 60 note su 60 con errore medio di 1,5 ms, bersagli cliccati in 20 ms.
 - Cose che si muovono: nei giochi il PC guarda lo schermo 30 volte al secondo e dice a Claude che cosa si muove. Claude sceglie quale, il PC prende la mira. Su 25 immagini di prova con bersagli mobili: nessuno colpito con la sola immagine, 23 così, alla stessa velocità (0,7 s). In un giochino nel browser con palle che rimbalzano, una partita per versione: prima 0 colpi e 16 mancati, ora 6 colpi e 1 mancato.

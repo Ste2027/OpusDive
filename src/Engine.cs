@@ -1041,7 +1041,7 @@ sealed class Engine(IHuman human)
         if (System.IO.Path.IsPathFullyQualified(name) && !name.StartsWith(@"\\") && !name.Contains('"') && System.IO.Directory.Exists(name))
             return Launch(() => Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { System.IO.Path.GetFullPath(name) } })?.Dispose(), "the folder");
         // A page of Windows Settings by its name. It only shows the page.
-        if (System.Text.RegularExpressions.Regex.IsMatch(name, "^ms-settings:[a-z-]{0,60}$")) return Launch(() => Process.Start(new ProcessStartInfo(name) { UseShellExecute = true })?.Dispose(), "Settings");
+        if (System.Text.RegularExpressions.Regex.IsMatch(name, "^ms-settings:[a-z-]{0,60}$")) return Launch(() => Process.Start(new ProcessStartInfo(name) { UseShellExecute = true })?.Dispose(), "Settings", "SystemSettings");
         // Desktop, Downloads and the like, by the names Windows gives them.
         if (Place(name) is { } place) return Launch(() => Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { place } })?.Dispose(), "the folder");
         var app = Apps.Match(name) ?? throw new InvalidOperationException($"no installed app called \"{name}\"");
@@ -1082,15 +1082,15 @@ sealed class Engine(IHuman human)
         || process.Length > 2 && app.Replace(" ", "").Contains(process, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The window of an app that was just started but stays behind: a new one, or else one with exactly its name.</summary>
-    static nint Behind(string what, nint front, HashSet<nint> known)
+    static nint Behind(string what, nint front, HashSet<nint> known, string hosted = "")
     {
         var all = Native.Windows().Where(w => w.Handle != front && !Blocked.Is(w.Handle)).ToList();
         var found = all.FirstOrDefault(w => !known.Contains(w.Handle));
-        return found.Handle != 0 ? found.Handle : all.FirstOrDefault(w => w.Title.Equals(what, StringComparison.CurrentCultureIgnoreCase)).Handle;
+        return found.Handle != 0 ? found.Handle : all.FirstOrDefault(w => hosted.Length > 0 ? Native.Hosted(w.Handle) == hosted : w.Title.Equals(what, StringComparison.CurrentCultureIgnoreCase)).Handle;
     }
 
-    /// <summary>Launch and return as soon as a new window is in front.</summary>
-    string Launch(Action start, string what)
+    /// <summary>Launch and return as soon as a new window is in front. `hosted`: the program inside the window, where its title depends on the language.</summary>
+    string Launch(Action start, string what, string hosted = "")
     {
         nint before = Native.GetForegroundWindow();
         string title = Native.Title(before);
@@ -1104,12 +1104,14 @@ sealed class Engine(IHuman human)
             if (now == 0) continue;
             // Now and then Windows opens the new window behind the others: bring it to the front, once.
             // It can refuse, and the app may have had a window already: try a few times, also with a window that carries its name.
-            if (raised < 4 && now == before && sw.ElapsedMilliseconds > 1200 + raised * 700 && Behind(what, before, known) is not 0 and var behind)
+            if (raised < 4 && now == before && sw.ElapsedMilliseconds > 1200 + raised * 700 && Behind(what, before, known, hosted) is not 0 and var behind)
             {
                 raised++;
                 if (Native.Activate(behind)) return $"{what} is in front";
                 continue;
             }
+            // Settings that are open already only change their page.
+            if (now == before && hosted.Length > 0 && sw.ElapsedMilliseconds > 500 && Native.Hosted(now) == hosted) return $"{what} is in front";
             if (now == before && sw.ElapsedMilliseconds > 2000 && Named(what, title, Native.ProcessName(now))) return $"{what} was in front already";
             // The same page again in a browser that is already in front changes nothing to wait for.
             if (now == before && Native.Title(now) == title) { if (sw.ElapsedMilliseconds > 1500 && what == "browser" && Native.ProcessName(now).Equals(Native.DefaultBrowser, StringComparison.OrdinalIgnoreCase)) return "the page in front has not changed: it is the same page, or it has not loaded yet"; continue; }
