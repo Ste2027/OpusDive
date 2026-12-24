@@ -29,14 +29,10 @@ static partial class Initiative
     static readonly object Lock = new();
     static Word? _last;
 
-    static State Load()
-    {
-        try { return File.Exists(PathOf) && JsonSerializer.Deserialize<State>(File.ReadAllText(PathOf)) is { Told: not null, Muted: not null } s ? s : new(); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return new(); }
-    }
+    static State Load() => Store.Load(PathOf, s => JsonSerializer.Deserialize<State>(s) is { Told: not null, Muted: not null } t ? t : null) ?? new();
     static void Save(State s)
     {
-        try { Settings.Replace(PathOf, JsonSerializer.Serialize(s, new JsonSerializerOptions { WriteIndented = true })); }
+        try { Store.Save(PathOf, s); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
@@ -52,7 +48,7 @@ static partial class Initiative
                 Lang.T("Li ho letti nel registro eventi di Windows. Non so se il disco si romperà, ma errori ripetuti sono un segnale.", "They are in the event log of Windows. Whether the disk will fail I cannot know, but repeated errors are a sign.")));
         foreach (var (name, free, size) in f.Disks.Where(d => d.Size > 0 && d.Free < Math.Min(d.Size / 20, 15L << 30)))
             all.Add(new("spazio disco " + name, Lang.T($"Il disco {name} è quasi pieno: restano {Size(free)}.", $"Disk {name} is almost full: {Size(free)} left."), Lang.T("Sotto il 5% libero (o 15 GB) Windows e i giochi possono rallentare o non aggiornarsi.", "Below 5% free (or 15 GB) Windows and games can slow down or fail to update.")));
-        if (f.Lost is { } lost) all.Add(new("lavoro interrotto", Lang.T($"«{Cut(lost.Request)}» si è interrotto {(lost.At.Date == DateTime.Today ? "oggi" : "il " + lost.At.ToString("d/M"))} alle {lost.At:HH:mm}. Lo riprendo?", $"\"{Cut(lost.Request)}\" broke off {(lost.At.Date == DateTime.Today ? "today" : "on " + lost.At.ToString("d MMM"))} at {lost.At:HH:mm}. Shall I go on?"),
+        if (f.Lost is { } lost) all.Add(new("lavoro interrotto " + Notes.Slug(lost.Request), Lang.T($"«{Cut(lost.Request)}» si è interrotto {(lost.At.Date == DateTime.Today ? "oggi" : "il " + lost.At.ToString("d/M"))} alle {lost.At:HH:mm}. Lo riprendo?", $"\"{Cut(lost.Request)}\" broke off {(lost.At.Date == DateTime.Today ? "today" : "on " + lost.At.ToString("d MMM"))} at {lost.At:HH:mm}. Shall I go on?"),
             Lang.T("Non l'hai fermato tu: si è fermato da solo.", "You did not stop it: it stopped by itself."), Lang.T("continua", "continue")));
         if (f.Habit is { } h) all.Add(new("abitudine " + Notes.Slug(h.Request), Lang.T($"Negli ultimi giorni verso le {h.At:hh\\:mm} mi chiedi «{Cut(h.Request)}». Lo faccio da solo ogni giorno?", $"These days around {h.At:hh\\:mm} you ask me \"{Cut(h.Request)}\". Shall I do it by myself every day?"),
             Lang.T("L'ho visto nel diario: almeno tre giorni diversi, sempre a quell'ora.", "The diary says so: three different days at least, always around that time."), Lang.T($"{h.Request} ogni giorno alle {h.At:hh\\:mm}", $"{h.Request} every day at {h.At:hh\\:mm}")));
@@ -112,7 +108,7 @@ static partial class Initiative
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         var (battery, plugged) = Power();
-        return new([.. disks], [.. Errors(numbers)], battery, plugged, Unfinished.Lost() is { } l && now - l.At > TimeSpan.FromMinutes(20) ? l : null, Habit(now));
+        return new([.. disks], [.. Errors(numbers)], battery, plugged, Unfinished.Lost() is { } l && now - l.At > TimeSpan.FromMinutes(20) && Usage.Now < 0.9 ? l : null, Habit(now));
     }
 
     static (string, TimeSpan)? Habit(DateTime now) =>

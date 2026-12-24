@@ -28,15 +28,9 @@ sealed class Phones(Func<DateTime> clock)
     readonly Dictionary<string, DateTime> _used = []; // signatures already seen
     string? _code; DateTime _until; int _wrong;
 
-    public static List<Device> All
-    {
-        get
-        {
-            try { return File.Exists(PathOf) ? (JsonSerializer.Deserialize<List<Device>>(File.ReadAllText(PathOf)) ?? []).FindAll(d => d is { Id: not null, Key: not null }) : []; }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return []; } // unreadable: no phone gets in
-        }
-    }
-    static void Save(List<Device> all) => Settings.Replace(PathOf, JsonSerializer.Serialize(all, new JsonSerializerOptions { WriteIndented = true }));
+    /// <summary>Unreadable without a good copy: no phone gets in.</summary>
+    public static List<Device> All => Store.List<Device>(PathOf, d => d is { Id: not null, Key: not null });
+    static void Save(List<Device> all) => Store.Save(PathOf, all);
 
     /// <summary>A new code; an older one ends.</summary>
     public string Invite()

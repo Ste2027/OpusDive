@@ -253,6 +253,8 @@ sealed class Host : IHuman
 
     /// <summary>Sends a notification to the joined phones: title, text.</summary>
     public Action<string, string>? Tell { get; private set; }
+    /// <summary>Frees the port of the phone before another island takes over.</summary>
+    public Action? Free { get; private set; }
     /// <summary>What a phone may ask for; tests ask here without a phone.</summary>
     public PhoneDesk? Desk { get; private set; }
 
@@ -292,8 +294,11 @@ sealed class Host : IHuman
             }
             if (wish == PhoneLink.Wish.Leave)
             {
-                _island.Result(true, T("Fatto: nessun telefono può più chiedere qualcosa a questo PC.", "Done: no phone can ask this PC for anything any more."), "");
-                await Task.Run(link.End);
+                _island.Result(true, T("Scollego…", "Disconnecting…"), "");
+                string left = await Task.Run(link.End);
+                if (busyNow()) return;
+                if (left.Length == 0) _island.Result(true, T("Fatto: nessun telefono può più chiedere qualcosa a questo PC.", "Done: no phone can ask this PC for anything any more."), "");
+                else _island.Result(false, T("Ora nessun telefono entra, ma non ho potuto salvare la scelta: dopo un riavvio di OpusDive potrebbe rientrare. Riprova. ", "No phone gets in now, but the choice could not be saved: after a restart of OpusDive one might again. Try once more. ") + left, "", stay: true);
                 return;
             }
             _island.Result(true, T("Guardo se Tailscale è collegato…", "Looking for Tailscale…"), "");
@@ -315,10 +320,11 @@ sealed class Host : IHuman
 
         var jobs = new Background(Behind);
         var ready = new Queue<Background.Finished>(); // found in the background, not shown yet
+        var far = new HashSet<string>(); // asked for from the phone: it gets the answer in any case
         jobs.Done += f => Ui(() =>
         {
             ready.Enqueue(f);
-            if (Away()) Tell?.Invoke(f.Ok ? T("Ricerca finita", "Search done") : T("Ricerca non riuscita", "Search failed"), f.Plain);
+            if (far.Remove(f.Job.Request) || Away()) Tell?.Invoke(f.Ok ? T("Ricerca finita", "Search done") : T("Ricerca non riuscita", "Search failed"), f.Plain);
             if (!f.Ok) return;
             agent.Recall(f.Job.Request, f.Plain);
             Diary.Keep(new(DateTime.Now, Diary.Found, "", f.Job.Request, f.Plain));
@@ -389,6 +395,7 @@ sealed class Host : IHuman
         {
             bool aside = Background.Parse(say, DateTime.Now) != null; // needs neither the mouse nor the island
             if (busy && !aside || _asking || _catch || mic != null || _island.Now == Island.View.Ask || _island.Now == Island.View.Type && _island.Box.Text.Length > 0) return false;
+            if (!busy) Remember(); // not the window of an older request
             Go(say, phone: true);
             return true;
         }
@@ -417,6 +424,7 @@ sealed class Host : IHuman
             // Work in the background needs neither the mouse nor the task that is running now.
             if (!live && jobs.Manage(request, DateTime.Now) is { } behind)
             {
+                if (phone && behind.Ok && Background.Parse(request, DateTime.Now) is { } search) far.Add(search.Request);
                 asked = Environment.TickCount64;
                 _island.Box.Clear();
                 if (busy) { _island.Back(); _island.Step(behind.Text); engine.Resume(); }
@@ -544,6 +552,7 @@ sealed class Host : IHuman
             catch (Exception) { } // the task goes on with the words it has
             if (was)
             {
+                called = false;
                 if (text.Length == 0) text = sent;
                 _island.Live = door != null;
                 if (Phrase.EndsInStop(text)) { engine.Stop(T("fermato dall'utente", "stopped by the user")); return; }
@@ -698,7 +707,8 @@ sealed class Host : IHuman
             var waiting = new Queue<(Events.Rule Rule, List<string> Files, DateTime Since)>();
             long look = Environment.TickCount64 + 120_000; // when to see whether something is worth saying
             bool hinted = false;
-            string told = ""; // the reminder the phone has got already
+            var told = new HashSet<string>(); // reminders the phone has got already
+            bool refused = false; // the phone's port was taken: said once
             bool own = false; // the last task came from an event: what is new now is its doing
             if (quiet) foreach (var r in Events.All.Where(r => r.Kind == "signin")) waiting.Enqueue((r, [], DateTime.Now));
             // An empty text field that nobody has touched for a minute is only a field left open.
@@ -711,7 +721,9 @@ sealed class Host : IHuman
                 {
                     var now = DateTime.Now;
                     // The phone hears of it at once, also while the PC is locked or a task runs.
-                    if (link.Running && Later.Due(now) is { Remind: true } bell && told != $"{bell.At:O}{bell.What}") { told = $"{bell.At:O}{bell.What}"; link.Tell(T("Promemoria", "Reminder"), Later.Words(bell, now)); }
+                    if (link.Running) foreach (var bell in Later.Open(now)) if (bell.Remind && told.Add($"{bell.At:O}{bell.What}")) link.Tell(T("Promemoria", "Reminder"), Later.Words(bell, now));
+                    // An island that was replaced may have held the port a moment longer.
+                    if (Speaks && !link.Running && !link.Ended && Settings.Phone && Phones.All.Count > 0 && link.Start() is { Length: > 0 } taken && !refused) { refused = true; Console.Error.WriteLine("phone: " + taken); }
                     if (busy || Native.Locked) continue;
                     if (Events.All is { Count: > 0 } rules)
                     {
@@ -791,6 +803,7 @@ sealed class Host : IHuman
         link = new PhoneLink(Desk, Agree);
         Desk.Notify = link.Phones.Notify;
         Tell = link.Tell;
+        Free = link.Dispose;
         if (Speaks && Settings.Phone && Phones.All.Count > 0 && link.Start() is { Length: > 0 } wrong) Console.Error.WriteLine("phone: " + wrong);
         Clock();
 

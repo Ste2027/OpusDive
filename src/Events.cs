@@ -97,12 +97,8 @@ static partial class Events
         return null;
     }
 
-    static List<Rule> Load()
-    {
-        try { return File.Exists(PathOf) ? (JsonSerializer.Deserialize<List<Rule>>(File.ReadAllText(PathOf)) ?? []).FindAll(r => r is { Kind: not null, Where: not null, Type: not null, What: not null }) : []; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return []; }
-    }
-    static void Keep(List<Rule> all) => Settings.Replace(PathOf, JsonSerializer.Serialize(all, new JsonSerializerOptions { WriteIndented = true }));
+    static List<Rule> Load() => Store.List<Rule>(PathOf, r => r is { Kind: not null, Where: not null, Type: not null, What: not null });
+    static void Keep(List<Rule> all) => Store.Save(PathOf, all);
     public static List<Rule> All { get { lock (Lock) return Load(); } }
 
     public static string Say(Rule r) => r.Kind switch

@@ -135,13 +135,17 @@ function music() {
   call("GET", "/song").then(r => r.json()).then(j => { song.textContent = j.text; }).catch(() => { song.textContent = ""; });
 }
 const covers = new Map();
+// A few pictures at a time: the PC drops what comes on top.
+let loading = 0; const waiting = [];
+const calmly = job => new Promise((ok, no) => { waiting.push(() => job().then(ok, no).finally(() => { loading--; more(); })); more(); });
+function more() { while (loading < 6 && waiting.length) { loading++; waiting.shift()(); } }
 function steam() {
   const grid = el("div", { className: "games" }, ...tiles.games.map(g => {
     const b = el("button", { className: "game", onclick: () => send({ game: g.id }) }, el("span", { textContent: g.name }));
     b.setAttribute("aria-label", g.name);
     const show = url => { if (url) b.replaceChildren(el("img", { src: url, alt: "" })); };
     if (covers.has(g.id)) show(covers.get(g.id));
-    else call("GET", "/cover/" + g.id).then(async r => { const url = r.ok ? URL.createObjectURL(await r.blob()) : null; covers.set(g.id, url); show(url); }).catch(() => { });
+    else calmly(() => call("GET", "/cover/" + g.id)).then(async r => { const url = r.ok ? URL.createObjectURL(await r.blob()) : null; covers.set(g.id, url); show(url); }).catch(() => { });
     return b;
   }));
   page("Steam", [tiles.games.length ? note(T("Tocca un gioco per avviarlo sul PC.", "Tap a game to start it on the PC.")) : note(T("Nessun gioco di Steam installato su questo PC.", "No Steam game is installed on this PC.")), grid], home);

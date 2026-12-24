@@ -77,12 +77,8 @@ static partial class Schedule
         return new(what, days, at, now);
     }
 
-    static List<Job> Load()
-    {
-        try { return File.Exists(PathOf) ? (JsonSerializer.Deserialize<List<Job>>(File.ReadAllText(PathOf)) ?? []).FindAll(j => j is { What: not null, Days: not null }) : []; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return []; }
-    }
-    static void Keep(List<Job> all) => Settings.Replace(PathOf, JsonSerializer.Serialize(all, new JsonSerializerOptions { WriteIndented = true }));
+    static List<Job> Load() => Store.List<Job>(PathOf, j => j is { What: not null, Days: not null });
+    static void Keep(List<Job> all) => Store.Save(PathOf, all);
     public static List<Job> All { get { lock (Lock) return Load(); } }
 
     static bool On(Job j, DateTime day) => j.Days.Contains((char)('0' + (day.DayOfWeek == DayOfWeek.Sunday ? 7 : (int)day.DayOfWeek)));

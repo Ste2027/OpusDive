@@ -309,7 +309,7 @@ sealed class Engine(IHuman human)
             if ((buttons || c.Verb is "turn" or "aim" or "craft" or "snake" or "dash" or "when" or "react") && !Game) return End(false, "only for games; use click");
             // Name what a bare click or Enter would hit, so the safety rules see it too.
             if (target == null && c.Verb == "click") { var (hx, hy) = goal ?? Point(c.X, c.Y); target = Probe(() => AutomationElement.FromPoint(new System.Windows.Point(hx, hy))); }
-            Element? judged = target ?? (c.Verb == "key" && c.Keys.Count == 1 && c.Keys[0] is (0x0D or 0x20) ? Probe(() => AutomationElement.FocusedElement) : null);
+            Element? judged = target ?? (c.Verb == "key" && c.Keys.Count == 1 && c.Keys[0] is (0x0D or 0x20) || c.Verb == "type" && c.Text.Contains('\n') && Native.ProcessName(Native.GetForegroundWindow()).Equals("explorer", StringComparison.OrdinalIgnoreCase) ? Probe(() => AutomationElement.FocusedElement) : null);
 
             nint front = Native.GetForegroundWindow(), hit = front;
             // A click lands in the window under the point, which may not be the front one: judge that window.
@@ -317,8 +317,18 @@ sealed class Engine(IHuman human)
             else if (c.HasPoint && _shot != null && (c.Verb is "click" or "drag" or "scroll")) { var (cx, cy) = Point(c.X, c.Y); hit = Native.WindowAt(cx, cy); }
             if (goal is { } g) hit = Native.WindowAt(g.X, g.Y);
             if (hit == 0) hit = front;
-            var (verdict, reason) = Gate.Check(c, judged, Native.ProcessName(hit), Native.Title(hit),
-                c.Verb == "type" && target == null && FocusIsSecret());
+            var seen = c;
+            string lands = Native.ProcessName(hit);
+            if (judged != null && (lands.Equals("explorer", StringComparison.OrdinalIgnoreCase) || Gate.Menus.Contains(lands) || Native.IsBrowser(lands))) judged = Explorer.Known(judged);
+            if (c.Verb == "click" && judged != null && lands.Equals("explorer", StringComparison.OrdinalIgnoreCase))
+            {
+                // Two clicks in a row open like a double one.
+                if (c.Count == 1 && c.Button == "left" && Environment.TickCount64 - _clicked < 1000) seen = c with { Count = 2 };
+                if (seen.Count > 1) judged = Explorer.Row(judged);
+            }
+            if (c.Verb == "click") _clicked = Environment.TickCount64;
+            var (verdict, reason) = Gate.Check(seen, judged, Native.ProcessName(hit), Native.Title(hit),
+                c.Verb == "type" && target == null && FocusIsSecret(), name => Explorer.Starts(name, hit));
             if (verdict == Verdict.Deny) return End(false, "refused: " + reason);
             if (verdict == Verdict.Confirm)
             {
@@ -405,6 +415,8 @@ sealed class Engine(IHuman human)
         }
         catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException) { return null; }
     }
+
+    long _clicked; // when the last click was asked for
 
     static bool FocusIsSecret()
     {

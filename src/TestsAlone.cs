@@ -11,7 +11,7 @@ static partial class Tests
     {
         string home = Settings.Folder;
         Settings.Folder = Path.Combine(Path.GetTempPath(), "opusdive-alone-" + Guid.NewGuid().ToString("N"));
-        try { DiaryWords(); BehindWords(); Starts(); Names(); PhoneChecks().Wait(); }
+        try { DiaryWords(); BehindWords(); Starts(); Kept(); Programs(); Names(); PhoneChecks().Wait(); }
         finally { try { Directory.Delete(Settings.Folder, true); } catch (IOException) { } Settings.Folder = home; }
     }
 
@@ -325,6 +325,109 @@ static partial class Tests
             && SteamGames.Read("\"appid\" \"228980\"\n\"name\" \"Steamworks Common Redistributables\"\n\"StateFlags\" \"4\"") == null && SteamGames.Read("\"appid\" \"5\"\n\"name\" \"Half\"\n\"StateFlags\" \"1026\"") == null);
     }
 
+    /// <summary>The same with a real Explorer window and the real Run dialog. The "program" is a text file, and the person says no every time.</summary>
+    public static async Task<int> Gates(string folder)
+    {
+        folder = Path.Combine(folder, "gate-" + DateTime.Now.ToString("HHmmss")); Directory.CreateDirectory(folder);
+        foreach (string f in new[] { "avvio.exe", "nota.txt" }) File.WriteAllText(Path.Combine(folder, f), "This is only text.");
+        var human = new FakeHuman(false);
+        var engine = new Engine(human);
+        string Do(params string[] lines) { string t = engine.Batch(lines, false).Text; Console.WriteLine("   " + string.Join("; ", lines) + "  ->  " + t.Split('\n')[0]); return t; }
+        Element? Row(string name) => engine.Ui.Last?.Elements.FirstOrDefault(e => e.Role is "listitem" or "dataitem" && e.Name.StartsWith(name));
+        void Asked(string what, bool should) { Check(what, human.Asked.Count > 0 == should, string.Join(" / ", human.Asked)); human.Asked.Clear(); }
+        Do($"open \"{folder}\""); await Task.Delay(1200); Do("look");
+        nint window = Native.GetForegroundWindow();
+        if (!Native.Title(window).Contains(Path.GetFileName(folder)) || Row("avvio") is not { } program) { Console.WriteLine("the folder is not in front: " + Native.Title(window)); return 1; }
+        Console.WriteLine($"   row: {program.Line()}");
+        Do($"press #{program.Id}"); Asked("Explorer: pressing a program asks", true);
+        Do("look"); var row = Row("avvio")!;
+        var probe = System.Windows.Automation.AutomationElement.FromPoint(new System.Windows.Point(row.Box.L + 60, row.Center.Y));
+        Console.WriteLine($"   under the pointer: {probe.Current.ControlType.ProgrammaticName} \"{probe.Current.Name}\"");
+        Check("Explorer: the row is found under its text", Explorer.Row(new Element(0, "edit", "", "", true, false, true, default, probe)) is { Role: "listitem", Name: var n } && n.StartsWith("avvio"));
+        row.Node.SetFocus(); await Task.Delay(300);
+        Do("key enter"); Asked("Explorer: Enter on a program asks", true);
+        Do("look"); if (Row("nota") is { } note) { note.Node.SetFocus(); await Task.Delay(200); var on = Explorer.Known(new Element(0, "element", System.Windows.Automation.AutomationElement.FocusedElement.Current.Name, "", true, false, false, default, System.Windows.Automation.AutomationElement.FocusedElement)); Console.WriteLine($"   focus: {on.Role} \"{on.Name}\""); Check("Explorer: a text file opens without a question", !Explorer.Starts(on.Name, window) && Explorer.Starts("avvio.exe", window)); }
+        Native.Activate(window); Do("key alt+d", "type \"notepad\\n\""); Asked("Explorer: a command in the address bar asks", true);
+        { var f = System.Windows.Automation.AutomationElement.FocusedElement; Console.WriteLine($"   address field: {f.Current.ControlType.ProgrammaticName} \"{f.Current.Name}\""); }
+        Do("key esc"); Do("key esc"); await Task.Delay(300);
+        Native.Activate(window);
+        Do("key win+r"); await Task.Delay(900); Do("type \"notepad\""); await Task.Delay(300); Do("look");
+        Console.WriteLine("   dialog: " + Native.Title(Native.GetForegroundWindow()));
+        if (engine.Ui.Last?.Elements.FirstOrDefault(e => e.Role == "button" && e.Name == "OK") is { } ok) { Do($"press #{ok.Id}"); Asked("Run: the button asks", true); } else Check("Run: the button is there", false);
+        Do("key esc"); Asked("Run: leaving does not ask", false);
+        Native.Activate(window); await Task.Delay(300);
+        if (Native.GetForegroundWindow() == window) Do("key alt+f4");
+        Check("no program started", System.Diagnostics.Process.GetProcessesByName("avvio").Length == 0);
+        try { Directory.Delete(folder, true); } catch (IOException) { }
+        Console.WriteLine($"{_pass} passed, {_fail} failed");
+        return _fail == 0 ? 0 : 1;
+    }
+
+    /// <summary>A damaged file costs nothing that was kept before.</summary>
+    static void Kept()
+    {
+        var now = new DateTime(2026, 12, 24, 18, 0, 0);
+        string bell = Path.Combine(Settings.Folder, Later.FileName), choices = Path.Combine(Settings.Folder, "opusdive-settings.json");
+        Later.Manage("annulla tutti i promemoria", now);
+        Later.Manage("ricordami tra 10 minuti di chiamare Anna", now); Later.Manage("tra 20 minuti apri spotify", now); Later.Manage("ricordami tra 30 minuti della pasta", now);
+        Check("every reminder that is due is found, not only the first", Later.Open(now.AddMinutes(31)).Count == 3 && Later.Due(now.AddMinutes(31))!.What.Contains("Anna"), string.Join(" ", Later.All));
+        byte[] sound = File.ReadAllBytes(bell);
+        int lost = 0, tried = 0;
+        for (int i = 0; i < sound.Length; i += Math.Max(1, sound.Length / 10))
+            foreach (byte b in new byte[] { 0, (byte)'{' })
+            {
+                byte[] hurt = [.. sound]; hurt[i] = b; tried++;
+                File.WriteAllBytes(bell, hurt);
+                Later.Manage("timer di 5 minuti", now);
+                if (Later.All.Count != 4 && !(b != 0 && Later.All.Count > 0 && File.ReadAllText(bell).Contains("{"))) lost++;
+                Later.Manage("annulla il timer", now);
+                File.WriteAllBytes(bell, sound); _ = Later.All;
+            }
+        Check($"a damaged list of reminders loses nothing ({tried} times)", lost == 0 && File.Exists(bell + ".damaged"), $"{lost} lost");
+        File.WriteAllText(bell, "half a fi"); File.Delete(bell + ".damaged");
+        Check("a damaged file is only read around, not changed", Later.All.Count == 3 && File.ReadAllText(bell) == "half a fi");
+        Later.Done(Later.All[0]);
+        Check("the next change heals it and keeps the damaged one", Later.All.Count == 2 && File.ReadAllText(bell).Contains("spotify") && File.ReadAllText(bell + ".damaged") == "half a fi" && !File.ReadAllText(bell + ".bak").Contains("Anna"));
+        Settings.Tidy = false; Settings.Name = "Jarvis";
+        File.WriteAllText(choices, "{ \"tidy\": ");
+        Settings.Speak = false;
+        Check("damaged settings keep the other choices", !Settings.Tidy && Settings.Name == "jarvis");
+        (Settings.Tidy, Settings.Name) = (true, "");
+        Settings.Instructions = "rispondi breve"; Settings.Instructions = "";
+        Check("what was removed is not kept in the copy", File.ReadAllText(Settings.InstructionsPath + ".bak").Length == 0 && Settings.Instructions == "");
+        File.Delete(bell);
+        Check("a file deleted by hand stays deleted", Later.All.Count == 0 && !File.Exists(bell + ".bak"));
+        // Somebody else reads all the time while it is written.
+        string busy = Path.Combine(Settings.Folder, "busy.json"); int failed = 0, empty = 0; bool end = false;
+        Store.Save(busy, new List<string> { "a", "b" });
+        var readers = Enumerable.Range(0, 4).Select(_ => Task.Run(() => { while (!end) { if (Store.List<string>(busy, x => true).Count == 0) Interlocked.Increment(ref empty); try { File.ReadAllText(busy); } catch (IOException) { } catch (UnauthorizedAccessException) { } } })).ToArray();
+        for (int i = 0; i < 300; i++) try { Store.Save(busy, new List<string> { "a", $"{i}" }); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { failed++; }
+        end = true; Task.WaitAll(readers);
+        Check("written and read at the same time", failed == 0 && empty == 0, $"{failed} writes failed, {empty} empty");
+    }
+
+    /// <summary>Nothing starts a program without a yes, whichever way it is tried.</summary>
+    static void Programs()
+    {
+        string folder = Path.Combine(Settings.Folder, "scaricati"); Directory.CreateDirectory(folder);
+        foreach (string f in new[] { "setup.exe", "nota.txt", "gioco.lnk", "script.v2.bat", "foto.png" }) File.WriteAllText(Path.Combine(folder, f), "x");
+        Element At(string role, string name, string value = "", bool text = false) => new(1, role, name, value, true, false, text, default, null!);
+        Verdict G(string line, Element? e, string proc = "explorer", string title = "Download") => Gate.Check(Parser.Parse(line, out _)!, e, proc, title, false, n => Explorer.Starts(n, [folder], false)).Verdict;
+        const Verdict Ask = Verdict.Confirm, Go = Verdict.Allow;
+        Check("the Run dialog asks, by button and by key", G("press #1", At("button", "OK"), title: "Esegui") == Ask && G("click 10 10", At("button", "OK"), title: "Run") == Ask && G("key enter", null, title: "Esegui") == Ask && G("key space", At("button", "OK"), title: "Esegui") == Ask
+            && G("press #1", At("button", "Annulla"), title: "Esegui") == Go && G("type \"notepad\"", null, title: "Esegui") == Go);
+        Check("the address bar asks unless it is a folder", G("key enter", At("edit", "Barra degli indirizzi", "powershell -c x")) == Ask && G("key enter", At("edit", "Address bar", "calc")) == Ask && G("type \"cmd\\n\"", At("edit", "Barra degli indirizzi", "")) == Ask
+            && G("key enter", At("edit", "Barra degli indirizzi", folder)) == Go && G("key enter", At("edit", "Cerca in Download", "fattura")) == Go);
+        Check("a new name for a file is no command", G("type \"relazione finale\\n\"", At("edit", "nota", "nota")) == Go);
+        foreach (string n in new[] { "setup.exe", "setup", "script.v2", "gioco", "Setup" })
+            Check("a program in a folder asks: " + n, G("press #1", At("listitem", n)) == Ask && G("click 5 5 double", At("listitem", n)) == Ask && G("key enter", At("listitem", n)) == Ask && G("click 5 5", At("listitem", n)) == Go);
+        foreach (string n in new[] { "nota", "nota.txt", "foto.png", "Documenti" }) Check("a document opens: " + n, G("press #1", At("listitem", n)) == Go && G("key enter", At("listitem", n)) == Go);
+        Check("shortcuts on the desktop are the user's own", !Explorer.Starts("gioco", [folder], desktop: true) && Explorer.Starts("setup", [folder], desktop: true));
+        Check("installed programs need no question", !Explorer.Starts("notepad", [Environment.GetFolderPath(Environment.SpecialFolder.Windows)], false));
+        Check("a command in the start menu asks, an app does not", G("key enter", At("edit", "Casella di ricerca", "powershell -c calc"), "SearchHost", "Cerca") == Ask && G("key enter", At("edit", "Casella di ricerca", "spotify"), "SearchHost", "Cerca") == Go);
+        Check("a finished download asks", G("press #1", At("button", "Apri setup.exe"), "chrome", "Pagina") == Ask && G("press #1", At("button", "Riproduci"), "chrome", "Pagina") == Go && G("press #1", At("hyperlink", "setup.exe"), "chrome", "Pagina") == Go);
+    }
+
     static void Starts()
     {
         var now = new DateTime(2026, 12, 24, 18, 0, 0);
@@ -346,7 +449,9 @@ static partial class Tests
         }
         Check("switched on again", Initiative.Manage("riattiva gli avvisi", now) != null && Settings.Initiative);
         Check("one topic can be silenced", Initiative.Manage("Non avvisarmi più del disco", now) != null && File.ReadAllText(Path.Combine(Settings.Folder, Initiative.FileName)).Contains("disco")
-            && Initiative.Next(now, bad, new([], ["disco"])) is { Topic: "lavoro interrotto" });
+            && Initiative.Next(now, bad, new([], ["disco"])) is { Topic: "lavoro interrotto ordina-i-file" });
+        Check("another task that broke off is offered too", Initiative.Next(now.AddDays(1), calm with { Lost = ("scrivi la relazione", now) }, state = new([], []) { Told = { ["lavoro interrotto ordina-i-file"] = now } }) is { Topic: var next } && next.Contains("relazione")
+            && Initiative.Next(now.AddDays(1), calm with { Lost = ("scrivi la relazione", now) }, new([], ["lavoro"])) == null);
         foreach (string s in new[] { "avvisami quando finisce", "avvisami alle 8", "non dirlo a Marco", "togli le notifiche di Discord", "smettila", "non dirmi più di Marco", "perché il cielo è blu" })
             Check("not about speaking up: " + s, Initiative.Manage(s, now) == null, Initiative.Manage(s, now) ?? "-");
     }

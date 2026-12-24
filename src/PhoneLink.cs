@@ -35,6 +35,7 @@ sealed partial class PhoneLink(PhoneDesk desk, Func<string, string, bool> agree)
     public string Start()
     {
         if (_server != null) return "";
+        Ended = false;
         try { _server = new(Phones, Port, desk.Answer, agree); return ""; }
         catch (SocketException e) { return Lang.T($"La porta {Port} di questo PC non è libera: ", $"Port {Port} on this PC is not free: ") + e.Message; }
     }
@@ -42,13 +43,20 @@ sealed partial class PhoneLink(PhoneDesk desk, Func<string, string, bool> agree)
     public void Stop() { _server?.Dispose(); _server = null; }
     public void Dispose() => Stop();
 
-    /// <summary>No phone gets in any more, and the way through Tailscale closes.</summary>
-    public void End()
+    /// <summary>The person disconnected the phones: the server stays off until one is joined again.</summary>
+    public bool Ended { get; private set; }
+
+    /// <summary>No phone gets in any more, and the way through Tailscale closes. The server goes first: the rest may fail. Returns what went wrong, or nothing.</summary>
+    public string End()
     {
-        Phones.Remove();
-        Settings.Phone = false;
+        Ended = true;
         Stop();
+        string wrong = "";
+        void Do(Action a) { try { a(); } catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { wrong = e.Message; } }
+        Do(() => Phones.Remove());
+        Do(() => Settings.Phone = false);
         Tailnet.Close(Port);
+        return wrong;
     }
 
     /// <summary>A notification on every phone that wants them. Never waits, never fails.</summary>

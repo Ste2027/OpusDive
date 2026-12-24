@@ -27,12 +27,8 @@ static partial class Memory
     /// <summary>Everything kept, one fact per line.</summary>
     public static string Text
     {
-        get
-        {
-            try { return File.Exists(Settings.MemoryPath) ? File.ReadAllText(Settings.MemoryPath).Trim() : ""; }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ""; }
-        }
-        set { lock (Lock) Settings.Replace(Settings.MemoryPath, Fit(value.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))); }
+        get => Store.Words(Settings.MemoryPath).Trim();
+        set { lock (Lock) Store.Save(Settings.MemoryPath, Fit(value.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))); }
     }
 
     static List<string> Lines => [.. Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];

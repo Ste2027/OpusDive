@@ -29,11 +29,7 @@ static class Settings
     public static bool Named(string text) =>
         new[] { File1, File2, File3, File4, File5, File6, File7, File8, File9, Push.FileName, TitleIt, TitleEn }.Any(n => text.Contains(n, StringComparison.OrdinalIgnoreCase));
 
-    static JsonObject Read()
-    {
-        try { return File.Exists(Choices) && JsonNode.Parse(File.ReadAllText(Choices)) is JsonObject o ? o : []; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return []; } // unreadable: the defaults
-    }
+    static JsonObject Read() => Store.Load(Choices, s => JsonNode.Parse(s) as JsonObject) ?? []; // unreadable without a good copy: the defaults
 
     static string Get(string key) { lock (Lock) return Read()[key] is JsonValue v && v.TryGetValue(out string? s) ? s : ""; }
 
@@ -43,7 +39,7 @@ static class Settings
         {
             var o = Read();
             o[key] = value;
-            Replace(Choices, o.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            Store.Save(Choices, o.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         }
     }
 
@@ -94,15 +90,7 @@ static class Settings
     /// <summary>Read answers aloud?</summary>
     public static bool Speak { get => Get("speak") == "on"; set => Put("speak", value ? "on" : "off"); }
 
-    public static string Instructions
-    {
-        get
-        {
-            try { return File.Exists(InstructionsPath) ? Cut(File.ReadAllText(InstructionsPath)) : ""; }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ""; }
-        }
-        set => Replace(InstructionsPath, Cut(value));
-    }
+    public static string Instructions { get => Cut(Store.Words(InstructionsPath)); set => Store.Save(InstructionsPath, Cut(value)); }
 
     static string Cut(string s) { s = s.Trim(); return s.Length > Most ? s[..Most] : s; }
 

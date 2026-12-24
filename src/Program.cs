@@ -215,6 +215,7 @@ static class Program
                     Console.WriteLine(Usage.Report());
                     return 0;
                 }
+            case "test-gate" when args.Length > 1: return Host.Run((_, _) => Tests.Gates(args[1])); // a real Explorer window, a program that is only text
             case "test-name" when args.Length > 1: return Host.Run((host, engine) => Tests.Called(host, engine, args[1])); // recordings in place of the microphone
             // Development: the phone's page on this PC, with a make-believe island. It joins without a question and does nothing.
             case "phone-lab" when args.Length > 1:
@@ -329,6 +330,7 @@ static class Program
                     host.OnUi(() => host.ShowPanel(agent, engine, args.Contains("quiet"), () => quit.TrySetResult(0)));
                     await quit.Task;
                     wait.Unregister(null);
+                    host.Free?.Invoke();
                     if (mine) alone.Release();
                     return 0;
                 });

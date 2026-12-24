@@ -97,18 +97,16 @@ static partial class Later
     /// </summary>
     public static string? Shutdown(string what) => Power().Match(what) is { Success: true } m ? m.Groups["again"].Success ? "/r /t 0" : "/s /t 0" : null;
 
-    static List<Job> Load()
-    {
-        try { return File.Exists(PathOf) ? (JsonSerializer.Deserialize<List<Job>>(File.ReadAllText(PathOf)) ?? []).FindAll(j => j is { What: not null }) : []; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return []; }
-    }
-    static void Keep(List<Job> all) => Settings.Replace(PathOf, JsonSerializer.Serialize(all, new JsonSerializerOptions { WriteIndented = true }));
+    static List<Job> Load() => Store.List<Job>(PathOf, j => j.What != null);
+    static void Keep(List<Job> all) => Store.Save(PathOf, all);
     public static List<Job> All { get { lock (Lock) return Load(); } }
 
     /// <summary>Would this start something later, or remove a reminder? A reminder itself does no harm.</summary>
     public static bool Changes(string request, DateTime now) => Parse(request, now) is { Remind: false } || DropWords().IsMatch(Schedule.Plain(request));
 
-    public static Job? Due(DateTime now) => All.Where(j => j.At <= now).OrderBy(j => j.At).FirstOrDefault();
+    public static Job? Due(DateTime now) => Open(now).FirstOrDefault();
+    /// <summary>Everything whose time has come, the oldest first: one that waits must not hide the others.</summary>
+    public static List<Job> Open(DateTime now) => [.. All.Where(j => j.At <= now).OrderBy(j => j.At)];
     public static void Done(Job job) { lock (Lock) { var all = Load(); all.Remove(job); Keep(all); } }
 
     /// <summary>What the island shows when the time has come.</summary>
