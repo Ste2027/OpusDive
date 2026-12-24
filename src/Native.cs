@@ -229,10 +229,31 @@ static unsafe class Native
         Thread.Sleep(15);
     }
 
+    /// <summary>WPF programs get each letter as a finished character, which they never mix up. Enter and Tab stay keys.</summary>
+    static bool Letters(string text, CancellationToken ct)
+    {
+        var info = new FocusInfo { Size = Marshal.SizeOf<FocusInfo>() };
+        nint front = GetForegroundWindow();
+        if (!GetGUIThreadInfo(GetWindowThreadProcessId(front, out _), ref info) || info.Focus == 0 || !Class(info.Focus).StartsWith("HwndWrapper[", StringComparison.Ordinal)) return false;
+        bool key = Environment.TickCount64 - _sent < 1500;
+        int row = 0;
+        foreach (char c in text)
+        {
+            if (c == '\r') continue;
+            // Letters overtake keys, never the other way round; and a program keeps no more than 10,000 of them.
+            if (key || ++row % 2000 == 0) { Drain(info.Focus); key = false; }
+            if (ct.IsCancellationRequested || GetForegroundWindow() != front) return true;
+            if (c is '\n' or '\t') { ushort vk = c == '\n' ? (ushort)0x0D : (ushort)0x09; Send([Vk(vk, false), Vk(vk, true)]); key = true; }
+            else PostMessageW(info.Focus, 0x102, c, 1);
+        }
+        return true;
+    }
+
     public static void Type(string text, CancellationToken ct = default)
     {
-        if (ct.IsCancellationRequested || Insert(text)) return;
-        // Chunks keep apps with a slow input queue from dropping characters.
+        if (ct.IsCancellationRequested || Insert(text) || Letters(text, ct)) return;
+        // Fast letters come out twice or not at all in some programs, about one of 280 in WPF ones. Browsers take them well.
+        bool browser = IsBrowser(ProcessName(GetForegroundWindow()));
         for (int at = 0; at < text.Length && !ct.IsCancellationRequested; at += 64)
         {
             var list = new List<INPUT>(130);
@@ -241,6 +262,10 @@ static unsafe class Native
                 if (c == '\r') continue;
                 if (c is '\n' or '\t') { ushort vk = c == '\n' ? (ushort)0x0D : (ushort)0x09; list.Add(Vk(vk, false)); list.Add(Vk(vk, true)); }
                 else { list.Add(Key(0, c, 4)); list.Add(Key(0, c, 4 | 2)); }
+                if (browser) continue;
+                Send(CollectionsMarshal.AsSpan(list));
+                list.Clear();
+                for (var sw = System.Diagnostics.Stopwatch.StartNew(); sw.Elapsed.TotalMilliseconds < 2;) Thread.SpinWait(200);
             }
             if (list.Count > 0) Send(CollectionsMarshal.AsSpan(list));
             if (text.Length > 64) Thread.Sleep(4);

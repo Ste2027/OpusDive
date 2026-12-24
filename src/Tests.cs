@@ -1451,6 +1451,10 @@ static class Tests
             r = T($"set #{notes} \"\"", $"type #{notes} \"" + string.Concat(Enumerable.Repeat("abcdefghij", 20)) + "\"");
             string typed = ((System.Windows.Automation.ValuePattern)engine.Ui.Find(notes)!.Node.GetCurrentPattern(System.Windows.Automation.ValuePattern.Pattern)).Current.Value;
             Check("types 200 characters without loss", typed == string.Concat(Enumerable.Repeat("abcdefghij", 20)), typed);
+            string lines = string.Join("\\n", Enumerable.Range(1, 12).Select(i => $"riga {i}: perché no?"));
+            r = T($"set #{notes} \"\"", $"type #{notes} \"{lines}\"");
+            typed = ((System.Windows.Automation.ValuePattern)engine.Ui.Find(notes)!.Node.GetCurrentPattern(System.Windows.Automation.ValuePattern.Pattern)).Current.Value.ReplaceLineEndings("\\n");
+            Check("types twelve lines without loss", typed == lines, typed);
             r = T($"set #{notes} \"abcXdefgh\"", $"press #{notes}", "key end", "type \"ijklmnopq\"");
             Check("a right text raises no alarm", !r.Contains("check the field"), r);
             r = T($"press #{Id(full, "Locked")}");
