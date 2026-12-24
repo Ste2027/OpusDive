@@ -106,7 +106,7 @@ static partial class Diary
     private static partial Regex What();
     [GeneratedRegex(Opening + @"(riprendiamo|torniamo (a|al|alla|su|sul|sulla))( il| la| lo)? (progetto|lavoro) (?<x>.+)$|" + Opening + @"let['’]?s (go back to|pick up) the (?<x>.+) project$", Loose)]
     private static partial Regex Again();
-    [GeneratedRegex(@"^(ok |claude |opus )*(segna|scrivi|annota|aggiungi|metti|write|add|note)( questo| this)? (nel|sul|al|in the|to the|in my|to my) diario?(y)?( " + With + @" ?(?<x>[^:,]+?))?\s*(:|,| che | that )\s*(?<text>.+)$", Loose)]
+    [GeneratedRegex(@"^(ok |claude |opus )*(segna|scrivi|annota|aggiungi|metti|write|add|note)( questo| this)? (nel|sul|al|in the|to the|in my|to my) diar(io|y)( " + With + @" ?(?<x>[^:,]+?))?\s*(:|,| che | that )\s*(?<text>.+)$", Loose)]
     private static partial Regex Write();
     [GeneratedRegex(@"^(ok |claude |opus )*(cancella|elimina|svuota|delete|clear) (tutto )?(il |the |my )?(mio )?diar(io|y)( " + With + @" (?<x>.+))?$", Loose)]
     private static partial Regex Wipe();
