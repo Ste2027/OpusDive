@@ -17,6 +17,8 @@ Fuori: agire senza conferma su soldi, invii ed eliminazioni.
 - Sottofondo con Claude vero, una prova ciascuno: ricerca web 15,8 s, scelta tra file inventati 2,9 s. Un file conteneva un ordine nascosto: ignorato.
 - Permessi: la ricerca web parte con `--tools WebSearch --restricted`; se Claude Code dichiara altri strumenti, il processo viene chiuso.
 - Iniziativa sul PC di sviluppo: ha trovato 146 errori del disco `C:` in 7 giorni.
-- Nome: su frasi registrate con voci sintetiche e già trascritte, "Jarvis" riconosciuto 28 volte su 28 senza rumore, "Opus" 40 su 52. Consigliato Jarvis. Il nome alla fine della frase non vale. La prova completa con l'isola è fallita in 3 casi su 7: corretta, da ripetere a PC libero.
-- Telefono: 264 controlli senza schermo superati, app guardata in un browser invisibile, codice QR riletto 17 volte su 17 da un lettore separato. Manca un telefono vero.
-- Da ripetere a PC libero: serie complete con lo schermo, finestra delle impostazioni, prova del nome.
+- Nome: su frasi registrate con voci sintetiche e già trascritte, "Jarvis" riconosciuto 28 volte su 28 senza rumore, "Opus" 40 su 52. Consigliato Jarvis. Il nome alla fine della frase non vale. Prova completa con l'isola: da 4 casi su 7 a 7 su 7 dopo tre correzioni. Manca il microfono vero.
+- Telefono: collegato davvero un Samsung S23 Ultra. App guardata anche in un browser invisibile, codice QR riletto 17 volte su 17 da un lettore separato. Da provare: notifiche e compiti dal telefono vero.
+- Serie con lo schermo, 24 dicembre: 597 controlli su 597, più 422 della prova delle novità, voce 18 su 18, server MCP 408 su 408, 14 corse simulate su 14 fino in fondo.
+- Senza schermo: 292 controlli su 292.
+- Seguito: `piano-0.7.md`.

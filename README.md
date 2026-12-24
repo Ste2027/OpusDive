@@ -143,7 +143,7 @@ Taken from each project's own page on 22 December 2026. A dash means the page do
 
 - A question before sending shows the window, the field and the text that goes out. If any of it changes before your yes, nothing is sent. Where the text cannot be read, it says so.
 - It says "done" only after a look when the PC could not confirm that a text or a click arrived.
-- It asks before payments, deletions, sending or publishing, app permissions and terminal commands. Only a real mouse click counts as a yes.
+- It asks before payments, deletions, sending or publishing, app permissions, commands in a terminal or the Run dialog, and programs started from a folder or a download (installed ones do not ask). Only a real mouse click counts as a yes.
 - Blocked apps (password managers and home banking from the start, plus your own) are not read, are painted black in screenshots and cannot be opened or used. Matching is by program name and window title, so a site whose title does not name it can slip through.
 - It refuses password fields and cannot control the Claude app, so it cannot approve its own permissions.
 - These rules look at names and keys. They lower the risk, they do not remove it. Watch it while it works.

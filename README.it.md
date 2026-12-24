@@ -136,7 +136,7 @@ Da leggere con cautela: il test l'ha fatto ed eseguito l'autore di OpusDive, che
 
 - `Esc` ferma tutto.
 - Prendi pure il mouse quando ti serve: Claude lo lascia subito, aspetta che mouse e tastiera siano fermi da 2,5 secondi, riguarda lo schermo e continua. Dopo due minuti rinuncia. Dentro Claude (MCP) prendere il mouse ferma tutto.
-- Chiede "Consenti" solo per: pagamenti, eliminazioni e disinstallazioni, messaggi e pubblicazioni, permessi ad app, comandi in un terminale. Vale solo un clic vero del mouse.
+- Chiede "Consenti" solo per: pagamenti, eliminazioni e disinstallazioni, messaggi e pubblicazioni, permessi ad app, comandi in un terminale o nella finestra Esegui, e programmi avviati da una cartella o da un download (quelli installati no). Vale solo un clic vero del mouse.
 - La domanda prima di un invio mostra finestra, campo e testo che parte. Se qualcosa cambia prima del tuo sì, non parte nulla. Se il testo non si può leggere, lo dice.
 - Dice "fatto" solo dopo aver riguardato, quando il PC non ha potuto confermare che un testo o un clic è arrivato.
 - App vietate (gestori di password e home banking già in elenco, più le tue con `opusdive.exe block "La mia banca"`): non vengono lette, sono nere negli screenshot e non si possono aprire né usare. Il controllo guarda nome del programma e titolo della finestra: un sito che non si nomina nel titolo può sfuggire.
