@@ -34,7 +34,7 @@ Comandi `when` e `react`. Dinosauro di Chrome a 280 Hz: con regole scritte a man
 Nuovo comando per Claude, per esempio: quando in questa zona compare qualcosa di scuro, premi spazio. Più regole insieme, con pausa minima tra due pressioni e una condizione di fine.
 
 - **Giochi:** dinosauro di Chrome, tessere del piano, prove di riflessi, giochi a tempo semplici.
-- **Fatto quando:** reazione mediana sotto 30 ms sul banco di prova e dinosauro oltre 1.000 punti in 3 partite su 5.
+- **Fatto quando:** reazione mediana sotto 30 ms sul banco di prova e dinosauro oltre 1.000 punti in 3 partite su 5. Il dinosauro è raggiunto il 24 dicembre 2026: 5 su 5, con regole scritte a mano.
 
 ### 3. Anticipo (in parte)
 

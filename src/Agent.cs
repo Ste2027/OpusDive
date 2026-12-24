@@ -62,7 +62,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
           No wait, look or see between them: snake itself waits for menus and countdowns, and three seconds later the snake is dead.
           The command ends when the snake stops. Never steer it yourself. Add COLS ROWS only when it could not find the board.
         - Other games of quick reactions (runners, falling notes, reaction tests, targets to click) are too fast for you as well. Give this PC the rules, then let it play:
-          when X1 Y1 X2 Y2 left 90 jump space     a thing moving through the zone reaches its left edge in 90 ms: press until it is there (jumping over things)
+          when X1 Y1 X2 Y2 left 150 jump space     a thing moving through the zone reaches its left edge in 150 ms: press until it is there (jumping over things)
           when X1 Y1 X2 Y2 bottom 15 key d        the same with one press per thing (notes that must be hit on a line); edges: left, right, top, bottom
           when X1 Y1 X2 Y2 green key space        a colour shows up: red, orange, yellow, green, blue, white, black or #RRGGBB
           when X1 Y1 X2 Y2 click                  something shows up that is not background: click it. A colour may stand before click, too

@@ -1319,12 +1319,13 @@ static class Tests
     /// <summary>
     /// A runner with the rules of Chrome's dinosaur, drawn at 60 pictures a second and looked at about 200 times a second, 12 ms late. Returns the points.
     /// </summary>
-    static double RunJump(int seed, int lead, int tap, double most, double speed = 6)
+    static double RunJump(int seed, int lead, int tap, double most, double speed = 6, bool birds = false)
     {
         const int W = 604, H = 53;
         var rnd = new Random(seed);
         var eyes = new Reflexes([new(new() { L = 0, T = 0, R = W, B = H }, "left", lead, "", "jump", 0x20, tap)]);
-        var things = new List<(double X, int W, int H)>();
+        var things = new List<(double X, int W, int H, int Up)>(); // Up: how far it flies above the ground
+        double night = 0;
         var keys = new Queue<(double At, bool Up)>();
         double x = 0, y = 0, v = 0, gap = 500, look = 0;
         bool air = false;
@@ -1344,18 +1345,21 @@ static class Tests
             {
                 bool big = rnd.Next(2) == 0;
                 int n = 1 + rnd.Next(speed > 7 ? 3 : 2), w = (big ? 25 : 17) * n;
-                things.Add((804, w, big ? 50 : 35));
+                var thing = (X: 804.0, W: w, H: big ? 50 : 35, Up: 0);
+                if (birds && speed > 8.5 && rnd.Next(3) == 0) thing = rnd.Next(2) == 0 ? (804, 46, 40, 0) : (804, 46, 65, 25);
+                things.Add(thing); w = thing.W;
                 gap = w + (w * speed + 72) * (1 + rnd.NextDouble() * 0.5);
             }
             for (int i = 0; i < things.Count; i++) things[i] = things[i] with { X = things[i].X - speed };
             things.RemoveAll(t => t.X < -190);
             // The zone begins at 96, the runner stands from 50 to 94.
             if (things.Any(t => t.X + 4 < -6 && t.X + t.W - 4 > -40 && y > -t.H + 5)) return x * 0.025;
-            bool dark = x * 0.025 % 1400 > 700;
-            byte ground = dark ? (byte)32 : (byte)255, ink = dark ? (byte)221 : (byte)83;
+            // Day turns into night in a second and a half: in the middle everything has nearly the same colour.
+            night = Math.Clamp(night + (x * 0.025 % 1400 > 700 ? 1 : -1) / 90.0, 0, 1);
+            byte ground = (byte)(247 * (1 - night)), ink = (byte)(83 + 89 * night);
             for (int i = 0; i < px.Length; i++) px[i] = ground;
             foreach (var t in things)
-                for (int yy = Math.Max(0, 65 - t.H); yy < H; yy++)
+                for (int yy = Math.Max(0, 65 - t.H); yy < Math.Min(H, 65 - t.Up); yy++)
                     for (int xx = Math.Max(0, (int)t.X); xx < Math.Min(W, (int)t.X + t.W); xx++) { int i = (yy * W + xx) * 4; px[i] = px[i + 1] = px[i + 2] = ink; }
             for (; look < ms + 1000 / 60.0; look += 5) eyes.See(px, look, (_, up) => keys.Enqueue((look + 12, up)), (_, _) => { });
         }
@@ -1365,13 +1369,16 @@ static class Tests
     public static int PlayReflexes(bool show)
     {
         if (show)
-            foreach (var (lead, tap) in new[] { (110, 80), (130, 80), (150, 80), (150, 100) })
+            foreach (var (lead, tap) in new[] { (150, 200) })
             {
-                var all = Enumerable.Range(1, 12).AsParallel().Select(s => RunJump(s, lead, tap, 1500)).Order().ToList();
+                var all = Enumerable.Range(13, 16).AsParallel().Select(s => RunJump(s, lead, tap, 1500, birds: true)).Order().ToList();
                 Console.WriteLine($"lead {lead}, press {tap}: {string.Join(' ', all.Select(p => $"{p:0}"))}");
             }
         var runs = Enumerable.Range(2, 4).AsParallel().Select(s => RunJump(s, 130, 80, 350)).ToList();
         Check("reflexes: a runner jumps", runs.Count(p => p >= 350) >= 3, string.Join(' ', runs));
+
+        runs = new[] { 1, 2, 6, 9 }.AsParallel().Select(s => RunJump(s, 150, 200, 800, birds: true)).ToList(); // 0 of 4 before short jumps and before the fade into night was understood
+        Check("reflexes: things close together, birds, nightfall", runs.Count(p => p >= 800) >= 3, string.Join(' ', runs));
 
         // Small pictures by hand: background, then things.
         static List<string> Look(Rule rule, params (double Ms, uint Ground, (int X, int Y, int W, int H, uint C)[] Things)[] frames)

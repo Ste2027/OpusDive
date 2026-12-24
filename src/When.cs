@@ -25,7 +25,9 @@ sealed class Reflexes
     {
         public readonly Rule Rule = rule;
         public uint Ground, New;
-        public double NewSince = -1, Most = 60, Speed;
+        public double NewSince = -1, Most = 60, Speed, Drift = -1000;
+        public uint Steady;
+        public bool Close;
         public bool Known, On, Near;
         public bool[] Before = [];
         public readonly List<Track> Tracks = [];
@@ -75,7 +77,9 @@ sealed class Reflexes
                 if (now) Count(s);
                 if (!s.Near) continue;
                 // Still in the air from the last jump? The press would be lost, so it is repeated like a held key does, until the thing is there.
-                if (_down.TryAdd(r.Key, ms + r.Press) || ms - s.Sent > 14) { key(r.Key, false); s.Sent = ms; }
+                // Another thing close behind it: a short press makes a short jump in many games, and the hero is down again in time.
+                double press = s.Close ? Math.Min(r.Press, 40) : r.Press;
+                if (_down.TryAdd(r.Key, ms + press) || ms - s.Sent > 14) { key(r.Key, false); s.Sent = ms; }
                 continue;
             }
             if (r.Act == "click") { if (Find(s, mask, w, h, step, ms) is { } p) { Count(s); s.Clicked.Add((ms, p.X, p.Y)); click(p.X, p.Y); } continue; }
@@ -245,11 +249,17 @@ sealed class Reflexes
         // Faint scenery, such as clouds, does not count next to things with a strong contrast.
         s.Most = Math.Max(s.Most, far);
         double limit = Math.Clamp(s.Most * 0.4, 45, 200);
+        // While day fades into night everything is pale for a second: then a thing is whatever can be told from the background at all.
+        if (Far(s.Ground, s.Steady) > 24) (s.Steady, s.Drift) = (s.Ground, ms);
+        if (ms - s.Drift < 200) limit = 15;
         for (int i = 0; i < seen.Length; i++) mask[i] = off[i] > limit;
         return (mask, w, h, step);
     }
 
     /// <summary>Follow what moves through the zone. True when a thing is `Lead` milliseconds away from the edge; every thing counts once.</summary>
+    /// <summary>A whole jump takes about 0.6 s; what comes sooner needs a short one.</summary>
+    internal static double CloseMs = 700;
+
     static bool Arrives(State s, bool[] mask, int w, int h, int step, double ms)
     {
         string edge = s.Rule.Edge;
@@ -299,6 +309,7 @@ sealed class Reflexes
             s.Near = true;
             if (!t.Fired) t.Fired = fire = true;
         }
+        s.Close = s.Near && s.Tracks.Any(t => !t.Fired && t.Lead > 0 && t.Lead / s.Speed * 1000 < CloseMs);
         return fire;
 
         // Straight line through the last places. The game moves in steps, so single pictures are too rough.

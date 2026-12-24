@@ -109,6 +109,7 @@ Siti pubblici veri, sola lettura (Wikipedia, GitHub, MDN, documentazione di Pyth
 | Gioco | Risultato |
 |---|---|
 | Dinosauro di Chrome, regole con la zona 4 pixel troppo bassa | Da 18 s a oltre 80 s a partita: ora il PC trova da solo la linea del terreno e tiene la zona sopra |
+| Dinosauro, 0.4.1, regole scritte a mano con 150 ms di anticipo | Cinque partite: 3.700, 1.519, 1.300, 1.580 e 1.589 punti. Quattro fermate dal tempo, una persa. Prima, stesse regole con 90 ms: da 40 a 52 s a partita. Tre cause: soglia cieca mentre il giorno sfuma nella notte, salto intero con un altro ostacolo vicino, anticipo troppo corto |
 | Dinosauro, Claude da solo | Quattro partite da 45 a 57 s, record 1.602 (prima della correzione 182 e 1.506) |
 | Snake su playsnake.org, Claude da solo | 3.740, 370 e 2.095 punti |
 | chess.com contro il bot Martin (250), come ospite | Vinta, matto alla mossa 31, 7 minuti |
