@@ -85,6 +85,7 @@ static class Parser
                               With oval it traces the ellipse that fits the corners. Both draw with the brush in use
         open "App name"       start or switch to an app
         open "C:\some\folder" show a folder in File Explorer; quicker than its address bar
+        open "ms-settings:about"  show a page of Windows Settings, such as display, sound, bluetooth, network, about
         url "https://..."     open a web address in the default browser
         focus "title part"    bring a window to the front
         wait 300 | wait "txt" wait milliseconds, or until text appears
@@ -159,7 +160,7 @@ static class Parser
     {
         error = "";
         string raw = line.Trim().Trim('`');
-        var parts = Split(raw, out error);
+        var parts = Split(Requote(raw), out error);
         if (parts == null) return null;
         if (parts.Count == 0) { error = "empty line"; return null; }
         string verb = parts[0].Text.ToLowerInvariant();
@@ -286,6 +287,20 @@ static class Parser
         int end = colon + 2;
         while (end < s.Length && !char.IsWhiteSpace(s[end])) end++;
         return s.AsSpan(colon + 2, end - colon - 2).Contains('\\') || colon - 1 == start && end == s.Length;
+    }
+
+    /// <summary>
+    /// done "I changed "a" to "b"": these commands take one text, which goes to the last quote of the line. Without this it ended at the first one.
+    /// Two texts side by side ("a" "b") are left alone: which one is meant is not certain.
+    /// </summary>
+    static string Requote(string s)
+    {
+        int first = s.IndexOf('"'), last = s.Length - 1;
+        if (first < 0 || last <= first || s[last] != '"' || s.Split(' ', 2)[0].ToLowerInvariant() is not ("done" or "say" or "hard" or "remember" or "type" or "set")) return s;
+        string inside = s[(first + 1)..last];
+        const string bare = @"(?<!\\)(?:\\\\)*""";
+        if (!System.Text.RegularExpressions.Regex.IsMatch(inside, bare) || System.Text.RegularExpressions.Regex.IsMatch(inside, bare + @"\s+""")) return s;
+        return s[..(first + 1)] + System.Text.RegularExpressions.Regex.Replace(inside, bare, m => m.Value[..^1] + "\\\"") + "\"";
     }
 
     static List<(string Text, bool Quoted)>? Split(string s, out string error)

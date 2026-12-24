@@ -774,9 +774,22 @@ sealed class Engine(IHuman human)
         }
     }
 
+    /// <summary>On the ribbon of Word, Excel and the like, and in view.</summary>
+    static bool Office(Element t)
+    {
+        try { return t.Enabled && t.Node.Current.ClassName.StartsWith("NetUI", StringComparison.Ordinal) && !t.Node.Current.IsOffscreen; }
+        catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException) { return false; }
+    }
+
     string Press(Element t)
     {
         Aim(t.Center.X, t.Center.Y);
+        // In Office a button pressed without the mouse keeps the keyboard, and what is typed next gets lost: click there like a person.
+        if (t.Role is "button" or "splitbutton" && Office(t))
+        {
+            Native.Click(t.Center.X, t.Center.Y);
+            return "";
+        }
         // Patterns act without moving the user's mouse. A handler that opens a dialog can block, so do not wait for it.
         var work = Task.Run(() =>
         {
@@ -859,6 +872,8 @@ sealed class Engine(IHuman human)
         // A folder by its path. Only folders: a program or a document has to be found on the screen, where the safety rules see it.
         if (System.IO.Path.IsPathFullyQualified(name) && !name.StartsWith(@"\\") && !name.Contains('"') && System.IO.Directory.Exists(name))
             return Launch(() => Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { System.IO.Path.GetFullPath(name) } })?.Dispose(), "the folder");
+        // A page of Windows Settings by its name. It only shows the page.
+        if (System.Text.RegularExpressions.Regex.IsMatch(name, "^ms-settings:[a-z-]{0,60}$")) return Launch(() => Process.Start(new ProcessStartInfo(name) { UseShellExecute = true })?.Dispose(), "Settings");
         var app = Apps.Match(name) ?? throw new InvalidOperationException($"no installed app called \"{name}\"");
         return Launch(() => Apps.Launch(app.Id), app.Name);
     }

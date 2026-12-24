@@ -356,6 +356,9 @@ static class Tests
     public static int Words(bool alone = false)
     {
         int before = _fail;
+        Check("quotes inside a text", Parser.Parse("done \"I changed \"a\" to \"b\"\"", out _)?.Text == "I changed \"a\" to \"b\"" && Parser.Parse("type \"say \\\"hi\\\" now\"", out _)?.Text == "say \"hi\" now"
+            && Parser.Parse("set #4 \"the \"big\" one\"", out _) is { Id: 4, Text: "the \"big\" one" } && Parser.Parse("type \"a\" \"b\"", out _)?.Text == "a" && Parser.Parse("type \"C:\\new\\\"", out _)?.Text == "C:\\new\\"
+            && Parser.Parse("type \"\"", out _) == null && Parser.Parse("set #4 \"\"", out _)?.Text == "" && Parser.Parse("say \"key \"ctrl+s\" saves\"", out _)?.Text == "key \"ctrl+s\" saves");
         Check("empty cells of a spreadsheet", new[] { "B7", "B", "XFD1048576" }.All(n => Ui.EmptyCell(n, "")) && !Ui.EmptyCell("B7", "650") && !new[] { "Bozza", "b7", "7", "ABCD1", "B7 Luce", "" }.Any(n => Ui.EmptyCell(n, "")));
         // Learning by watching
         Check("asked to watch", Observe.Asks("Guarda come faccio") == "" && Observe.Asks("guarda come faccio la fattura.") == "la fattura" && Observe.Asks("Watch me do it") == "" && Observe.Asks("watch how I do an invoice") == "an invoice"
