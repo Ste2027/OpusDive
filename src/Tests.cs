@@ -1170,7 +1170,10 @@ static partial class Tests
         Verdict Typed(string line) => Gate.Check(Parser.Parse(line, out _)!, null, "notepad", "Salva con nome", false).Verdict;
         Check("Claude cannot save over the settings", Typed("type \"C:\\x\\opusdive-instructions.txt\"") == Verdict.Deny && Typed("type \"OPUSDIVE-settings.json\"") == Verdict.Deny && Typed("type \"blocked.txt\"") == Verdict.Deny && Typed("type \"instructions.txt\"") == Verdict.Allow);
         System.IO.File.WriteAllText(System.IO.Path.Combine(Settings.Folder, "opusdive-settings.json"), "{ broken");
-        Check("a broken file means the defaults", Settings.Mouse == Pace.Fast);
+        Check("a broken file keeps the last good choices", Settings.Mouse == Pace.Slow);
+        System.IO.File.Delete(System.IO.Path.Combine(Settings.Folder, "opusdive-settings.json")); _ = Settings.Mouse;
+        System.IO.File.WriteAllText(System.IO.Path.Combine(Settings.Folder, "opusdive-settings.json"), "{ broken");
+        Check("a broken file without a good copy means the defaults", Settings.Mouse == Pace.Fast);
 
         // Memory
         bool sure = false;
