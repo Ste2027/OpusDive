@@ -27,6 +27,8 @@ sealed class Reflexes
         public uint Ground, New;
         public double NewSince = -1, Most = 60, Speed, Drift = -1000;
         public uint Steady;
+        public double SteadyAt = -1000;
+        public int Fading;
         public bool Close;
         public bool Known, On, Near;
         public bool[] Before = [];
@@ -124,6 +126,7 @@ sealed class Reflexes
     public sealed class Nose
     {
         readonly Rule _rule;
+        readonly Native.RECT _limits;
         readonly Reflexes _eyes;
         int[] _there = [];
         int _looks, _w, _h, _step;
@@ -132,15 +135,15 @@ sealed class Reflexes
         public Nose(Rule rule, Native.RECT limits)
         {
             var z = rule.Zone;
-            // From well behind the edge to a quarter into the zone, and half as high again above it.
+            // From well behind the edge into the zone, and half as high again above it. A runner is looked for in nearly all of it: Claude may have drawn the zone around the hero.
             Native.RECT band = rule.Edge switch
             {
-                "left" => z with { L = Math.Max(limits.L, z.L - z.W / 3), R = z.L + z.W / 4, T = Math.Max(limits.T, z.T - z.H / 2) },
-                "right" => z with { L = z.R - z.W / 4, R = Math.Min(limits.R, z.R + z.W / 3), T = Math.Max(limits.T, z.T - z.H / 2) },
+                "left" => z with { L = Math.Max(limits.L, z.L - z.W / 3), R = z.L + z.W * 9 / 10, T = Math.Max(limits.T, z.T - z.H / 2) },
+                "right" => z with { L = z.R - z.W * 9 / 10, R = Math.Min(limits.R, z.R + z.W / 3), T = Math.Max(limits.T, z.T - z.H / 2) },
                 "top" => z with { T = Math.Max(limits.T, z.T - z.H / 3), B = z.T + z.H / 4 },
                 _ => z with { T = z.B - z.H / 4, B = Math.Min(limits.B, z.B + z.H / 3) },
             };
-            _rule = rule;
+            (_rule, _limits) = (rule, limits);
             _eyes = new([rule with { Zone = band, Act = "key" }]);
         }
 
@@ -153,17 +156,41 @@ sealed class Reflexes
         }
 
         /// <summary>The zone from the nose on, or null when nothing stands there.</summary>
-        public Native.RECT? Zone()
+        public Native.RECT? Zone() => Find(false);
+        /// <summary>Only when the hero stands deep inside the zone.</summary>
+        public Native.RECT? Deep() => Find(true);
+
+        Native.RECT? Find(bool deepOnly)
         {
             if (_looks < 20) return null;
             bool flat = _rule.Edge is "left" or "right", low = _rule.Edge is "left" or "top"; // the hero is on the side of the small coordinates
             var (z, a) = (_rule.Zone, Area);
             int along = flat ? _w : _h, across = flat ? _h : _w, need = Math.Max(2, (flat ? z.H : z.W) / _step / 8);
-            bool Stays(int u, int v) => _there[flat ? v * _w + u : u * _w + v] > _looks * 0.8;
-            int nose = -1;
+            // Deep in the zone nearly half the time is enough: it may die and start anew meanwhile, and what passes by is gone much sooner.
+            bool Stays(int u, int v, double part = 0.8) => _there[flat ? v * _w + u : u * _w + v] > _looks * part;
+            int nose = -1, all = along, skip = 0;
+            // Something compact, as high as half the zone, that stays deep inside it: that is the hero, and the zone goes on in front of it.
+            if (flat)
+            {
+                int deep = z.W * 13 / 20 / _step, run = 0;
+                for (int k = 0; k < deep; k++)
+                {
+                    int u = low ? along - 1 - k : k, n = 0;
+                    for (int v = 0; v < across; v++) if (Stays(u, v, 0.45)) n++;
+                    if (n * _step * 2 >= z.H) { run++; continue; }
+                    if (run * _step * 3 >= z.H && run * _step <= z.H * 2 && k > run)
+                    {
+                        int front = a.L + (low ? along - 1 - (k - run) : k - run) * _step;
+                        return low ? z with { L = front + _step + 2, R = Math.Min(_limits.R, front + z.W) } : z with { L = Math.Max(_limits.L, front - z.W), R = front - 2 };
+                    }
+                    run = 0;
+                }
+                (along, skip) = (along - deep, low ? 0 : deep); // the rest is what lies at the edge of the zone
+            }
+            if (deepOnly) return null;
             for (int k = 0; k < along && nose < 0; k++)
             {
-                int u = low ? along - 1 - k : k, n = 0;
+                int u = low ? along - 1 - k : skip + k, n = 0;
                 for (int v = 0; v < across; v++) if (Stays(u, v)) n++;
                 if (n < need) continue;
                 if (k * _step < 3) return null; // it reaches far into the zone: scenery, not the hero
@@ -176,7 +203,7 @@ sealed class Reflexes
             for (int v = 0; v < across; v++)
             {
                 int n = 0;
-                for (int b = 0; b < z.H / _step; b++) if ((low ? nose - b : nose + b) is var u && u >= 0 && u < along && Stays(u, v)) n++;
+                for (int b = 0; b < z.H / _step; b++) if ((low ? nose - b : nose + b) is var u && u >= 0 && u < all && Stays(u, v)) n++;
                 if (n < 3) continue;
                 int head = a.T + v * _step;
                 return head > a.T && z.B - head >= 8 ? z with { T = head + 2 } : z; // at the very top of the picture it may go on above
@@ -250,7 +277,12 @@ sealed class Reflexes
         s.Most = Math.Max(s.Most, far);
         double limit = Math.Clamp(s.Most * 0.4, 45, 200);
         // While day fades into night everything is pale for a second: then a thing is whatever can be told from the background at all.
-        if (Far(s.Ground, s.Steady) > 24) (s.Steady, s.Drift) = (s.Ground, ms);
+        // It must be one even colour that keeps changing fast. A pattern of two blues changes its main colour all the time and is no nightfall.
+        if (ms - s.SteadyAt >= 100)
+        {
+            if (Far(s.Ground, s.Steady) >= 30 && bins[top] > seen.Length * 0.75) { if (++s.Fading >= 2) s.Drift = ms; } else s.Fading = 0;
+            (s.Steady, s.SteadyAt) = (s.Ground, ms);
+        }
         if (ms - s.Drift < 200) limit = 15;
         for (int i = 0; i < seen.Length; i++) mask[i] = off[i] > limit;
         return (mask, w, h, step);
@@ -440,6 +472,7 @@ sealed class Reflexes
         });
         int looks = 0, fired = 0, pushed = 0, before0 = 0;
         var noses = look ? rules.Select(r => r.Act == "jump" ? new Nose(r, front) : null).ToList() : [];
+        var (drawn, shown, tries) = (rules, rules, 0);
         double ran = -1; // since when the game runs
         string placed = "";
         string? reel = Environment.GetEnvironmentVariable("OPUSDIVE_FILM"); // development: a folder for the last pictures of every round
@@ -460,21 +493,31 @@ sealed class Reflexes
                 if (at >= 0 && ms - at > stillMs && (start == 0 || pushed >= 5 || fired > 0)) { why = "the picture stands still: the game is probably over"; over = true; ms = at; break; }
                 if (at >= 0 && ran < 0) ran = ms;
                 // The hero often begins with a jump, and the first things take a while to come: look for it in between.
-                if (noses.Count > 0 && ran >= 0 && ms - ran > 700)
+                // One that dies and starts anew every two seconds is hard to find in one second: four more tries for a hero deep in the zone.
+                if (noses.Count > 0 && ran >= 0 && ms - ran > 700 + 1000 * tries)
                 {
-                    if (ms - ran < 1700) { foreach (var n in noses) n?.See(Screen.Grab(n.Area, n.Area.W, n.Area.H, smooth: false), ms); }
+                    if (ms - ran < 1700 + 1000 * tries) { foreach (var n in noses) n?.See(Screen.Grab(n.Area, n.Area.W, n.Area.H, smooth: false), ms); }
                     else
                     {
-                        var was = rules;
-                        rules = rules.Select((r, i) => AboveGround(noses[i]?.Zone() is { } z ? r with { Zone = z } : r, front)).ToList();
+                        bool first = tries++ == 0, other = false;
+                        var found = noses.Select(n => n?.Deep()).ToList();
+                        bool deep = found.Any(z => z != null);
+                        rules = rules.Select((r, i) => (found[i] ?? (first ? noses[i]?.Zone() : null)) is { } z ? AboveGround(r with { Zone = z }, front) : first ? AboveGround(r, front) : r).ToList();
+                        placed = "";
                         for (int i = 0; i < rules.Count; i++)
-                            if (!rules[i].Zone.Equals(was[i].Zone)) placed += $" Zone {i + 1} now fits the hero, {Math.Abs(rules[i].Zone.L - was[i].Zone.L) + Math.Abs(rules[i].Zone.R - was[i].Zone.R) + Math.Abs(rules[i].Zone.T - was[i].Zone.T) + Math.Abs(rules[i].Zone.B - was[i].Zone.B)} pixels off yours.";
-                        noses.Clear();
-                        if (placed.Length > 0) { eyes.Release(Native.Press); before0 = eyes.Fired; (eyes, fired) = (new(rules), 0); a = eyes.Area; }
+                        {
+                            if (!rules[i].Zone.Equals(shown[i].Zone)) other = true;
+                            if (!rules[i].Zone.Equals(drawn[i].Zone)) placed += $" Zone {i + 1} now fits the hero, {Math.Abs(rules[i].Zone.L - drawn[i].Zone.L) + Math.Abs(rules[i].Zone.R - drawn[i].Zone.R) + Math.Abs(rules[i].Zone.T - drawn[i].Zone.T) + Math.Abs(rules[i].Zone.B - drawn[i].Zone.B)} pixels off yours.";
+                        }
+                        shown = rules;
+                        if (deep || tries >= 5) noses.Clear();
+                        else noses = drawn.Select(r => r.Act == "jump" ? new Nose(r, front) : null).ToList();
+                        if (other) { eyes.Release(Native.Press); before0 += eyes.Fired; (eyes, fired) = (new(rules), 0); a = eyes.Area; }
                     }
                 }
                 byte[] px = Screen.Grab(a, a.W, a.H, smooth: false);
-                eyes.See(px, clock.Elapsed.TotalMilliseconds, Native.Press, (x, y) =>
+                // While the hero is looked for the first time, nothing is pressed: one that jumps all the time is not found.
+                eyes.See(px, clock.Elapsed.TotalMilliseconds, noses.Count > 0 && tries == 0 ? (_, _) => { } : Native.Press, (x, y) =>
                 {
                     if (Native.WindowAt(x, y) != window) return; // something else lies on top
                     Native.Tap(x, y);

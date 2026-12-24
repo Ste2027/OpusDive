@@ -1374,7 +1374,7 @@ static class Tests
         if (show)
             foreach (var (lead, tap) in new[] { (150, 200) })
             {
-                var all = Enumerable.Range(13, 16).AsParallel().Select(s => RunJump(s, lead, tap, 1500, birds: true)).Order().ToList();
+                var all = Enumerable.Range(1, 14).AsParallel().Select(s => RunJump(s, lead, tap, 1500, birds: true)).Order().ToList();
                 Console.WriteLine($"lead {lead}, press {tap}: {string.Join(' ', all.Select(p => $"{p:0}"))}");
             }
         var runs = Enumerable.Range(2, 4).AsParallel().Select(s => RunJump(s, 130, 80, 350)).ToList();
@@ -1430,6 +1430,24 @@ static class Tests
                 nose.See(px, f * 16);
             }
             Check($"reflexes: the zone moves to the nose, from {begin}", nose.Zone() is { L: >= 100 and <= 104, T: >= 100 and <= 103, R: var far } && far == begin + 300, $"{nose.Zone()?.L} {nose.Zone()?.T}");
+        }
+        // The zone drawn around the hero, and too short: it moves in front of it. From the left and from the right.
+        foreach (bool left in new[] { true, false })
+        {
+            int X(int x) => left ? x : 900 - x;
+            var drawn = left ? new Native.RECT { L = 120, T = 80, R = 340, B = 140 } : new Native.RECT { L = 560, T = 80, R = 780, B = 140 };
+            var nose = new Reflexes.Nose(new(drawn, left ? "left" : "right", 100, "", "jump", 0x20, 80), new() { L = 0, T = 0, R = 900, B = 500 });
+            var b = nose.Area;
+            for (int f = 0; f < 60; f++)
+            {
+                var px = new byte[b.W * b.H * 4];
+                Array.Fill(px, (byte)255);
+                foreach (var (l, r) in new[] { (240, 290), (600 - f * 8, 640 - f * 8), (900 - f * 9, 930 - f * 9) })
+                    for (int y = 90; y < 138; y++) for (int x = Math.Min(X(l), X(r)); x < Math.Max(X(l), X(r)); x++) if (x >= b.L && x < b.R) { int i = ((y - b.T) * b.W + x - b.L) * 4; px[i] = px[i + 1] = px[i + 2] = 60; }
+                nose.See(px, f * 16);
+            }
+            var got = nose.Zone();
+            Check("reflexes: a zone drawn around the hero moves in front of it", got is { } z && (left ? z.L is >= 289 and <= 296 && z.R is >= 500 and <= 520 : z.R is >= 604 and <= 611 && z.L is >= 380 and <= 400), $"{left} {got?.L} {got?.R}");
         }
         // A game that wants a shift of -90, with luck in every round.
         var luck = new Random(3);
