@@ -6,19 +6,21 @@ Scritto il 24 dicembre 2026 dopo il confronto con due subagenti, uno su Minecraf
 
 | Passo | Stato | Misurato | Non ancora provato |
 |---|---|---|---|
-| 1. Mai "fatto" se non è sicuro | Fatto (`src/Proof.cs`) | Controlli con finestre che si infilano e testi non leggibili: superati | I 30 compiti con Claude vero e il confronto dei tempi |
+| 1. Mai "fatto" se non è sicuro | Fatto (`src/Proof.cs`) | Controlli con finestre che si infilano e testi non leggibili: superati. 6 compiti con Claude vero e una finestra che ruba il primo piano a metà: 6 su 6 giusti, nessun falso "fatto", da 4,7 a 12,4 s (uno 34,9 s: Chrome Ospite chiedeva il motore di ricerca) | Gli altri 24 dei 30 compiti previsti e il confronto dei tempi con la versione vecchia |
 | 2. Conferme | Fatto | 12 controlli su 12: testo e finestra mostrati, bozza cambiata rifiutata | Bozze vere in Discord, WhatsApp e Gmail |
 | 6. Musica e volume | Fatto (`src/AppSound.cs`) | Dal vivo sotto 0,2 s | |
 | 3-4. Minecraft: correzioni, guardia e gesti | In prova (`src/Minecraft.cs`) | Un mondo, una partita da 8 minuti per versione: banco da lavoro 123 s contro 355, pietra 336 s contro 451, piccone di pietra non raggiunto. Tempo di risposta prima: da 2,4 a 6,6 s in 48 domande, ora si riparte ogni 16 | Gli altri due mondi, la guardia con cuori persi davvero. Rimandato a dopo il resto del piano (scelta dell'utente) |
 | 5. Minecraft: secondo Claude | Scritto (`src/Strategist.cs`), acceso; `OPUSDIVE_STRATEGIST=0` lo spegne | Niente: il confronto con e senza manca | Tre prove con e tre senza, consumo compreso |
 | 7. Testo selezionato | Fatto (`src/Selected.cs`) | Word 12 su 12, pagina in Chrome 4 su 4, PDF in Chrome 2 su 2, finestra di prova 15 su 15; appunti invariati. Traduzione vera in Word: 2,0 s | Discord |
 | 8. Routine rifatte dal PC | Fatto (`src/Replay.cs`) | Calcolatrice, Impostazioni, Paint, Orologio e Mappa caratteri: 50 su 50, ogni volta con la finestra altrove, da 0,7 a 2,8 s | Paint e Mappa caratteri aprono ogni volta una finestra nuova |
-| 9. "Continua" | Fatto (`src/Unfinished.cs`) | 17 controlli su 17; 10 compiti veri interrotti in punti diversi: 10 ripresi giusti, nessuna riga doppia | Un'undicesima prova è finita da sola senza scrivere nulla: causa non trovata, non più capitato in 11 esecuzioni |
+| 9. "Continua" | Fatto (`src/Unfinished.cs`) | 17 controlli su 17; 10 compiti veri interrotti in punti diversi: 10 ripresi giusti, nessuna riga doppia | Un'altra prova è finita da sola senza scrivere nulla: era la prima in una finestra Ospite nuova, forse per la scelta del motore di ricerca di Chrome (non verificato) |
 | 10. Trova un file | Fatto (`src/FileFinder.cs`) | 26 file su 30 nei primi cinque, 2-3 s per ricerca; cartella aperta con il file evidenziato in 0,4 s | |
 
 Fuori dal piano, chiesto il 24 dicembre: l'isola resta sopra ogni app. Contro una finestra a schermo intero "sempre in primo piano" torna sopra 10 volte su 10, al massimo dopo 154 ms, senza prendere la tastiera. Non provata con un gioco a schermo intero esclusivo, dove Windows non lascia disegnare altre finestre.
 
 Difetti trovati provando nei programmi veri: `open "ms-settings:..."` falliva con Impostazioni già aperta; un "#1" dentro il testo di una routine veniva sostituito con il numero del controllo.
+
+Test completi sulla versione finale (24 dicembre, build c11): 454 su 454, isola e voce 18 su 18, prova MCP superata.
 
 ## Ordine
 
