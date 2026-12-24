@@ -532,7 +532,7 @@ sealed class Host : IHuman
             // Often the last pass while talking already had every word.
             string text = quiet >= 0 && Recording == null && audio.Length - quiet * 16 <= covered + Slack ? heard : "";
             if (!was && !(open && busy)) _island.Transcribe();
-            if (m.Dead && !open && !was && Recording == null)
+            if (m.Dead && !open && m != ear && !was && Recording == null) // a microphone that stays open has just heard somebody
             {
                 // The device went silent or the default changed: look for one that works.
                 string now = await Task.Run(Mic.Choose);
