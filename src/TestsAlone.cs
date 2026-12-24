@@ -164,6 +164,7 @@ static partial class Tests
         Lang.It = true;
         string own = Settings.Folder;
         Settings.Folder = Path.Combine(Path.GetTempPath(), "opusdive-name-" + Guid.NewGuid().ToString("N"));
+        (Settings.Keys, Settings.WriteKeys) = (Shortcut.Of("f9"), Shortcut.Of("f8", Shortcut.Writing)); // the installed island holds the usual ones
         Settings.Name = "Jarvis";
         try
         {
@@ -207,10 +208,11 @@ static partial class Tests
     {
         foreach (var (said, rest) in new[] { ("Jarvis, apri Spotify.", "Apri Spotify."), ("Ehi Jarvis, chiudi la finestra.", "Chiudi la finestra."), ("Hey, Jarvis! Che ore sono?", "Che ore sono?"), ("Giarvis apri Steam", "Apri Steam"), ("Jarvis.", ""), ("Ehi Jarvis", "") })
             Check("called: " + said, Name.After(said, "Jarvis") == rest, Name.After(said, "Jarvis") ?? "-");
-        foreach (string s in new[] { "Hai visto Jarvis ieri?", "Jarvis è un film", "Jarvis di Iron Man parla", "Apri Spotify.", "Ehi, come stai?", "Travis, vieni qui", "Il servizio è chiuso", "", "Jarvisland" })
+        foreach (string s in new[] { "Hai visto Jarvis ieri?", "Jarvis è un film", "Jarvis di Iron Man parla", "Apri Spotify.", "Ehi, come stai?", "Travis, vieni qui", "Il servizio è chiuso", "", "Jarvisland", "Jarvis parla con accento inglese.", "Jarvis non risponde più.", "Jarvis viene dal film" })
             Check("not called: " + s, Name.After(s, "Jarvis") == null, Name.After(s, "Jarvis") ?? "-");
         foreach (var (said, rest) in new[] { ("Opus, apri Spotify.", "Apri Spotify."), ("Ehi Opus.", "") }) Check("called: " + said, Name.After(said, "Opus") == rest, Name.After(said, "Opus") ?? "-");
-        foreach (string s in new[] { "Opuscolo informativo", "Opus Magnum è un gioco", "Il mio opus", "Corpus Domini", "L'opera inizia alle nove" }) Check("not called: " + s, Name.After(s, "Opus") == null, Name.After(s, "Opus") ?? "-");
+        foreach (string s in new[] { "Opuscolo informativo", "Opus Magnum è un gioco", "Il mio opus", "Corpus Domini", "L'opera inizia alle nove", "Opus sbaglia spesso con i numeri", "Opus, Sonnet e Haiku sono tre modelli" }) Check("not called: " + s, Name.After(s, "Opus") == null, Name.After(s, "Opus") ?? "-");
+        Check("other names", Name.After("Claudio, apri la finestra", "Claude") == null && Name.After("Cloud, apri Spotify", "Claude") == "Apri Spotify" && Name.After("Jarvis leggi questo", "Jarvis") == "Leggi questo");
         Settings.Name = "";
         Check("no name at the start", Name.Mine == "" && Name.Concerns("chiamati Jarvis") && Settings.Name == "");
         Check("the name is set by saying so", Name.Manage("Chiamati Jarvis.")?.Contains("Jarvis") == true && Name.Mine == "Jarvis" && Name.Manage("chiamati Pippo")?.Contains("solo") == true && Name.Mine == "Jarvis");
@@ -300,6 +302,8 @@ static partial class Tests
         Check("the page itself needs no key and holds nothing", (int)front.StatusCode == 200 && front.Headers.Contains("Content-Security-Policy") && !(await front.Content.ReadAsStringAsync()).Contains(Environment.MachineName) && (int)(await http.GetAsync("/app.js")).StatusCode == 200 && (int)(await http.GetAsync("/icon.png")).StatusCode == 200);
         phones.Remove(id);
         Check("a removed phone is out at once", (await Call("GET", "/state")).Status == 401);
+        Check("QR: error words as in the standard's example", Qr.Correct([32, 91, 11, 120, 209, 114, 220, 77, 67, 64, 236, 17, 236, 17, 236, 17], 10).SequenceEqual(new byte[] { 196, 35, 39, 119, 235, 215, 231, 226, 93, 23 }));
+        Check("Tailscale's answers", Tailnet.Read("{\"BackendState\":\"Running\",\"Self\":{\"DNSName\":\"pc.tail1.ts.net.\"}}").Host == "pc.tail1.ts.net" && Tailnet.Read("{\"BackendState\":\"NoState\"}") is { Host: null, Why.Length: > 0 } && Tailnet.Read("x").Host == null && Tailnet.Read("{\"BackendState\":\"Running\",\"Self\":{\"DNSName\":\"evil.example\"}}").Host == null);
         Check("steam's files are read", SteamGames.Read("\"AppState\"\n{\n\t\"appid\"\t\t\"1118200\"\n\t\"name\"\t\t\"People Playground\"\n\t\"StateFlags\"\t\t\"4\"\n}") is { Id: "1118200", Name: "People Playground" }
             && SteamGames.Read("\"appid\" \"228980\"\n\"name\" \"Steamworks Common Redistributables\"\n\"StateFlags\" \"4\"") == null && SteamGames.Read("\"appid\" \"5\"\n\"name\" \"Half\"\n\"StateFlags\" \"1026\"") == null);
     }

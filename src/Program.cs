@@ -234,6 +234,20 @@ static class Program
                     Thread.Sleep(600_000);
                     return 0;
                 }
+            // Development: the name rule on sentences written down before, one "id|..|..|..|text" a line. "Opus" must answer to p…, "Jarvis" to j…, nothing else.
+            case "name-check" when args.Length > 1:
+                foreach (string file in args.Skip(1))
+                    foreach (var (name, mark) in new[] { ("Opus", 'p'), ("Jarvis", 'j') })
+                    {
+                        var lines = System.IO.File.ReadLines(file).Where(l => l.Split('|').Length >= 5).Select(l => (Id: l.Split('|')[0], Text: l.Split('|', 5)[4])).ToList();
+                        var mine = lines.Where(l => l.Id[0] == mark).ToList();
+                        var missed = mine.Where(l => Name.After(l.Text, name) == null).ToList();
+                        var wrong = lines.Where(l => l.Id[0] != mark && Name.After(l.Text, name) != null).ToList();
+                        Console.WriteLine($"{System.IO.Path.GetFileName(file)} {name}: {mine.Count - missed.Count} of {mine.Count} heard, {wrong.Count} of {lines.Count - mine.Count} wrong{(missed.Count + wrong.Count > 0 ? "\n   missed " + string.Join(" / ", missed.Select(l => l.Text)) + "\n   wrong " + string.Join(" / ", wrong.Select(l => l.Text)) : "")}");
+                    }
+                return 0;
+            case "qr" when args.Length > 1: // Development: a QR code as rows of 0 and 1
+                { var q = Qr.Make(args[1]); for (int r = 0; r < q.GetLength(0); r++) Console.WriteLine(string.Concat(Enumerable.Range(0, q.GetLength(0)).Select(c => q[r, c] ? '1' : '0'))); return 0; }
             case "test-words": return Tests.Words(alone: true); // needs neither screen nor mouse
             case "test-new": return Host.Run((host, _) => Tests.New(host, args.ElementAtOrDefault(1)));
             case "snake" when args.Length > 1 && System.IO.Directory.Exists(args[1]): return Tests.WatchSnake(args[1]); // development: recorded frames, named <n>_<ms>.png

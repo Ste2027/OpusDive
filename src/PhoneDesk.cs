@@ -45,7 +45,7 @@ static partial class SteamGames
         try
         {
             string[] near = [Path.Combine(cache, id, "library_600x900.jpg"), Path.Combine(cache, id + "_library_600x900.jpg"), Path.Combine(cache, id, "header.jpg")];
-            string? file = near.FirstOrDefault(File.Exists) ?? (Directory.Exists(Path.Combine(cache, id)) ? Directory.EnumerateFiles(Path.Combine(cache, id), "library_600x900.jpg", SearchOption.AllDirectories).FirstOrDefault() : null);
+            string? file = near.FirstOrDefault(File.Exists) ?? (Directory.Exists(Path.Combine(cache, id)) ? new[] { "library_600x900.jpg", "library_capsule.jpg", "library_header.jpg" }.SelectMany(n => Directory.EnumerateFiles(Path.Combine(cache, id), n, SearchOption.AllDirectories)).FirstOrDefault() : null);
             return file != null && new FileInfo(file).Length < 2_000_000 ? File.ReadAllBytes(file) : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }

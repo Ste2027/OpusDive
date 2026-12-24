@@ -504,7 +504,7 @@ sealed class Host : IHuman
                 if (ear != m) return;
                 if (m.Lost && mic != m) { Attend(); return; }
                 if (called && since == 0) since = Environment.TickCount64;
-                if (mic != null || door != null || pressed.IsRunning || Speaker.Talking || _island.Now is Island.View.Type or Island.View.Transcribe or Island.View.Ask) { m.Finish(); (called, since) = (false, 0); continue; }
+                if (mic != null || door != null || pressed.IsRunning || Speaker.Talking || _island.Now is Island.View.Transcribe or Island.View.Ask || _island.Now == Island.View.Type && (_island.Box.Text.Length > 0 || engine.Untouched < 20000)) { m.Finish(); (called, since) = (false, 0); continue; }
                 if (called)
                 {
                     _island.Level(m.Level);
