@@ -448,7 +448,7 @@ sealed class Engine(IHuman human)
                 Native.Wheel(sx, sy, c.Count);
                 return "";
             case "open": return Open(c.Text);
-            case "url": return Launch(() => Apps.Browse(c.Text), "browser");
+            case "url": return Here(c.Text) ? "opened in the browser in front" : Launch(() => Apps.Browse(c.Text), "browser");
             case "focus":
                 var w = Native.Windows().FirstOrDefault(v => v.Title.Contains(c.Text, StringComparison.CurrentCultureIgnoreCase));
                 if (w.Handle == 0) throw new InvalidOperationException("no window with that title. Open: " + string.Join(" | ", Native.Windows().Where(v => !Blocked.Is(v.Handle)).Take(12).Select(v => v.Title)));
@@ -473,6 +473,7 @@ sealed class Engine(IHuman human)
                 }
                 if (Cut(true) is { Length: > 0 } cut) return cut;
                 throw new TimeoutException("the text did not appear within 8 s");
+            case "volume": int was = Sound.Level; Sound.Level = c.Count; return $"it was {was}";
             case "countdown": return Countdown(c.Count);
             case "study":
                 if (_launched) { WaitReady(); _launched = false; }
@@ -964,6 +965,27 @@ sealed class Engine(IHuman human)
         if (Place(name) is { } place) return Launch(() => Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { place } })?.Dispose(), "the folder");
         var app = Apps.Match(name) ?? throw new InvalidOperationException($"no installed app called \"{name}\"");
         return Launch(() => Apps.Launch(app.Id), app.Name);
+    }
+
+    /// <summary>
+    /// The browser in front is the one in use, also when Windows would send the page to another one: open it there, in a new tab.
+    /// False when the new tab did not come, for example because a dialog is open.
+    /// </summary>
+    bool Here(string url)
+    {
+        nint front = Native.GetForegroundWindow();
+        string app = Native.ProcessName(front), title = Native.Title(front);
+        if (!Native.IsBrowser(app) || app.Equals(Native.DefaultBrowser, StringComparison.OrdinalIgnoreCase) || !Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https")) return false;
+        Native.Chord([0xA2, 'T']);
+        for (var sw = Stopwatch.StartNew(); Native.Title(front) == title; Thread.Sleep(10)) if (sw.ElapsedMilliseconds > 1000 || Token.IsCancellationRequested) return false;
+        Thread.Sleep(120); // the address field takes the keys a moment after the tab is there
+        if (Native.GetForegroundWindow() != front) return false;
+        Native.Type(u.AbsoluteUri, Token);
+        Native.Chord([0x2E]); // the browser completes addresses from memory: without this it could go to a longer one
+        string blank = Native.Title(front);
+        Native.Chord([0x0D]);
+        for (var sw = Stopwatch.StartNew(); Native.Title(front) == blank && sw.ElapsedMilliseconds < 5000 && !Token.IsCancellationRequested; Thread.Sleep(10)) { }
+        return true;
     }
 
     /// <summary>One of the user's own folders by its name, as Explorer takes it. Only these: "shell:" also starts programs.</summary>

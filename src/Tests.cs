@@ -421,7 +421,7 @@ static class Tests
         {
             ("tra dieci minuti ricordami di togliere la pizza dal forno", "!togliere la pizza dal forno|23 12:10:00"), ("ricordami tra mezz'ora di chiamare la nonna", "!chiamare la nonna|23 12:30:00"),
             ("Ricordami di chiamare la nonna alle 3", "!chiamare la nonna|23 15:00:00"), ("ricordami alle 9 di uscire", "!uscire|23 21:00:00"), ("ricordami alle 9 di mattina di uscire", "!uscire|24 09:00:00"),
-            ("metti un timer di 5 minuti", "!|23 12:05:00"), ("timer di un minuto e 30 secondi", "!|23 12:01:30"), ("set a 20 minute timer", "!|23 12:20:00"), ("avvisami tra un'ora e mezza", "!|23 13:30:00"),
+            ("metti un timer di 5 minuti", "!|23 12:05:00"), ("timer di un minuto e 30 secondi", "!|23 12:01:30"), ("set a 20 minute timer", "!|23 12:20:00"), ("fammi un timer di 5 minuti e poi dimmi che la pasta è pronta", "!la pasta è pronta|23 12:05:00"), ("avvisami tra un'ora e mezza", "!|23 13:30:00"),
             ("tra un minuto apri spotify", "apri spotify|23 12:01:00"), ("spegni il pc tra un'ora", "spegni il pc|23 13:00:00"), ("alle 23 spegni il pc", "spegni il pc|23 23:00:00"), ("in 10 minutes open the news", "open the news|23 12:10:00"),
             ("remind me to call mum in an hour", "!call mum|23 13:00:00"), ("remind me in 20 minutes to stretch", "!stretch|23 12:20:00"),
             ("tra 10 secondi apri la calcolatrice", "-"), ("scrivi a Marco arrivo tra dieci minuti", "-"), ("scrivi a Marco che arrivo tra dieci minuti", "-"), ("prenota un taxi tra un'ora", "-"), ("in un'ora scrivi il tema", "-"),
@@ -432,6 +432,11 @@ static class Tests
         Check("turning the PC off later", Later.Shutdown("spegni il pc") == "/s /t 0" && Later.Shutdown("riavvia il computer") == "/r /t 0" && Later.Shutdown("shut down the pc") == "/s /t 0" && Later.Shutdown("turn off my computer") == "/s /t 0" && Later.Shutdown("spegni la musica") == null && Later.Shutdown("spegni il pc di Marco") == null);
         Check("other names of keys", new[] { "volume_down", "volumemute", "win+prtsc", "pgdn" }.All(k => Parser.Parse("key " + k, out _) != null));
         Check("the user's folders by name", Engine.Place("shell:Desktop") == "shell:Desktop" && Engine.Place("Questo PC") != null && Engine.Place("shell:AppsFolder") == null && Engine.Place("shell:Startup") == null);
+
+        Check("the volume by number", Instant.Match("metti il volume a metà") == "volume 50" && Instant.Match("volume al 30%") == "volume 30" && Instant.Match("alza il volume al massimo") == "volume 100" && Instant.Match("volume a 300") == null
+            && Parser.Parse("volume 50", out _) is { Count: 50 } && Parser.Parse("volume 101", out _) == null && Parser.Parse("volume", out _) == null);
+        int loud = Sound.Level;
+        Check("the volume of this PC is read and kept", loud is >= 0 and <= 100, $"{loud}");
 
         // Videos
         Check("times in a video", Video.Seconds("1:20") == 80 && Video.Seconds("80") == 80 && Video.Seconds("1:02:03") == 3723 && Video.Seconds("x") == null && Video.Clock(3723) == "1:02:03" && Video.Clock(80) == "1:20");

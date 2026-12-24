@@ -136,7 +136,7 @@ static class Program
                             var (tier, text, _) = Route.Pick(q);
                             var brain = Claude(tier, Agent.Prompt);
                             var reply = new System.Text.StringBuilder();
-                            Task.Run(async () => { await foreach (string part in brain.Ask($"User request: {text}\n\n{state}", null, default)) reply.Append(part); await brain.DisposeAsync(); }).Wait();
+                            Task.Run(async () => { await foreach (string part in brain.Ask($"Now: {DateTime.Now:dddd d MMMM yyyy, HH:mm}.\nUser request: {text}\n\n{state}", null, default)) reply.Append(part); await brain.DisposeAsync(); }).Wait();
                             own = $"{tier.Name}: {reply.ToString().Trim().ReplaceLineEndings(" | ")}";
                         }
                         answers[i] = $"{i + 1,2}. {q}\n      {own}";

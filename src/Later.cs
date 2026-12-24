@@ -34,7 +34,7 @@ static partial class Later
     // At the end only after a verb that starts something now: "book a taxi in an hour" and "write to Marco I arrive in ten minutes" mean another thing.
     [GeneratedRegex(@"^(?<what>(apri|chiudi|avvia|lancia|spegni|riavvia|sospendi|blocca|ferma|riproduci|abbassa|alza|salva|open|close|start|launch|shut|turn off|restart|lock|stop|play|pause|mute|save)\b.+?)\s*,?\s+" + In + "$", Loose)]
     private static partial Regex Last();
-    [GeneratedRegex(@"^((metti|mettimi|imposta|fai partire|fai|avvia|set|start)\s+)?((un|il|a)\s+)?(timer\s+(di|da|per|for|of)?\s*" + Span + "|" + Span + @"\s+timer)$", Loose)] private static partial Regex Timer();
+    [GeneratedRegex(@"^((metti|mettimi|fammi|imposta|fai partire|fai|avvia|set|start)\s+)?((un|il|a)\s+)?(timer\s+(di|da|per|for|of)?\s*" + Span + "|" + Span + @"\s+timer)(\s*,?\s*(e poi|e|and then|and)\s+(dimmi|avvisami|avvertimi|ricordami|tell me|remind me)\s*(che|di|that|to)?\s+(?<what>.+))?$", Loose)] private static partial Regex Timer();
     [GeneratedRegex("^" + Call + @"\s*(di|che|to|that|of|about)?\s*(?<what>.*)$", Loose)] private static partial Regex Called();
     [GeneratedRegex(@"^(quali|che|quanti|elenca|elencami|mostra|mostrami|dimmi|list|show|what|which)( (gli|i|le|miei|sono|my|the|are|me))* (promemoria|timer|reminders|timers)\b.{0,20}$", Loose)] private static partial Regex ListWords();
     [GeneratedRegex(@"^(togli|elimina|cancella|annulla|rimuovi|ferma|remove|delete|cancel|stop) ((?<all>(tutti )?(i (promemoria|timer))|all( the| my)? (reminders|timers))|(il promemoria|il timer|the reminder|the timer)( (di|del|della|per|of|for|to))?(?<n> .+)?)$", Loose)] private static partial Regex DropWords();
@@ -76,7 +76,7 @@ static partial class Later
     {
         string s = Schedule.Plain(request);
         if (s.Length > 300) return null;
-        if (Timer().Match(s) is { Success: true } t) return Length(t) is { } l ? new("", now + l, true) : null;
+        if (Timer().Match(s) is { Success: true } t) return Length(t) is { } l ? new(Schedule.Plain(t.Groups["what"].Value), now + l, true) : null;
         var m = CallLast().Match(s);
         if (!m.Success) m = CallFirst().Match(s);
         if (m.Success) return When(m, now) is { } at ? new(Schedule.Plain(m.Groups["what"].Value), at, true) : null;
