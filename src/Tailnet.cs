@@ -19,7 +19,7 @@ static class Tailnet
         foreach (string a in args) i.ArgumentList.Add(a);
         using var p = Process.Start(i)!;
         var (o, e) = (p.StandardOutput.ReadToEndAsync(), p.StandardError.ReadToEndAsync());
-        if (!p.WaitForExit(ms)) { p.Kill(entireProcessTree: true); return (-1, o.Wait(500) ? o.Result : ""); }
+        if (!p.WaitForExit(ms)) { p.Kill(entireProcessTree: true); return (-1, (o.Wait(500) ? o.Result : "") + (e.Wait(500) ? e.Result : "")); } // it waits for the user's yes on its page, and has said where
         return (p.ExitCode, o.Result + e.Result);
     }
 
@@ -61,16 +61,20 @@ static class Tailnet
     /// <summary>Pass the private address on to the server on this PC. Returns what went wrong, or nothing.</summary>
     public static string Open(int port)
     {
-        switch (Ours(port))
-        {
-            case true: return "";
-            case null: return Lang.T("Tailscale su questo PC mostra già altro a quell'indirizzo, o è aperto a tutta Internet (Funnel). Non tocco nulla: guarda `tailscale serve status`.", "Tailscale on this PC already shows something else at that address, or is open to the whole internet (Funnel). I change nothing: see `tailscale serve status`.");
-        }
-        var (code, text) = Run(15000, "serve", "--bg", "--https=443", $"http://127.0.0.1:{port}");
-        // The first time Tailscale wants a yes on its own page: only the user may give it.
-        string? page = System.Text.RegularExpressions.Regex.Match(text, @"https://login\.tailscale\.com/\S+").Value is { Length: > 0 } u ? u : null;
-        return code == 0 ? "" : page != null ? Lang.T($"Tailscale chiede un tuo sì sulla sua pagina: {page}", $"Tailscale wants your yes on its page: {page}") : Lang.T("Tailscale ha rifiutato: ", "Tailscale refused: ") + text.Trim();
+        bool? ours = Ours(port);
+        if (ours == null) return Lang.T("Tailscale su questo PC mostra già altro a quell'indirizzo, o è aperto a tutta Internet (Funnel). Non tocco nulla: guarda `tailscale serve status`.", "Tailscale on this PC already shows something else at that address, or is open to the whole internet (Funnel). I change nothing: see `tailscale serve status`.");
+        var (code, text) = ours == true ? (0, "") : Run(15000, "serve", "--bg", "--https=443", $"http://127.0.0.1:{port}");
+        string? page = Page(text);
+        if (code == 0 && !Secure(Run(6000, "status", "--json").Text)) page = "https://login.tailscale.com/admin/dns"; // without certificates no browser opens the address
+        else if (code == 0) return "";
+        if (page != null) try { Process.Start(new ProcessStartInfo(page) { UseShellExecute = true })?.Dispose(); } catch (System.ComponentModel.Win32Exception) { }
+        return page != null ? Lang.T($"Tailscale chiede un tuo sì. Ti ho aperto la sua pagina: attiva HTTPS, poi ridimmi «collega il telefono».\n{page}", $"Tailscale wants your yes. Its page is open now: turn on HTTPS, then tell me \"connect my phone\" again.\n{page}") : Lang.T("Tailscale ha rifiutato: ", "Tailscale refused: ") + text.Trim();
     }
+
+    /// <summary>The page where Tailscale wants a yes the first time. Only the user may give it.</summary>
+    internal static string? Page(string text) => System.Text.RegularExpressions.Regex.Match(text, @"https://login\.tailscale\.com/[\w/?=&.%-]+").Value is { Length: > 0 } u ? u : null;
+    /// <summary>May this PC have a certificate?</summary>
+    internal static bool Secure(string status) { try { return JsonNode.Parse(status)?["CertDomains"] is JsonArray { Count: > 0 }; } catch (JsonException) { return false; } }
 
     /// <summary>Close the way, if it is ours.</summary>
     public static void Close(int port) { if (Exe != null) try { if (Ours(port) == true) Run(8000, "serve", "--https=443", "off"); } catch (System.ComponentModel.Win32Exception) { } }
