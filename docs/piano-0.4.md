@@ -131,7 +131,7 @@ Trovato giocando: `open` diceva "ok" anche quando la finestra non arrivava, e il
 
 ## 0.5: comandi dal telefono
 
-Studio in [piano 0.5](piano-0.5.md). Aspetta il sì dell'utente.
+Rinviati dopo una revisione: [studio](piano-telefono.md). Il lavoro che segue è nel [piano 0.5](piano-0.5.md).
 
 ## Fuori dal piano
 

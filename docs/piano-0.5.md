@@ -1,58 +1,53 @@
-# Piano 0.5: comandi dal telefono
+# Piano 0.5: più affidabile, e Minecraft
 
-Studio del 24 dicembre 2026. Niente è ancora costruito: serve il sì dell'utente, perché per la prima volta OpusDive ascolterebbe qualcosa che arriva da fuori.
+Scritto il 24 dicembre 2026 dopo il confronto con due subagenti, uno su Minecraft e uno sul resto. Niente è ancora costruito. I punti sul codice sono stati controllati; le stime sono segnate come tali.
 
-## Che cosa cambia per chi lo usa
+## Ordine
 
-Dal telefono, a casa, sul divano: apri una pagina, vedi le tue routine, ne tocchi una e il PC la fa. Vedi a che punto è, il resoconto, e un pulsante rosso che ferma tutto.
+| Passo | Tipo | Lavoro | Fatto quando |
+|---|---|---|---|
+| 1. Mai "fatto" se non è sicuro | Migliora | Medio | 30 compiti con finestre che rubano il fuoco, avvisi in ritardo e campi sbagliati: nessun falso "fatto", tempo mediano al massimo +10% |
+| 2. Conferme che mostrano che cosa parte | Migliora | Piccolo | Bozze in Discord, WhatsApp e Gmail: testo e finestra giusti, bozza cambiata rifiutata |
+| 3. Minecraft: misura e correzioni | Migliora | Piccolo | Tabella con 3 mondi, 3 prove ciascuno; costo per domanda al minuto 10 entro il 20% di quello al minuto 1 |
+| 4. Minecraft: guardia e gesti | Aggiunge | Grande | 18 gesti riusciti su 20 per tipo; piccone di pietra in metà del tempo |
+| 5. Minecraft: secondo Claude che pianifica | Aggiunge | Medio | Su un piccone di ferro, tempo o fallimenti giù del 20% rispetto al passo 4 |
+| 6. Musica e volume delle singole app | Aggiunge | Piccolo-medio | 20 frasi, meno di 300 ms dopo la trascrizione, il gioco resta davanti |
+| 7. Domande sul testo selezionato | Aggiunge | Piccolo | Word, browser, PDF e Discord: 20 selezioni giuste su 20, appunti di Windows invariati |
+| 8. Routine rifatte dal PC | Migliora | Medio | 5 routine per 10 volte con finestre spostate: nessuna azione sbagliata |
+| 9. "Continua" dopo uno stop | Migliora | Piccolo-medio | 10 compiti interrotti a metà: nessuna azione ripetuta |
+| 10. Trova un file | Aggiunge | Medio | 30 file noti: quello giusto nei primi cinque |
 
-## Come
+## 1. Mai "fatto" se non è sicuro
 
-1. "Collega il telefono": l'isola mostra un codice QR. Vale due minuti e una volta sola.
-2. Il telefono apre la pagina, servita dal PC sulla rete di casa. Nessun servizio esterno, nessuna app da installare.
-3. Da lì in poi il telefono è riconosciuto. "Quali telefoni sono collegati?" e "scollega il telefono" lo gestiscono.
+`Engine.Misread` risponde "tutto bene" anche quando non riesce a leggere il campo. Molti degli ultimi difetti erano di questo tipo: testo finito altrove, "ok" detto troppo presto.
 
-## Che cosa può fare il telefono
+- Prima di scrivere si segnano finestra e campo; dopo si confrontano. Tre esiti: riuscito, posto sbagliato, non verificato.
+- Se un passo non verificato precede `done`, Claude rivede lo schermo una volta. Costo: al massimo una risposta in più, solo nel dubbio.
 
-| Può | Non può |
-|---|---|
-| Avviare una routine già salvata sul PC | Scrivere richieste libere |
-| Vedere passi e resoconto dell'ultimo compito | Vedere lo schermo |
-| Fermare tutto | Approvare un passo rischioso |
-| Vedere promemoria e timer | Creare orari, eventi o routine |
+## 2. Conferme
 
-I passi rischiosi (inviare, pagare, eliminare, terminale) chiedono conferma sul PC, come adesso. Se al PC non c'è nessuno, vale no.
+Oggi per l'Invio in una chat la conferma non mostra il messaggio. Deve mostrare testo e finestra, rileggerli dopo il sì e annullare se sono cambiati. Se l'app non li fa leggere, lo dice.
 
-## I pericoli e la risposta
+## 3-5. Minecraft con due Claude
 
-| Pericolo | Risposta |
-|---|---|
-| Un altro apparecchio in casa, o un ospite nel Wi-Fi, manda comandi | Senza la chiave del QR ogni richiesta è rifiutata. La chiave sta nella parte dell'indirizzo dopo `#`, che il browser non manda mai in rete |
-| Qualcuno ascolta il Wi-Fi e ripete una richiesta | Ogni richiesta è firmata con la chiave (HMAC-SHA256) e porta un numero che vale una volta sola |
-| Una pagina aperta nel browser del PC o del telefono manda richieste di nascosto | Senza firma non passano. Si controllano anche `Origin` e `Host` |
-| Tentativi a raffica | Dopo 5 firme sbagliate si spegne e lo dice |
-| Porta aperta anche fuori casa | Ascolta solo su un indirizzo privato della rete segnata come privata in Windows. Su una rete pubblica resta spento |
-| Il telefono viene rubato | "Scollega il telefono" sul PC cancella la chiave |
+| Ruolo | Chi | Che cosa fa |
+|---|---|---|
+| Mani | Sonnet 5.5 low | Guarda e sceglie il prossimo gesto. L'unico che dà ordini ai tasti |
+| Stratega | Opus 5.5 medium | Scrive meta e prossime tappe. Chiamato all'inizio, a ogni tappa e dopo un problema, al massimo ogni 2-3 minuti |
+| Guardia | Il PC, senza Claude | Se la vita scende lascia i tasti e mette in pausa, poi Claude decide a mondo fermo |
 
-Spento all'inizio. Quando è acceso, l'isola mostra un segno.
+- **Perché non tre Claude che guardano a turno:** nella simulazione al massimo 8 punti in più al doppio del consumo, e ognuno non sa che cosa fanno gli altri.
+- **Ordini vecchi:** ogni domanda ha un numero. Dopo un allarme, una morte o una correzione le risposte con un numero più basso si buttano.
+- **Gesti del PC:** girati verso, scava finché il blocco cambia, cammina per N blocchi, mangia, posa. Camminare è il più difficile: tratti di circa 8 blocchi e stop se si scende.
+- **Correzioni già individuate:** `hold` si ferma a 5 s; dopo 5 errori di fila si passa a Opus e non si torna più indietro (`src/Agent.cs:654`); la cronologia cresce per tutta la partita; il quarto di giro vale 250, 360 o 600 secondo dove si legge.
+- **Prova economica prima del passo 5:** un piano scritto una volta da Opus e messo negli appunti, 3 prove con e 3 senza. Se non cambia nulla, il secondo Claude non serve.
+- **Consumo stimato, non misurato:** con i gesti circa un terzo di oggi, perché servono meno domande. Lo stratega da solo aggiunge circa il 6-14%.
+- **Serve il sì dell'utente** per cambiare impostazioni di gioco (sottotitoli, righe di F3, campo visivo) e per creare mondi di prova.
+- **Limiti:** solo schermo, mouse e tastiera; mondi in locale, niente server.
+- **In generale:** i gesti diventano "tieni premuto finché la zona cambia", utili in altri giochi 3D lenti.
 
-## Limiti tecnici trovati
+## Lasciati fuori
 
-- **Niente HTTPS senza avvisi.** Un certificato fatto in casa fa comparire un allarme sul telefono. Con HTTP il contenuto della pagina (nomi delle routine, resoconto) si può leggere da chi è nella stessa rete, ma non si può falsificare un comando.
-- **Con HTTP il browser non offre `crypto.subtle` né il microfono.** La firma va scritta in JavaScript nella pagina; per dettare si usa la tastiera del telefono.
-- **Windows chiede il permesso per il firewall** alla prima accensione. Deve darlo l'utente.
-- **Fuori casa non funziona.** Servirebbe un servizio in mezzo: escluso.
-
-## Passi
-
-| Passo | Fatto quando |
-|---|---|
-| 1. Server minimo su `TcpListener`, solo rete privata, con firma e numeri usa e getta | Richieste senza firma, ripetute, con firma sbagliata o troppo grandi: tutte rifiutate nei test |
-| 2. Collegamento con QR e "scollega" | Il QR vecchio o già usato non funziona |
-| 3. Pagina: routine, stato, resoconto, stop | Provata da un telefono vero dall'utente |
-| 4. Revisione della sicurezza prima di pubblicare | Nessun punto aperto |
-
-## Da decidere con l'utente
-
-1. Va bene solo in casa e solo con le routine salvate?
-2. Va bene che chi è nella stessa rete possa leggere, ma non comandare, oppure meglio HTTPS con l'avviso da accettare una volta?
+- Geometry Dash: fermo su richiesta dell'utente.
+- Comandi dal telefono: rinviati, vedi `piano-telefono.md`.
+- Più Claude che guardano lo schermo di continuo: consumo troppo alto per il guadagno misurato.
