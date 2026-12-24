@@ -48,10 +48,15 @@ static partial class Selected
     {
         try
         {
-            if (AutomationElement.FocusedElement is not { } at) return null;
+            // The keyboard may just be on its way back from the island to the program with the text.
+            Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out uint front);
+            var at = AutomationElement.FocusedElement;
+            for (int i = 0; i < 8 && (at == null || at.Current.ProcessId != front); i++) { Thread.Sleep(30); at = AutomationElement.FocusedElement; }
+            if (at == null) return null;
             if (at.Current.IsPassword) return "";
             bool told = false;
-            for (int up = 0; up < 8 && at != null && at != AutomationElement.RootElement; up++, at = TreeWalker.ControlViewWalker.GetParent(at))
+            // The cursor may stand in a field while the marked text is elsewhere on the page: the page itself can be many levels up.
+            for (int up = 0; up < 40 && at != null && at != AutomationElement.RootElement; up++, at = TreeWalker.ControlViewWalker.GetParent(at))
             {
                 if (!at.TryGetCurrentPattern(TextPattern.Pattern, out object p)) continue;
                 told = true;
