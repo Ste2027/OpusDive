@@ -84,6 +84,7 @@ static class Parser
         drag X1 Y1 X2 Y2      drag with the left button; more points make a path, add smooth for a curve through them.
                               With oval it traces the ellipse that fits the corners. Both draw with the brush in use
         open "App name"       start or switch to an app
+        open "C:\some\folder" show a folder in File Explorer; quicker than its address bar
         url "https://..."     open a web address in the default browser
         focus "title part"    bring a window to the front
         wait 300 | wait "txt" wait milliseconds, or until text appears

@@ -212,13 +212,15 @@ sealed class Engine(IHuman human)
         {
             Element? target = null;
             if (_launched && c.Mutates) { WaitReady(); _launched = false; }
-            if (_opening && c.Verb is "type" or "set" && !Game)
+            if (_opening && c.Mutates && !Game && (c.Verb is "type" or "set" || _entered))
             {
                 // A new tab or a dialog that is still being drawn swallows letters: "sable flint number 1" arrived as "sable 1".
                 _watch.Settle(Hands, reactMs: 200, quietMs: 60, maxMs: 700, area: Native.FrontArea);
                 _marked = false;
             }
-            if (c.Mutates) _opening = c.Verb == "key" && Opens(c.Keys);
+            // In File Explorer, Enter goes to another folder, and keys sent at once still act on the old one.
+            if (c.Mutates) _entered = c.Verb == "key" && c.Keys is [0x0D] && Native.ProcessName(Native.GetForegroundWindow()).Equals("explorer", StringComparison.OrdinalIgnoreCase);
+            if (c.Mutates) _opening = _entered || c.Verb == "key" && Opens(c.Keys);
             if (c.Id is int id)
             {
                 target = Ui.Find(id);
@@ -616,9 +618,10 @@ sealed class Engine(IHuman human)
         return at == have.Length;
     }
 
+    bool _entered;
     bool _opening; // the last keys may have opened a tab, a dialog or a menu
     /// <summary>Shortcuts after which something new gets the letters. Not those that work inside the text.</summary>
-    internal static bool Opens(IReadOnlyList<ushort> keys) => keys.Count > 1 && keys.Any(k => k is 0x11 or 0xA2 or 0xA3 or 0x12 or 0xA4 or 0x5B or 0x5C) && keys[^1] is not ('A' or 'C' or 'V' or 'X' or 'Z' or 'Y' or 'L' or (>= 0x21 and <= 0x28) or 0x08 or 0x2E)
+    internal static bool Opens(IReadOnlyList<ushort> keys) => keys.Count > 1 && keys.Any(k => k is 0x11 or 0xA2 or 0xA3 or 0x12 or 0xA4 or 0x5B or 0x5C) && keys[^1] is not ('A' or 'C' or 'V' or 'X' or 'Z' or 'Y' or (>= 0x21 and <= 0x28) or 0x08 or 0x2E)
         || keys.Count == 1 && keys[0] is 0x5B or 0x5C or >= 0x70 and <= 0x7B;
 
     static (int, int) WindowCenter()
@@ -811,6 +814,9 @@ sealed class Engine(IHuman human)
 
     string Open(string name)
     {
+        // A folder by its path. Only folders: a program or a document has to be found on the screen, where the safety rules see it.
+        if (System.IO.Path.IsPathFullyQualified(name) && !name.StartsWith(@"\\") && !name.Contains('"') && System.IO.Directory.Exists(name))
+            return Launch(() => Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { System.IO.Path.GetFullPath(name) } })?.Dispose(), "the folder");
         var app = Apps.Match(name) ?? throw new InvalidOperationException($"no installed app called \"{name}\"");
         return Launch(() => Apps.Launch(app.Id), app.Name);
     }

@@ -444,7 +444,7 @@ static class Tests
         Check("film strip under the picture", both.Length == bw * tall && both.AsSpan(0, bw * bh).SequenceEqual(big) && both[(bh + 4) * bw] == 0x101010 && both[(bh + 4) * bw + 3 * (tw + 4)] == 0x404040 && both[bh * bw] == 0xFF00FF && (long)bw * tall < 1_160_000, $"{bw}x{tall}");
         Check("film only when something moves", Film.Moves(tiny) && Film.Moves([tiny[0], [.. tiny[0].Select((_, i) => i < 40 ? 0xFFFFFFu : 0x101010u)]]) && !Film.Moves([tiny[0], tiny[0]]) && !Film.Moves([]));
         IReadOnlyList<ushort> K(string x) => Parser.Parse("key " + x, out _)!.Keys;
-        Check("keys that open something", new[] { "ctrl+t", "ctrl+n", "ctrl+s", "ctrl+f", "win", "f2", "alt+f", "ctrl+shift+n" }.All(k => Engine.Opens(K(k))) && !new[] { "ctrl+a", "ctrl+l", "ctrl+end", "enter", "tab", "delete", "ctrl+v" }.Any(k => Engine.Opens(K(k))));
+        Check("keys that open something", new[] { "ctrl+t", "ctrl+n", "ctrl+s", "ctrl+f", "win", "f2", "alt+f", "ctrl+shift+n", "ctrl+l" }.All(k => Engine.Opens(K(k))) && !new[] { "ctrl+a", "ctrl+end", "enter", "tab", "delete", "ctrl+v" }.Any(k => Engine.Opens(K(k))));
         Check("lost letters are told from another text", Engine.Part("sable1", "sableflintnumber1") && !Engine.Part("table", "sableflint") && !Engine.Part("sable1x", "sableflintnumber1"));
         var (blocks, falsely, _) = MotionTest.TrackLanes(12);
         Check("things that move over a scrolling ground", blocks >= 33 && falsely <= 1, $"{blocks} of 36, {falsely} wrong");
