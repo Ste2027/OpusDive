@@ -495,7 +495,9 @@ sealed class Host : IHuman
             var waiting = new Queue<(Events.Rule Rule, List<string> Files, DateTime Since)>();
             bool own = false; // the last task came from an event: what is new now is its doing
             if (quiet) foreach (var r in Events.All.Where(r => r.Kind == "signin")) waiting.Enqueue((r, [], DateTime.Now));
-            bool Free() => !busy && mic == null && !_catch && _island.Now is Island.View.Hidden or Island.View.Open or Island.View.Result;
+            // An empty text field that nobody has touched for a minute is only a field left open.
+            bool Free() => !busy && mic == null && !_catch && (_island.Now is Island.View.Hidden or Island.View.Open or Island.View.Result
+                || _island.Now == Island.View.Type && _island.Box.Text.Length == 0 && engine.Untouched >= 60000);
             while (true)
             {
                 await Task.Delay(3000);
