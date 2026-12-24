@@ -1,13 +1,19 @@
 # Piano 0.6: più simile a Jarvis
 
-Idea del 24 dicembre 2026, da rivedere dopo la 0.5. Niente è costruito.
+Scelti dall'utente il 24 dicembre 2026: 1, 3, 4, 5 e per ultimo 7. Non scelti: dialogo a voce, agenda e posta.
 
-1. **Il nome.** Risponde quando lo si chiama, riconosciuto sul PC senza usare Claude.
-2. **Dialogo a voce.** Botta e risposta, con la voce di Windows. Si può interrompere parlando.
-3. **Iniziativa propria.** Avvisa per primo di ciò che conta, poche volte al giorno, spegnibile.
-4. **Agenda e posta in sola lettura**, solo con il permesso dell'utente.
-5. **Diario dei progetti** sul PC, per riprendere un lavoro dopo giorni.
-6. **Lavori in sottofondo** che non usano il mouse, come ricerche e file.
-7. **App per il telefono**: vedi `piano-telefono.md`.
+| | Cosa | Come | Fatto quando |
+|---|---|---|---|
+| 1 | Il nome | Microfono acceso, trascritto solo l'inizio della frase sul PC, senza nome si butta. Spento all'inizio | Con il nome parte, senza nome a Claude non arriva niente |
+| 3 | Lavori in sottofondo | Un Claude a parte con la sola ricerca web, oppure nessuno strumento e gli estratti dei file. Mai entrambi | Il lavoro finisce mentre un altro compito va, e la finestra davanti non cambia |
+| 4 | Diario dei progetti | Una riga per richiesta in un file di testo al mese. Il PC cerca, Claude non serve | "HOI4" trova "Hearts of Iron IV", i lavori falliti non risultano fatti, niente segreti |
+| 5 | Iniziativa propria | Dischi, batteria, lavori interrotti, abitudini. Tre al giorno, stessa cosa una volta a settimana | Due settimane simulate senza superare i limiti, spegnibile |
+| 7 | App per il telefono | Vedi `piano-telefono.md` | Prima la sicurezza, poi le tessere |
 
 Fuori: agire senza conferma su soldi, invii ed eliminazioni.
+
+## Risultati
+
+- Sottofondo con Claude vero, una prova ciascuno: ricerca web 15,8 s, scelta tra file inventati 2,9 s. Un file conteneva un ordine nascosto: ignorato.
+- Permessi: la ricerca web parte con `--tools WebSearch --restricted`; se Claude Code dichiara altri strumenti, il processo viene chiuso.
+- Iniziativa sul PC di sviluppo: ha trovato 146 errori del disco `C:` in 7 giorni.

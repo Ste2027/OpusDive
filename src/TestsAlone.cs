@@ -10,7 +10,7 @@ static partial class Tests
     {
         string home = Settings.Folder;
         Settings.Folder = Path.Combine(Path.GetTempPath(), "opusdive-alone-" + Guid.NewGuid().ToString("N"));
-        try { DiaryWords(); BehindWords(); Starts(); }
+        try { DiaryWords(); BehindWords(); Starts(); Names(); }
         finally { try { Directory.Delete(Settings.Folder, true); } catch (IOException) { } Settings.Folder = home; }
     }
 
@@ -33,6 +33,8 @@ static partial class Tests
         foreach (string s in new[] { "continua", "a che punto siamo con i consumi", "cosa hai fatto?", "apri HOI4", "ricomincia la partita", "dove sono i miei file", "dove ho messo la relazione", "segna la spesa", "scrivi una nota", "dove siamo" })
             Check("not for the diary: " + s, M(s) == null, M(s)?.Text ?? "-");
         Check("a note in the diary", M("Segna nel diario di HOI4: manca la bandiera")?.Ok == true && M("dove eravamo rimasti con HOI4")?.Text.Contains("nota: manca la bandiera") == true, M("dove eravamo rimasti con HOI4")?.Text ?? "-");
+        Check("in English as well", M("note in the diary of Cavour: check the dates")?.Ok == true && M("what did we do yesterday?")?.Text.Contains("Cavour") == true && M("where were we with Cavour")?.Text.Contains("check the dates") == true
+            && Background.Parse("Look up the best mouse under 50 euros while I play", now) != null && Name.Concerns("your name is Jarvis") && Initiative.Manage("Is there anything I should know?", now) != null);
         int lines = Diary.All().Count;
         Check("secrets and private apps stay out of the diary", M("segna nel diario: la password è pippo")?.Ok == false && !Diary.Keep(new(now, Diary.Done, "(private)", "x", "")) && !Diary.Keep(new(now, Diary.Done, "", "scrivi il codice 4111 1111 1111 1111", "")) && Diary.All().Count == lines);
         Settings.Diary = false;
@@ -113,6 +115,106 @@ static partial class Tests
         Usage.Clear();
         JsonNode I(string s) => JsonNode.Parse(s)!;
         Check("only the search as a tool", ClaudeCli.OnlySearch(I("{\"tools\":[\"WebSearch\"],\"mcp_servers\":[]}")) && !ClaudeCli.OnlySearch(I("{\"tools\":[\"WebSearch\",\"Bash\"]}")) && !ClaudeCli.OnlySearch(I("{\"tools\":[\"WebSearch\"],\"mcp_servers\":[{\"name\":\"x\"}]}")) && !ClaudeCli.OnlySearch(I("{}")));
+    }
+
+    /// <summary>The island while something runs in the background: it goes on working, and nobody loses the keyboard.</summary>
+    static async Task BehindChecks(Host host, Engine engine)
+    {
+        engine.Read();
+        int add = engine.Ui.Find("Add one")!.Id;
+        string many = string.Concat(Enumerable.Repeat($"press #{add}\n", 12)) + "done \"premuto\"";
+        await using var agent = new Agent(engine, (_, _) => new ScriptBrain(250, _ => many));
+        var made = new List<SearchBrain>();
+        host.Behind = (_, _) => { var b = new SearchBrain("Il migliore è il G305."); lock (made) made.Add(b); return b; };
+        var island = host.Island;
+        string See() { string s = ""; host.OnUi(() => s = $"{island.Now}: {island.Shown}"); return s; }
+        async Task<bool> Until(Func<bool> ok, int ms) { for (int t = 0; t < ms && !ok(); t += 25) await Task.Delay(25); return ok(); }
+        void Say(string s) => host.OnUi(() => { island.Box.Text = s; island.Enter(); });
+        host.OnUi(() => host.ShowPanel(agent, engine, true, () => { }));
+        await Task.Delay(800);
+        Fixture.Front();
+        await Task.Delay(200);
+        nint front = Native.GetForegroundWindow();
+        Say("cercami il miglior mouse mentre gioco");
+        Check("the job is taken on at once", await Until(() => See().Contains("in sottofondo"), 1500), See());
+        Check("the keyboard stays where it was", Native.GetForegroundWindow() == front);
+        Say("premi molte volte");
+        Check("another task runs meanwhile", await Until(() => See().StartsWith("Work: premi"), 2000), See());
+        Say("cercami la miglior tastiera mentre gioco");
+        await Task.Delay(400);
+        Check("a job asked for during a task does not correct the task", See().StartsWith("Work: premi"), See());
+        lock (made) made[0].Gate.SetResult();
+        await Task.Delay(1200);
+        Check("the result waits for the task", See().StartsWith("Work"), See());
+        Check("the task ends as it was", await Until(() => See().Contains("premuto"), 15000), See());
+        Fixture.Front();
+        front = Native.GetForegroundWindow();
+        Check("then the result shows, and stays", await Until(() => See().Contains("G305"), 9000) && island.Window.Dispatcher.Invoke(() => island.Reminding), See());
+        Check("the result takes no keyboard", Native.GetForegroundWindow() == front);
+        Check("the result is in the diary", Diary.All().Any(e => e.State == Diary.Found && e.Result.Contains("G305")) && Diary.All().Any(e => e.State == Diary.Done && e.Request == "premi molte volte"));
+        Say("ferma la ricerca");
+        Check("the second one can be stopped", await Until(() => See().Contains("fermata"), 1500), See());
+        host.OnUi(island.Close);
+    }
+
+    /// <summary>One long recording goes through the microphone code: talk without the name, with it, and the name alone. Claude is a script.</summary>
+    public static async Task<int> Called(Host host, Engine engine, string folder)
+    {
+        Lang.It = true;
+        string own = Settings.Folder;
+        Settings.Folder = Path.Combine(Path.GetTempPath(), "opusdive-name-" + Guid.NewGuid().ToString("N"));
+        Settings.Name = "Jarvis";
+        try
+        {
+            float[] W(string name) => Voice.ReadWav(Path.Combine(folder, name + ".wav"));
+            // What is said, and what Claude may get of it.
+            var script = new (string File, string? Request, bool Shows)[] { ("o05_Elsa", null, false), ("j03_Cosimo", "che ore sono", true), ("o12_Cosimo", null, false), ("n01_Elsa", null, false), ("j05_Elsa", null, true), ("o13_Cosimo", "scheda video", true), ("o13_Elsa", null, false) };
+            var sound = new List<float>(new float[48000]);
+            var from = new List<double>();
+            foreach (var (file, _, _) in script) { from.Add(sound.Count / 16000.0); sound.AddRange(W(file)); sound.AddRange(new float[file.StartsWith("j05") ? 24000 : 56000]); }
+            var got = new List<(double At, string Text)>();
+            var clock = new System.Diagnostics.Stopwatch();
+            await using var agent = new Agent(engine, (_, _) => new ScriptBrain(5, m => { lock (got) got.Add((clock.Elapsed.TotalSeconds, m.Split('\n').LastOrDefault(l => l.StartsWith("User request")) ?? m[..Math.Min(80, m.Length)])); return "done \"va bene\""; }));
+            await new Voice().Warm();
+            Mic.Play = [.. sound];
+            clock.Start();
+            host.OnUi(() => host.ShowPanel(agent, engine, true, () => { }));
+            var seen = new List<(double At, string What)>();
+            string last = "";
+            while (clock.Elapsed.TotalSeconds < sound.Count / 16000.0 + 3)
+            {
+                await Task.Delay(30);
+                string now = ""; host.OnUi(() => now = $"{host.Island.Now}: {host.Island.Shown}");
+                if (now != last) { seen.Add((clock.Elapsed.TotalSeconds, last = now)); Console.WriteLine($"   {clock.Elapsed.TotalSeconds,5:0.0}s {now}"); }
+            }
+            foreach (var g in got) Console.WriteLine($"   {g.At,5:0.0}s Claude: {g.Text}");
+            for (int i = 0; i < script.Length; i++)
+            {
+                double a = from[i], b = i + 1 < from.Count ? from[i + 1] : 1e9;
+                var asked = got.Where(g => g.At >= a && g.At < b + 0.5).ToList();
+                bool shown = seen.Any(s => s.At >= a + 0.3 && s.At < b && s.What.StartsWith("Listen"));
+                Check($"{script[i].File}: {script[i].Request ?? "nothing for Claude"}", shown == script[i].Shows && (script[i].Request is { } want ? asked.Count == 1 && asked[0].Text.Contains(want, StringComparison.OrdinalIgnoreCase) && !asked[0].Text.Contains("Jarvis") : asked.Count == 0),
+                    $"shown {shown}, {string.Join(" / ", asked)}");
+            }
+        }
+        finally { try { Directory.Delete(Settings.Folder, true); } catch (IOException) { } Settings.Folder = own; }
+        Console.WriteLine($"{_pass} passed, {_fail} failed");
+        return _fail == 0 ? 0 : 1;
+    }
+
+    static void Names()
+    {
+        foreach (var (said, rest) in new[] { ("Jarvis, apri Spotify.", "Apri Spotify."), ("Ehi Jarvis, chiudi la finestra.", "Chiudi la finestra."), ("Hey, Jarvis! Che ore sono?", "Che ore sono?"), ("Giarvis apri Steam", "Apri Steam"), ("Jarvis.", ""), ("Ehi Jarvis", "") })
+            Check("called: " + said, Name.After(said, "Jarvis") == rest, Name.After(said, "Jarvis") ?? "-");
+        foreach (string s in new[] { "Hai visto Jarvis ieri?", "Jarvis è un film", "Jarvis di Iron Man parla", "Apri Spotify.", "Ehi, come stai?", "Travis, vieni qui", "Il servizio è chiuso", "", "Jarvisland" })
+            Check("not called: " + s, Name.After(s, "Jarvis") == null, Name.After(s, "Jarvis") ?? "-");
+        foreach (var (said, rest) in new[] { ("Opus, apri Spotify.", "Apri Spotify."), ("Ehi Opus.", "") }) Check("called: " + said, Name.After(said, "Opus") == rest, Name.After(said, "Opus") ?? "-");
+        foreach (string s in new[] { "Opuscolo informativo", "Opus Magnum è un gioco", "Il mio opus", "Corpus Domini", "L'opera inizia alle nove" }) Check("not called: " + s, Name.After(s, "Opus") == null, Name.After(s, "Opus") ?? "-");
+        Settings.Name = "";
+        Check("no name at the start", Name.Mine == "" && Name.Concerns("chiamati Jarvis") && Settings.Name == "");
+        Check("the name is set by saying so", Name.Manage("Chiamati Jarvis.")?.Contains("Jarvis") == true && Name.Mine == "Jarvis" && Name.Manage("chiamati Pippo")?.Contains("solo") == true && Name.Mine == "Jarvis");
+        Check("and switched off", Name.Manage("disattiva il nome") != null && Name.Mine == "" && Name.Manage("attiva il nome") != null && Name.Mine == "Jarvis" && Name.Manage("apri Jarvis") == null && Name.Manage("chiama Marco") == null);
+        Settings.Name = "";
     }
 
     static void Starts()

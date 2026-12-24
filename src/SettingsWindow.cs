@@ -17,6 +17,8 @@ sealed class SettingsWindow
 
     readonly Window _window;
     readonly TextBox _own, _known;
+    readonly Dictionary<string, RadioButton> _names = [];
+    Action? _named;
     readonly CheckBox _keep, _speak, _tidy, _goOn, _diary, _starts;
     readonly string _knew; // the memory as it was when the window opened
     readonly Dictionary<Pace, RadioButton> _paces = [];
@@ -25,9 +27,10 @@ sealed class SettingsWindow
     readonly TextBlock _count, _wrong;
 
     /// <summary>Open the window, or bring the open one to the front.</summary>
-    public static SettingsWindow Show(Func<Shortcut, Shortcut, Shortcut?>? change = null)
+    public static SettingsWindow Show(Func<Shortcut, Shortcut, Shortcut?>? change = null, Action? named = null)
     {
         _open ??= new SettingsWindow();
+        _open._named = named ?? _open._named;
         _open._change = change ?? _open._change;
         _open._window.Show();
         Native.Activate(new WindowInteropHelper(_open._window).Handle);
@@ -71,6 +74,8 @@ sealed class SettingsWindow
         foreach (var s in Shortcut.All) keys.Children.Add(_keys[s] = Choice("keys", s.Name, Settings.Keys == s));
         var writes = new WrapPanel();
         foreach (var s in Shortcut.Writing) writes.Children.Add(_writes[s] = Choice("writes", s.Name, Settings.WriteKeys == s));
+        var names = new WrapPanel();
+        foreach (string n in Name.All.Prepend("")) names.Children.Add(_names[n] = Choice("name", n.Length > 0 ? n : T("Spento", "Off"), Name.Mine == n));
         var paces = Island.Line();
         foreach (var (pace, label) in new[] { (Pace.Fast, T("Immediato", "Instant")), (Pace.Medium, T("Medio", "Medium")), (Pace.Slow, T("Lento", "Slow")) })
             paces.Children.Add(_paces[pace] = Choice("pace", label, Settings.Mouse == pace));
@@ -85,6 +90,7 @@ sealed class SettingsWindow
             Frame(_own), _count,
             Head(T("Memoria", "Memory"), T("Quello che OpusDive sa di te, una cosa per riga. Puoi cambiarlo o cancellarlo.", "What OpusDive knows about you, one thing per line. You can change or delete it.")), Frame(_known), _keep, _diary, _starts,
             Head(T("Scorciatoia", "Shortcut"), T("Tienila premuta per parlare, toccala per scrivere.", "Hold it to talk, tap it to type.")), keys, _goOn,
+            Head(T("Il nome", "The name"), T("Di' «Jarvis, apri Spotify» senza premere niente. Il microfono resta acceso, ma quello che dici senza il nome resta su questo PC e viene buttato.", "Say \"Jarvis, open Spotify\" without pressing anything. The microphone stays on, but what you say without the name stays on this PC and is dropped.")), names,
             Head(T("Dettatura", "Dictation"), T("Tienila premuta e parla: il testo compare dove stai scrivendo, in qualsiasi app.", "Hold it and talk: the text appears where you are typing, in any app.")), writes, _tidy,
             Head(T("Velocità del mouse", "Mouse speed"), T("Più lento è più facile da seguire e da fermare. Nei giochi resta immediato.", "Slower is easier to follow and to stop. In games it stays instant.")), paces,
             Head(T("Voce", "Voice"), T("Usa una voce di Windows, su questo PC. Esc la ferma.", "Uses a Windows voice, on this PC. Esc stops it.")), _speak,
@@ -120,6 +126,8 @@ sealed class SettingsWindow
             if (_change?.Invoke(keys, writes) is { } taken) { Wrong(T($"{taken.Name} è già usato da un'altra app. Scegli altri tasti.", $"{taken.Name} is taken by another app. Choose other keys.")); return; }
             Settings.Keys = keys;
             Settings.WriteKeys = writes;
+            string name = _names.First(k => k.Value.IsChecked == true).Key;
+            if (name != Name.Mine) { Settings.Name = name; _named?.Invoke(); }
             Settings.Tidy = _tidy.IsChecked == true;
             Settings.GoOn = _goOn.IsChecked == true;
             Settings.Instructions = _own.Text;

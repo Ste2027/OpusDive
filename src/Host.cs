@@ -75,6 +75,8 @@ sealed class Host : IHuman
     public Func<Shortcut, Shortcut, Shortcut?>? ChangeKeys { get; private set; }
     /// <summary>Switches the open microphone on or off.</summary>
     public Action? ToggleOpen { get; private set; }
+    /// <summary>Starts or ends waiting for the name, as the settings say.</summary>
+    public Action? CallMe { get; private set; }
 
     Host()
     {
@@ -310,6 +312,8 @@ sealed class Host : IHuman
 
         bool writing = false;    // this recording is dictation
         Mic? door = null;        // the microphone that stays open
+        Mic? ear = null;         // the one that waits for the name
+        bool called = false;     // only the name was said: the request comes now
         bool early = false;      // the recording that runs has already started a task
         string sent = "";        // the words that task got
         long asked = 0;          // when the open microphone last heard a request
@@ -324,6 +328,14 @@ sealed class Host : IHuman
             if (_catch && request.Length == 0) { Leave(); return; }
             if (request.Length == 0) return;
             _catch = false;
+            if (!live && Name.Manage(request) is { } name)
+            {
+                _island.Box.Clear();
+                if (busy) { _island.Back(); _island.Step(name); engine.Resume(); } else _island.Result(true, name, "");
+                if (_island.Window.IsActive && target != 0) Native.Activate(target);
+                Attend();
+                return;
+            }
             // Work in the background needs neither the mouse nor the task that is running now.
             if (!live && jobs.Manage(request, DateTime.Now) is { } behind)
             {
@@ -374,7 +386,7 @@ sealed class Host : IHuman
             var m = mic; mic = null; take++;
             early = _holding = writing = false;
             if (m == null) return;
-            if (m == door) m.Finish(); else m.Dispose();
+            if (m == door || m == ear) m.Finish(); else m.Dispose();
         }
 
         void Leave()
@@ -387,6 +399,9 @@ sealed class Host : IHuman
             if (active && target != 0) Native.Activate(target);
             engine.Resume();
         }
+
+        // The name itself is no part of the request.
+        string Bare(Mic m, string said) => m == ear && Name.After(said, Name.Mine) is { } rest ? rest : said;
 
         void Follow(Mic m)
         {
@@ -406,14 +421,14 @@ sealed class Host : IHuman
                     string now = heard;
                     if (end > covered + Slack)
                     {
-                        try { now = await Task.Run(() => voice.Transcribe(audio)); } catch (Exception) { return; } // Hear tells the user
+                        try { now = Bare(m, await Task.Run(() => voice.Transcribe(audio))); } catch (Exception) { return; } // Hear tells the user
                         if (take != mine) return;
                         if (now.Length == 0) continue;
                         (heard, covered) = (now, end);
                         if (m == door && !busy && _island.Now is Island.View.Open or Island.View.Result) _island.Listen(byKey: false);
                         if (early || !busy) _island.Hear(now);
                     }
-                    if ((early || !busy) && !Phrase.EndsInStop(now) && (early || !Background.Might(now)) && Phrase.Settled(before, now, quiet) is { } part && Phrase.Count(part) > Phrase.Count(sent))
+                    if ((early || !busy) && !Phrase.EndsInStop(now) && (early || !Background.Might(now) && !Name.Concerns(now)) && Phrase.Settled(before, now, quiet) is { } part && Phrase.Count(part) > Phrase.Count(sent))
                     {
                         sent = part;
                         if (early) agent.More(part, last: false);
@@ -443,7 +458,7 @@ sealed class Host : IHuman
                 Fail(now.Length > 0 ? T($"Il microfono era muto. Ora uso: {now}. Ripeti.", $"The microphone was silent. Now using: {now}. Say it again.") : T("Nessun microfono dà segnale. Controlla che non sia disattivato.", "No microphone delivers sound. Check that it is not muted."));
                 return;
             }
-            try { if (quiet >= 0 && text.Length == 0) text = await Task.Run(() => voice.Transcribe(audio)); }
+            try { if (quiet >= 0 && text.Length == 0) text = Bare(m, await Task.Run(() => voice.Transcribe(audio))); }
             catch (Exception e) when (!was) { Fail(T("Voce non disponibile: ", "Voice not available: ") + e.Message); return; }
             catch (Exception) { } // the task goes on with the words it has
             if (was)
@@ -455,11 +470,75 @@ sealed class Host : IHuman
                 agent.More(text, last: true);
                 return;
             }
+            if (m == ear && text.Length == 0)
+            {
+                // "Jarvis." and nothing else: it listens for what comes next. Twice nothing, and it was not meant.
+                called = !called && !was;
+                if (called) _island.Listen(byKey: false, fix: busy); else if (busy) _island.Back(); else _island.Close();
+                return;
+            }
+            called = false;
             if (open && !busy && Instant.IsStop(text)) { SwitchOpen(); return; }
             if (open && (text.Length == 0 || Phrase.Count(text) < 2 && Instant.Match(text) == null && !Instant.IsStop(text))) { if (!busy) _island.Close(); return; } // a cough, a click, a single word
             if (quiet < 0) { Fail(T("Non ho sentito una voce. Microfono: ", "I heard no voice. Microphone: ") + (Mic.Chosen.Length > 0 ? Mic.Chosen : T("predefinito di Windows", "Windows default")) + "."); return; }
             if (text.Length == 0) Fail(T("Non ho capito, ripeti.", "I did not get that, say it again.")); else Go(text, open: open);
         }
+
+        // Called by name. Of every phrase only the beginning is written down, here on the PC; without the name it is dropped, unseen.
+        async void Attend()
+        {
+            if (ear is { } old) { if (mic == old) Drop(); ear = null; old.Dispose(); }
+            called = false;
+            if (Name.Mine.Length == 0) return;
+            if (!Voice.Installed) { OfferVoice(); return; }
+            Mic m;
+            while (true)
+            {
+                try { ear = m = new Mic(open: true); break; }
+                catch (InvalidOperationException) { ear = null; await Task.Delay(15000); if (ear != null || Name.Mine.Length == 0) return; } // no microphone just now
+            }
+            long since = 0; // the name was said, the request is awaited
+            while (ear == m)
+            {
+                await Task.Delay(50);
+                if (ear != m) return;
+                if (m.Lost && mic != m) { Attend(); return; }
+                if (called && since == 0) since = Environment.TickCount64;
+                if (mic != null || door != null || pressed.IsRunning || Speaker.Talking || _island.Now is Island.View.Type or Island.View.Transcribe or Island.View.Ask) { m.Finish(); (called, since) = (false, 0); continue; }
+                if (called)
+                {
+                    _island.Level(m.Level);
+                    if (!m.Door!.Speaking)
+                    {
+                        if (Environment.TickCount64 - since > 6000) { (called, since) = (false, 0); if (busy) _island.Back(); else _island.Close(); }
+                        continue;
+                    }
+                }
+                else
+                {
+                    if (!m.Door!.Speaking || m.Door.QuietMs < 400 && m.Copy().Length < 28000) continue;
+                    string start;
+                    try { start = await Task.Run(() => voice.Transcribe(m.Copy())); } catch (Exception) { await Task.Delay(5000); m.Finish(); continue; }
+                    if (ear != m || mic != null || door != null) continue;
+                    if (Name.After(start, Name.Mine) == null)
+                    {
+                        // Not for me. A film or a song that never pauses must not be written down again and again.
+                        for (int t = 0; t < 8000 && ear == m && mic == null && m.Door.QuietMs < 350; t += 50) await Task.Delay(50);
+                        if (ear == m && mic == null) m.Finish();
+                        continue;
+                    }
+                }
+                mic = m;
+                Remember();
+                _island.Listen(byKey: false, fix: busy);
+                Follow(m);
+                while (mic == m && m.Door!.QuietMs < 1100 && m.Seconds <= 40) { _island.Level(m.Level); await Task.Delay(50); }
+                since = 0;
+                if (mic == m) await Hear();
+            }
+        }
+        CallMe = Attend;
+        Attend();
 
         // The other way to talk: the microphone stays on and every phrase counts, until it is switched off.
         async void SwitchOpen()
@@ -631,9 +710,9 @@ sealed class Host : IHuman
         _island.UndoClicked += () => { if (!busy) Go(T("Annulla quello che hai fatto", "Undo what you did")); };
         _island.OpenClicked += SwitchOpen;
         ToggleOpen = SwitchOpen;
-        _island.SettingsClicked += () => { Leave(); SettingsWindow.Show(ChangeKeys); };
+        _island.SettingsClicked += () => { Leave(); SettingsWindow.Show(ChangeKeys, Attend); };
         _island.Cancel += Leave;
-        _island.Quit += () => { jobs.Stop(); engine.Stop(T("chiuso", "closed")); Drop(); quit(); };
+        _island.Quit += () => { ear?.Dispose(); ear = null; jobs.Stop(); engine.Stop(T("chiuso", "closed")); Drop(); quit(); };
         _island.ListenStop += async () => { if (!pressed.IsRunning) await Hear(); };
         // Start the likely model while the user is still typing.
         string warmed = Route.Usual.Label;

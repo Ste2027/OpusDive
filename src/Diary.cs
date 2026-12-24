@@ -99,7 +99,7 @@ static partial class Diary
 
     const string Opening = @"^(ok |e |ma |claude |opus |allora )*";
     const string Day = @"(?<day>oggi|stamattina|ieri( sera| mattina)?|l['’]altro ieri|questa settimana|la settimana scorsa|settimana scorsa|(luned|marted|mercoled|gioved|venerd)[iì]|sabato|domenica|today|yesterday|this week|last week|(on )?(mon|tues|wednes|thurs|fri|satur|sun)day)";
-    const string With = @"(con|su|sul|sullo|sulla|sui|sugli|sulle|per|di|del|dello|della|al|alla|nel|nella|with|on|in)";
+    const string With = @"(con|su|sul|sullo|sulla|sui|sugli|sulle|per|di|del|dello|della|al|alla|nel|nella|with|on|in|of|for|about)";
     [GeneratedRegex(Opening + @"(a che punto (siamo|sono|ero|eravamo|è|e'|era)|dove (eravamo|ero|siamo|sono|ci eravamo|mi ero) (rimast[oaie]|arrivat[oaie]|fermat[oaie])|where (were|are|did) we( leave off| stop)?|how far (are|were|did) we( get)?)( " + With + @")? ?(?<x>.+)$", Loose)]
     private static partial Regex Where();
     [GeneratedRegex(Opening + @"(che )?(cosa |cos['’])?(abbiamo|ho) fatto( " + Day + @")?( " + With + @" ?(?<x>.+?))?( " + Day + @")?$|" + Opening + @"what (did|have) (we|i) (do|done)( " + Day + @")?( " + With + @" (?<x>.+?))?( " + Day + @")?$", Loose)]

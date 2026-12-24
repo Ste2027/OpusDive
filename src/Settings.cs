@@ -67,6 +67,9 @@ static class Settings
     /// <summary>May habits be kept and used?</summary>
     public static bool Memory { get => Get("memory") != "off"; set => Put("memory", value ? "on" : "off"); }
 
+    /// <summary>The name OpusDive answers to, "" for none: then the microphone is on only when the user turns it on.</summary>
+    public static string Name { get => Get("name"); set => Put("name", value.ToLowerInvariant()); }
+
     /// <summary>May a line be kept about every request, to answer "where were we with…"?</summary>
     public static bool Diary { get => Get("diary") != "off"; set => Put("diary", value ? "on" : "off"); }
 

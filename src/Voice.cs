@@ -178,8 +178,13 @@ sealed unsafe class Mic : IDisposable
         NativeMemory.Free(hdr); NativeMemory.Free(data);
     }
 
+    long _took = Environment.TickCount64;
+    /// <summary>Nothing has come in for a while: the PC slept, or the microphone was pulled out.</summary>
+    public bool Lost => Environment.TickCount64 - Volatile.Read(ref _took) > 4000;
+
     void Take(short* s, int n)
     {
+        Volatile.Write(ref _took, Environment.TickCount64);
         double sum = 0;
         lock (_samples)
             for (int i = 0; i < n; i++) { float v = s[i] / 32768f; _samples.Add(v); sum += v * v; }

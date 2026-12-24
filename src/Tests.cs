@@ -890,6 +890,7 @@ static partial class Tests
             }
             if (On("new")) await NewChecks(engine, human);
             if (On("board")) await BoardChecks(host, picture);
+            if (On("behind")) await BehindChecks(host, engine); // last: it opens the whole island
         }
         finally
         {
