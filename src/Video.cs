@@ -68,6 +68,16 @@ static partial class Video
         return Rect.Empty;
     }
 
+    /// <summary>An advertisement: its time line cannot be moved, and a click may open the advertiser's page.</summary>
+    static bool Advert(AutomationElement line)
+    {
+        if (!Try(() => line.Current.IsEnabled, false)) return true;
+        var e = line;
+        for (int i = 0; i < 12 && Try(() => TreeWalker.RawViewWalker.GetParent(e), null) is { } up; i++, e = up)
+            if (Try(() => up.Current.ClassName ?? "", "") is var c && c.Contains("html5-video-player")) return c.Contains("ad-showing") || c.Contains("ad-interrupting");
+        return false;
+    }
+
     static void Invoke(AutomationElement e) => Try(() => { ((InvokePattern)e.GetCurrentPattern(InvokePattern.Pattern)).Invoke(); return true; }, false);
 
     public static Sheet Study(nint handle, double? from, double? to, Action<string> tell, Action<int, int> click, CancellationToken stop)
@@ -76,12 +86,14 @@ static partial class Video
         var window = AutomationElement.FromHandle(handle);
         AutomationElement? line = null;
         bool advert = false;
+        int tries = 0;
+        again:
         // The page may still be loading, and an advertisement has a time line that cannot be moved.
         for (; clock.ElapsedMilliseconds < (advert ? 90000 : 15000) && !stop.IsCancellationRequested; stop.WaitHandle.WaitOne(400))
         {
             line = Line(window);
             if (line == null) continue;
-            if (Try(() => line.Current.IsEnabled, false) && Time(line).End > 0) break;
+            if (!Advert(line) && Time(line).End > 0 && !stop.WaitHandle.WaitOne(advert ? 1000 : 0) && !Advert(line)) break; // between two advertisements there is a short gap
             if (!advert) tell(Lang.T("Aspetto che finisca la pubblicità", "Waiting for the advertisement to end"));
             advert = true;
             if (All(window, ControlType.Button).FirstOrDefault(b => Skip().IsMatch(Name(b)) && Box(b) is { IsEmpty: false, Width: > 0 } && !Try(() => b.Current.IsOffscreen, true)) is { } skip) { var b = Box(skip); click((int)(b.X + b.Width / 2), (int)(b.Y + b.Height / 2)); }
@@ -116,7 +128,10 @@ static partial class Video
             while (Math.Abs(Time(line).Now - at) > Math.Max(3, end / bar.Width * 2) && !(Math.Abs(Time(line).Now - at) < Math.Max(20, end * 0.06) && sw.ElapsedMilliseconds > 500) && sw.ElapsedMilliseconds < 2500) stop.WaitHandle.WaitOne(40);
             // A notice lies over the video: the click went into it, and all pictures would show the notice.
             if (Math.Abs(Time(line).Now - at) > Math.Max(20, end * 0.06)) // YouTube catches the beginning of a chapter near by
+            {
+                if (pictures.Count == 0 && tries++ < 2) { line = null; clock.Restart(); stop.WaitHandle.WaitOne(1000); goto again; } // an advertisement may have come in between
                 throw new InvalidOperationException("the video did not move to another moment: something lies over it, such as a notice, or it cannot be moved. Look, deal with that, then write study again");
+            }
             // The new picture is there when it has changed and then holds still.
             stop.WaitHandle.WaitOne(350);
             uint[] seen = Look();

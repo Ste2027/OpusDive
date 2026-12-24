@@ -90,6 +90,13 @@ static partial class Later
         return what.Length < 2 || Schedule.Told().IsMatch(what) || then - now < TimeSpan.FromSeconds(60) ? null : new(what, then, false);
     }
 
+    [GeneratedRegex(@"^((?<off>spegni|arresta|shut ?down|turn off)|(?<again>riavvia|restart|reboot))( (il|lo|the|my|mio))*( (pc|computer|sistema|system))( down| off)?$|^shut (the |my )?(pc|computer) down$", Loose)] private static partial Regex Power();
+    /// <summary>
+    /// Turning the PC off at the time the user chose, when nobody is there to say yes to Claude. Null for any other request.
+    /// The time is 0 on purpose: with a longer one Windows closes programs by force, and unsaved work is lost.
+    /// </summary>
+    public static string? Shutdown(string what) => Power().Match(what) is { Success: true } m ? m.Groups["again"].Success ? "/r /t 0" : "/s /t 0" : null;
+
     static List<Job> Load()
     {
         try { return File.Exists(PathOf) ? (JsonSerializer.Deserialize<List<Job>>(File.ReadAllText(PathOf)) ?? []).FindAll(j => j is { What: not null }) : []; }

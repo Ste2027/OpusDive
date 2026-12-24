@@ -173,7 +173,7 @@ sealed class Engine(IHuman human)
         Earlier = _shot.Film ? Film.Describe(_shot.Height, small.Ago) : "";
         return _shot;
     }
-    /// <summary>In Office ctrl+s saves only in some languages: in Italian it underlines. Shift+F12 saves in all of them.</summary>
+    /// <summary>In Office ctrl+s saves only in some languages: in Italian it underlines. The Save button works in all of them, also while a side pane of Excel swallows the keys; Shift+F12 is the second choice.</summary>
     public static bool Saves(IReadOnlyList<ushort> keys, string app) =>
         keys is [0xA2, 'S'] && app.ToUpperInvariant() is "EXCEL" or "WINWORD" or "POWERPNT";
 
@@ -422,7 +422,7 @@ sealed class Engine(IHuman human)
                 }
                 return "letters are missing in the field, check it";
             case "set": return Set(t!, c.Text);
-            case "key" when Saves(c.Keys, Native.ProcessName(Native.GetForegroundWindow())): Native.Chord([0xA0, 0x7B]); return "";
+            case "key" when Saves(c.Keys, Native.ProcessName(Native.GetForegroundWindow())): if (!Ui.Invoke(Native.GetForegroundWindow(), "FileSave")) Native.Chord([0xA0, 0x7B]); return "";
             case "key": if (c.Count > 1 || Game) Native.Hold(c.Keys, Math.Max(c.Count, 40), Brief); else Native.Chord(c.Keys); return Cut(c.Count > 1);
             case "snake":
                 var (p1, p2) = (Point(c.X, c.Y), Point(c.X2, c.Y2));
@@ -736,7 +736,9 @@ sealed class Engine(IHuman human)
         void Show(string number)
         {
             var m = Native.MonitorOf(Native.GetForegroundWindow());
-            human.Draw(new("count", [(m.L + m.W / 2, m.T + m.H / 2)], number, ""));
+            // A long wait must not cover the middle of the screen: only its last ten seconds are large.
+            bool large = number.Length < 3 && int.TryParse(number, out int n) && (n <= 10 || seconds <= 30);
+            human.Draw(large || number.Length == 0 ? new("count", [(m.L + m.W / 2, m.T + m.H / 2)], number, "") : new("count", [(m.L + m.W - 110, m.T + 90)], number, "small"));
         }
         var sw = Stopwatch.StartNew();
         try
@@ -958,9 +960,19 @@ sealed class Engine(IHuman human)
             return Launch(() => Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { System.IO.Path.GetFullPath(name) } })?.Dispose(), "the folder");
         // A page of Windows Settings by its name. It only shows the page.
         if (System.Text.RegularExpressions.Regex.IsMatch(name, "^ms-settings:[a-z-]{0,60}$")) return Launch(() => Process.Start(new ProcessStartInfo(name) { UseShellExecute = true })?.Dispose(), "Settings");
+        // Desktop, Downloads and the like, by the names Windows gives them.
+        if (Place(name) is { } place) return Launch(() => Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { place } })?.Dispose(), "the folder");
         var app = Apps.Match(name) ?? throw new InvalidOperationException($"no installed app called \"{name}\"");
         return Launch(() => Apps.Launch(app.Id), app.Name);
     }
+
+    /// <summary>One of the user's own folders by its name, as Explorer takes it. Only these: "shell:" also starts programs.</summary>
+    internal static string? Place(string name) => name.Trim().ToLowerInvariant().Replace("shell:", "") switch
+    {
+        "desktop" or "il desktop" => "shell:Desktop", "downloads" or "download" => "shell:Downloads", "documents" or "documenti" or "personal" => "shell:Personal", "pictures" or "immagini" or "my pictures" => "shell:My Pictures",
+        "music" or "musica" or "my music" => "shell:My Music", "videos" or "video" or "my video" => "shell:My Video", "recycle bin" or "cestino" or "recyclebinfolder" => "shell:RecycleBinFolder",
+        "this pc" or "questo pc" or "mycomputerfolder" => "shell:MyComputerFolder", _ => null,
+    };
 
     /// <summary>Does this window belong to the app of that name? "Spotify" shows a song in its title, the calculator runs in a frame of Windows.</summary>
     internal static bool Named(string app, string title, string process) => title.Contains(app, StringComparison.CurrentCultureIgnoreCase)

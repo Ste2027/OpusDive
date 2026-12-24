@@ -409,7 +409,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         (var tier, request, bool forced) = Route.Pick(request, game);
         if (Try != null) tier = Try(tier);
         if (engine.Teaching && !forced && tier.Level == 0) tier = Tier.All[1];
-        string known = Settings.ForClaude() + Memory.ForClaude() + Past() + Notes.For(request, front) + _routine;
+        string known = $"Now: {DateTime.Now.ToString("dddd d MMMM yyyy, HH:mm", System.Globalization.CultureInfo.InvariantCulture)}.\n" + Settings.ForClaude() + Memory.ForClaude() + Past() + Notes.For(request, front) + _routine;
         var brain = Take(tier);
         int trouble = 0, since = 0;
         int watched = 0; // when nobody asked to wait, Claude may watch a little longer each time

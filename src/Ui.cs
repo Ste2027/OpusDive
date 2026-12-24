@@ -34,6 +34,19 @@ sealed record Snapshot(nint Window, string Title, string Process, List<Element> 
 /// </summary>
 sealed class Ui
 {
+    /// <summary>Press the control of that automation id, which is the same in every language. False when it is not there.</summary>
+    public static bool Invoke(nint window, string id)
+    {
+        try
+        {
+            if (AutomationElement.FromHandle(window).FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, id)) is not { } e || !e.Current.IsEnabled) return false;
+            // A dialog that opens may hold the call for as long as it is open.
+            Task.Run(() => ((InvokePattern)e.GetCurrentPattern(InvokePattern.Pattern)).Invoke()).Wait(3000);
+            return true;
+        }
+        catch (Exception e) when (e is ElementNotAvailableException or InvalidOperationException or AggregateException or System.Runtime.InteropServices.COMException) { return false; }
+    }
+
     const int MaxElements = 220, MaxText = 90;
     static readonly CacheRequest Cache = MakeCache();
     static readonly Condition Wanted = new AndCondition(

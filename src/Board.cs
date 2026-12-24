@@ -158,10 +158,11 @@ sealed class Board
                 break;
             case "text": box = new Rect(p[0], p[0]); break;
             case "count":
+                bool small = s.Color == "small";
                 var big = new Border
                 {
-                    Tag = "count", Background = new SolidColorBrush(Color.FromArgb(0xE0, 0x1B, 0x1A, 0x18)), BorderBrush = ink, BorderThickness = new Thickness(3), CornerRadius = new CornerRadius(36), Padding = new Thickness(44, 8, 44, 18), MinWidth = 230,
-                    Child = new TextBlock { Text = s.Label, FontSize = 150, FontWeight = FontWeights.SemiBold, FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI"), Foreground = new SolidColorBrush(Color.FromRgb(0xF4, 0xF1, 0xEA)), HorizontalAlignment = HorizontalAlignment.Center },
+                    Tag = "count", Background = new SolidColorBrush(Color.FromArgb(0xE0, 0x1B, 0x1A, 0x18)), BorderBrush = ink, BorderThickness = new Thickness(3), CornerRadius = new CornerRadius(small ? 18 : 36), Padding = small ? new Thickness(18, 4, 18, 8) : new Thickness(44, 8, 44, 18), MinWidth = small ? 110 : 230,
+                    Child = new TextBlock { Text = s.Label, FontSize = small ? 44 : 150, FontWeight = FontWeights.SemiBold, FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI"), Foreground = new SolidColorBrush(Color.FromRgb(0xF4, 0xF1, 0xEA)), HorizontalAlignment = HorizontalAlignment.Center },
                 };
                 big.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                 Canvas.SetLeft(big, p[0].X - big.DesiredSize.Width / 2);

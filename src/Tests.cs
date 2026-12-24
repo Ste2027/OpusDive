@@ -429,6 +429,10 @@ static class Tests
         };
         Check("words for later", once.All(x => Ltr(x.Item1) == x.Item2), string.Join(" / ", once.Where(x => Ltr(x.Item1) != x.Item2).Select(x => $"{x.Item1}: {Ltr(x.Item1)}")));
 
+        Check("turning the PC off later", Later.Shutdown("spegni il pc") == "/s /t 0" && Later.Shutdown("riavvia il computer") == "/r /t 0" && Later.Shutdown("shut down the pc") == "/s /t 0" && Later.Shutdown("turn off my computer") == "/s /t 0" && Later.Shutdown("spegni la musica") == null && Later.Shutdown("spegni il pc di Marco") == null);
+        Check("other names of keys", new[] { "volume_down", "volumemute", "win+prtsc", "pgdn" }.All(k => Parser.Parse("key " + k, out _) != null));
+        Check("the user's folders by name", Engine.Place("shell:Desktop") == "shell:Desktop" && Engine.Place("Questo PC") != null && Engine.Place("shell:AppsFolder") == null && Engine.Place("shell:Startup") == null);
+
         // Videos
         Check("times in a video", Video.Seconds("1:20") == 80 && Video.Seconds("80") == 80 && Video.Seconds("1:02:03") == 3723 && Video.Seconds("x") == null && Video.Clock(3723) == "1:02:03" && Video.Clock(80) == "1:20");
         Check("moments of a video", Video.Stops(0, 90, 9) is [5, 15, .., 85]);

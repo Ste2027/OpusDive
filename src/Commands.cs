@@ -154,6 +154,10 @@ static class Parser
             ["insert"] = 0x2D, ["home"] = 0x24, ["end"] = 0x23, ["pageup"] = 0x21, ["pagedown"] = 0x22, ["left"] = 0x25, ["up"] = 0x26,
             ["right"] = 0x27, ["down"] = 0x28, ["volumeup"] = 0xAF, ["volumedown"] = 0xAE, ["mute"] = 0xAD, ["playpause"] = 0xB3,
             ["nexttrack"] = 0xB0, ["prevtrack"] = 0xB1, ["plus"] = 0xBB, ["="] = 0xBB, ["-"] = 0xBD, ["minus"] = 0xBD, [","] = 0xBC,
+            // Other names Claude and people use for the same keys.
+            ["volume_up"] = 0xAF, ["volume_down"] = 0xAE, ["volume_mute"] = 0xAD, ["volumemute"] = 0xAD, ["play_pause"] = 0xB3, ["mediaplaypause"] = 0xB3, ["next_track"] = 0xB0, ["prev_track"] = 0xB1, ["medianexttrack"] = 0xB0, ["mediaprevioustrack"] = 0xB1,
+            ["printscreen"] = 0x2C, ["prtsc"] = 0x2C, ["prtscn"] = 0x2C, ["prtscr"] = 0x2C, ["print_screen"] = 0x2C, ["page_up"] = 0x21, ["page_down"] = 0x22, ["pgup"] = 0x21, ["pgdn"] = 0x22, ["pgdown"] = 0x22, ["windows"] = 0x5B, ["super"] = 0x5B, ["cmd"] = 0x5B,
+            ["ins"] = 0x2D, ["bksp"] = 0x08, ["spacebar"] = 0x20, ["arrowleft"] = 0x25, ["arrowup"] = 0x26, ["arrowright"] = 0x27, ["arrowdown"] = 0x28, ["capslock"] = 0x14, ["apps"] = 0x5D, ["menu"] = 0x5D, ["pause"] = 0x13,
             ["lmb"] = 1, ["rmb"] = 2, ["."] = 0xBE, ["/"] = 0xBF, [";"] = 0xBA, ["["] = 0xDB, ["]"] = 0xDD, ["\\"] = 0xDC, ["'"] = 0xDE, ["`"] = 0xC0,
         };
         for (char c = 'a'; c <= 'z'; c++) k[c.ToString()] = char.ToUpperInvariant(c);

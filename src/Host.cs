@@ -522,7 +522,7 @@ sealed class Host : IHuman
                     {
                         Later.Done(once);
                         if (once.Remind) { System.Media.SystemSounds.Exclamation.Play(); _island.Result(true, Later.Words(once, now), ""); }
-                        else if (now - once.At <= Later.Patience) await Start(once.What, "");
+                        else if (now - once.At <= Later.Patience) await Start(once.What, "", Later.Shutdown(once.What));
                         else _island.Ask(once.What, T($"Era per le {once.At:HH:mm}, ma il PC era spento, bloccato o in uso.", $"It was due at {once.At:HH:mm}, but the PC was off, locked or in use."),
                             yes => { if (yes) { agent.Planned = ""; Go(once.What); } else _island.Close(); }, T("Lo faccio adesso?", "Shall I do it now?"));
                         continue;
@@ -547,16 +547,17 @@ sealed class Host : IHuman
             }
 
             // Ten seconds to say no, then as if the person had asked for it.
-            async Task Start(string what, string about)
+            async Task Start(string what, string about, string? power = null)
             {
-                if (Usage.Now >= 0.9) { _island.Result(false, T($"«{what}» non è partito: il piano Claude è oltre il 90%.", $"\"{what}\" did not start: the Claude plan is above 90%."), ""); return; }
+                if (power == null && Usage.Now >= 0.9) { _island.Result(false, T($"«{what}» non è partito: il piano Claude è oltre il 90%.", $"\"{what}\" did not start: the Claude plan is above 90%."), ""); return; }
                 busy = true;
                 engine.Reset();
                 _island.Begin(what);
-                for (int i = 10; i > 0 && !engine.Token.IsCancellationRequested; i--) { _island.Step(T($"Comincio tra {i} s. Esc per saltare", $"Starting in {i} s. Esc to skip")); await Task.Delay(1000); }
+                for (int i = power != null ? 60 : 10; i > 0 && !engine.Token.IsCancellationRequested; i--) { _island.Step(T($"Comincio tra {i} s. Esc per saltare", $"Starting in {i} s. Esc to skip")); await Task.Delay(1000); }
                 busy = false;
                 if (engine.Token.IsCancellationRequested) { _island.Result(false, T("Saltato.", "Skipped."), ""); return; }
                 if (next is { } said) { next = null; Go(said); return; }
+                if (power != null) { _island.Close(); System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("shutdown.exe", power) { CreateNoWindow = true, UseShellExecute = false })?.Dispose(); return; }
                 agent.Planned = about;
                 Go(what);
             }
