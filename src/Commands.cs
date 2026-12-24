@@ -28,7 +28,7 @@ sealed record Command(string Verb, string Raw)
     public string Held { get; init; } = "";
     public int Count { get; init; } = 1;
     public IReadOnlyList<ushort> Keys { get; init; } = [];
-    public bool Mutates => Verb is not ("say" or "done" or "wait" or "see" or "look" or "hard" or "note" or "remember" or "watch" or "draw" or "guide" or "when" or "countdown" or "study");
+    public bool Mutates => Verb is not ("say" or "done" or "wait" or "see" or "look" or "hard" or "note" or "remember" or "watch" or "draw" or "guide" or "when" or "countdown" or "study" or "plan");
 }
 
 /// <summary>A command in words for the person watching. Typed text is not repeated.</summary>
@@ -46,7 +46,9 @@ static class Plain
             "key" => (c.Count > 1 ? T("Tengo premuto ", "Hold ") : T("Tasti ", "Keys ")) + c.Text,
             "scroll" => c.Count > 0 ? T("Scorro in alto", "Scroll up") : T("Scorro in basso", "Scroll down"),
             "drag" => T("Trascino", "Drag"),
-            "turn" => T("Mi guardo intorno", "Look around"),
+            "turn" or "aim" => T("Mi guardo intorno", "Look around"),
+            "craft" => T("Fabbrico: ", "Craft: ") + Cut(c.Text),
+            "plan" => T("Aggiorno il piano", "Update the plan"),
             "open" => T("Apro ", "Open ") + Cut(c.Text),
             "url" => T("Apro ", "Open ") + (Uri.TryCreate(c.Text, UriKind.Absolute, out var u) ? u.Host : Cut(c.Text)),
             "focus" => T("Passo a", "Switch to") + $" «{Cut(c.Text)}»",
@@ -119,7 +121,7 @@ static class Parser
         done "summary"        the task is complete
         """;
 
-    static readonly HashSet<string> Verbs = ["press", "click", "type", "set", "key", "hold", "turn", "scroll", "drag", "open", "url", "focus", "wait", "countdown", "volume", "song", "files", "reveal", "study", "see", "look", "say", "note", "remember", "watch", "guide", "done", "hard", "snake", "dash", "draw", "when", "react"];
+    static readonly HashSet<string> Verbs = ["press", "click", "type", "set", "key", "hold", "turn", "scroll", "drag", "open", "url", "focus", "wait", "countdown", "volume", "song", "aim", "craft", "plan", "files", "reveal", "study", "see", "look", "say", "note", "remember", "watch", "guide", "done", "hard", "snake", "dash", "draw", "when", "react"];
     static readonly HashSet<string> Extras = ["left", "right", "middle", "double", "triple", "smooth", "oval", "ctrl", "shift"];
     static readonly HashSet<string> Colors = ["red", "green", "blue", "yellow", "white", "black", "orange"];
 
@@ -236,7 +238,14 @@ static class Parser
                 if (keys.Count is 0 or > 5) { error = "bad key chord"; return null; }
                 int ms = 1;
                 if (verb == "hold" && (a.Count != 2 || !int.TryParse(a[1].Text, NumberStyles.None, CultureInfo.InvariantCulture, out ms))) { error = "hold needs a key and milliseconds"; return null; }
-                return c with { Verb = "key", Keys = keys, Text = a[0].Text.ToLowerInvariant(), Count = verb == "hold" ? Math.Clamp(ms, 10, 5000) : 1 };
+                return c with { Verb = "key", Keys = keys, Text = a[0].Text.ToLowerInvariant(), Count = verb == "hold" ? Math.Clamp(ms, 10, 15000) : 1 };
+            case "aim" when nums.Count == 2: return c with { X = Math.Clamp(nums[0], -360, 360), Y = Math.Clamp(nums[1], -180, 180) };
+            case "aim": error = "aim needs degrees to the right and down, such as aim 90 -20"; return null;
+            case "craft" when a.Count is 1 or 2 && a[0].Quoted && a[0].Text.Trim().Length is > 1 and <= 60 && (a.Count == 1 || nums.Count == 1 && nums[0] is >= 1 and <= 64):
+                return c with { Text = a[0].Text.Trim(), Count = nums.Count == 1 ? nums[0] : 1 };
+            case "craft": error = "craft needs the name in quotes and how often, such as craft \"Oak Planks\" 3"; return null;
+            case "plan" when a.Count == 1 && a[0].Text.Trim().Length > 0: return c with { Text = a[0].Text.Trim() };
+            case "plan": error = "plan needs one text in quotes"; return null;
             case "turn" when nums.Count == 2: return c with { X = Math.Clamp(nums[0], -5000, 5000), Y = Math.Clamp(nums[1], -5000, 5000) };
             case "scroll" when words.Contains("up") || words.Contains("down"):
                 int notches = Math.Clamp(nums.Count is 1 or 3 ? nums[0] : 5, 1, 50);

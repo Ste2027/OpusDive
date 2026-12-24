@@ -41,11 +41,16 @@ static class Notes
         foreach (string line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             string one = line.Length > 600 ? line[..600] : line;
-            if (!lines.Contains(one, StringComparer.OrdinalIgnoreCase)) lines.Add(one);
+            // The same fact in slightly other words: the newer line takes its place.
+            var said = Words(one).ToHashSet();
+            lines.RemoveAll(l => l.Equals(one, StringComparison.OrdinalIgnoreCase) || Alike(Words(l).ToHashSet(), said));
+            lines.Add(one);
         }
         while (lines.Count > 1 && lines.Sum(l => l.Length + 1) > Most) lines.RemoveAt(0);
         File.WriteAllLines(path, lines);
     }
+
+    static bool Alike(HashSet<string> a, HashSet<string> b) => Math.Min(a.Count, b.Count) >= 4 && a.Intersect(b).Count() >= 0.7 * a.Union(b).Count();
 
     /// <summary>The notes whose topic is named in the request or in the title of the window in front.</summary>
     public static string For(string request, string window)

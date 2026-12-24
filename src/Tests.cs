@@ -360,6 +360,9 @@ static class Tests
     /// <summary>What needs no window, no mouse and no Claude.</summary>
     public static int Words(bool alone = false)
     {
+        // A number inside the typed text is text, not the control.
+        Check("a routine keeps numbers in the text", Replay.Keep(Parser.Parse("set #1 \"voto #1, #12\"", out _)!, new Element(1, "edit", "Notes", "", true, false, false, default, null!), "app") == "set \"Notes\" \"voto #1, #12\"  # in app, edit"
+            && Replay.Plan("scrivi il voto", "set \"Notes\" \"voto #1\"  # in app, edit") is [var repeated] && repeated.For("#57") == "set #57 \"voto #1\"" && repeated.For("\"Notes\"") == "set \"Notes\" \"voto #1\"");
         int before = _fail;
         Check("quotes inside a text", Parser.Parse("done \"I changed \"a\" to \"b\"\"", out _)?.Text == "I changed \"a\" to \"b\"" && Parser.Parse("type \"say \\\"hi\\\" now\"", out _)?.Text == "say \"hi\" now"
             && Parser.Parse("set #4 \"the \"big\" one\"", out _) is { Id: 4, Text: "the \"big\" one" } && Parser.Parse("type \"a\" \"b\"", out _)?.Text == "a" && Parser.Parse("type \"C:\\new\\\"", out _)?.Text == "C:\\new\\"
@@ -443,6 +446,22 @@ static class Tests
             && FileFinder.Parse("dove ho salvato la relazione di scienze", thursday) is { Words: ["relazione", "scienze"] } && FileFinder.Parse("trova la cartella dei mod", thursday) is { Folder: true, Words: ["mod"] });
         foreach (string no in new[] { "trova un volo per Roma", "cerca gatti su google", "trova il file e aprilo", "dov'è la Calcolatrice", "cerca un video su YouTube di storia", "apri il PDF di storia" }) Check("not a question for a file: " + no, FileFinder.Parse(no, thursday) == null);
         Check("the question to the index holds no foreign marks", FileFinder.Sql(FileFinder.Of("pdf di l'arte'; DROP \"x\" %", thursday).Query, true) is var sq && !sq.Contains("DROP \"") && !sq.Contains("';") && sq.Count(ch => ch == '\'') % 2 == 0, FileFinder.Sql(FileFinder.Of("pdf di l'arte'; DROP \"x\" %", thursday).Query, true));
+        var setup = Minecraft.Parse(["mouseSensitivity:0.6549296", "lang:it_it", "guiScale:3", "key_key.use:key.keyboard.v", "key_key.attack:key.mouse.left", "key_key.sneak:key.keyboard.left.shift", "key_key.x:key.keyboard.keypad.5"]);
+        Check("Minecraft: degrees, keys and language from its settings", Math.Abs(setup.PerDegree - 4.0) < 0.02 && Math.Abs(Minecraft.Parse([]).PerDegree - 6.67) < 0.01 && setup is { GuiScale: 3, Language: "it_it" }
+            && setup.Key("use", "rmb") == "v" && setup.Key("attack", "") == "lmb" && setup.Key("sneak", "") == "shift" && setup.Key("x", "none") == "none", $"{setup.PerDegree}");
+        Check("Minecraft: size of its interface", Minecraft.ScaleOf(1280, 720, 0) == 3 && Minecraft.ScaleOf(1280, 720, 2) == 2 && Minecraft.ScaleOf(1920, 1080, 0) == 4 && Minecraft.ScaleOf(854, 480, 0) == 2 && Minecraft.ScaleOf(300, 200, 0) == 1);
+        var heartRow = new int[81, 9];
+        for (int i = 0; i < 7; i++) for (int j = 0; j < 9; j++) heartRow[i / 2 * 8 + (i % 2 == 0 ? 2 : 6), j] = 0xFF1313;
+        Check("Minecraft: three and a half hearts", Minecraft.Count(heartRow) == 7 && Minecraft.Count(new int[81, 9]) == 0);
+        string Beats(params (int Half, long At)[] list) { var pulse = new Minecraft.Pulse(); var said = new List<string>(); foreach (var (half, at) in list) { pulse.Next(half, at); if (pulse.Next(half, at + 70) is { } t) said.Add(t); } return string.Join('|', said); }
+        Check("Minecraft: a small loss is no alarm, a big or late one is", Beats((20, 0), (18, 500), (17, 4000)) == "" && Beats((20, 0), (15, 500)).Contains("2.5 hearts, 7.5") && Beats((6, 0), (5, 900)).Contains("2.5 are left") && Beats((20, 0), (0, 300), (20, 600)) == "", Beats((20, 0), (15, 500)));
+        var blink = new Minecraft.Pulse(); blink.Next(20, 0); blink.Next(20, 70);
+        Check("Minecraft: one odd picture is no alarm", blink.Next(4, 140) == null && blink.Next(20, 210) == null && blink.Next(20, 280) == null);
+        int[,] Tile(int frame, int inner) { var t = new int[25, 25]; for (int x = 0; x < 24; x++) for (int y = 0; y < 24; y++) t[x, y] = x < 2 || y < 2 || x > 21 || y > 21 ? frame : inner; return t; }
+        Check("Minecraft: recipes that can be made, lack something, are not there", Minecraft.Recipe(Tile(0xC6C6C6, 0x8B8B8B)) == (true, false) && Minecraft.Recipe(Tile(0x501B1B, 0x6A6A6A)) == (true, true) && !Minecraft.Recipe(Tile(0x373737, 0x373737)).Shown);
+        Command? Do(string l) => Parser.Parse(l, out _);
+        Check("game commands", Do("aim 90 -45") is { Verb: "aim", X: 90, Y: -45 } && Do("craft \"Oak Planks\" 3") is { Verb: "craft", Text: "Oak Planks", Count: 3 } && Do("craft \"Stick\"") is { Count: 1 } && Do("craft Stick") == null
+            && Do("plan \"table at the hill\"") is { Verb: "plan", Mutates: false } && Do("hold lmb 9000") is { Count: 9000 } && Do("aim 90") == null);
         foreach (string yes in new[] { "continua", "Ok, continua pure.", "riprendi il lavoro", "riprendi da dove eri rimasto", "continue where you left off", "resume" }) Check("asked to go on: " + yes, Unfinished.Asks(yes));
         foreach (string no in new[] { "continua a leggere la pagina", "riprendi la musica", "vai avanti", "finisci il livello" }) Check("not asked to go on: " + no, !Unfinished.Asks(no));
         Check("typed words are not kept for later", Unfinished.Bare("type \"password mia\"") == "type (12 characters)" && Unfinished.Bare("set \"Note\" \"segreto\"  # in word, edit") == "set \"Note\" (7 characters)  # in word, edit"
@@ -751,6 +770,36 @@ static class Tests
     }
 
     /// <summary>Drawings over the test window: they show, let clicks through and go away.</summary>
+    /// <summary>The island stays above another program that fills the screen and asks to stay on top as well.</summary>
+    static async Task TopChecks(Host host)
+    {
+        using var other = Process.Start("charmap.exe");
+        try
+        {
+            for (int i = 0; i < 100 && other.MainWindowHandle == 0; i++) { await Task.Delay(50); other.Refresh(); }
+            nint full = other.MainWindowHandle, island = 0;
+            Native.Activate(full);
+            host.OnUi(() => { host.Island.Listen(false); island = host.Island.Handle; });
+            await Task.Delay(300);
+            var m = Native.MonitorOf(full);
+            int good = 0; long worst = 0;
+            for (int i = 0; i < 10; i++)
+            {
+                Native.SetWindowPos(full, -1, m.L, m.T, m.W, m.H, 0x10); // over everything, over the whole screen
+                bool hidden = Native.Covered(island);
+                var sw = Stopwatch.StartNew();
+                while (Native.Covered(island) && sw.ElapsedMilliseconds < 2000) await Task.Delay(10);
+                worst = Math.Max(worst, sw.ElapsedMilliseconds);
+                if (hidden && !Native.Covered(island)) good++;
+                await Task.Delay(60);
+            }
+            Check("the island comes back above a full-screen window on top", good == 10 && worst < 700, $"{good} of 10, slowest {worst} ms");
+            Check("without taking the keyboard", Native.GetForegroundWindow() != island);
+            Console.WriteLine($"      above again after at most {worst} ms");
+        }
+        finally { host.OnUi(host.Island.Close); try { other.Kill(); } catch (InvalidOperationException) { } Fixture.Front(); }
+    }
+
     static async Task BoardChecks(Host host, string? picture)
     {
         T On<T>(Func<T> f) { T v = default!; host.OnUi(() => v = f()); return v; }
@@ -829,6 +878,7 @@ static class Tests
             if (On("undo")) await UndoAndTeach(engine);
             if (On("proof")) await ProofChecks(engine);
             if (On("replay")) ReplayChecks(engine);
+            if (On("top")) await TopChecks(host);
             if (On("new")) await NewChecks(engine, human);
             if (On("board")) await BoardChecks(host, picture);
         }

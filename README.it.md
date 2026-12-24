@@ -62,6 +62,10 @@ Altri comandi: `voice`, `block`, `unblock`, `doctor`, `mic`, `look`, `act "riga"
 - **Ingranaggio sull'isola:** apre le impostazioni. Istruzioni personali ("usa sempre Brave"), memoria, le due scorciatoie, velocità del mouse, risposte lette ad alta voce con una voce di Windows.
 - **"Cosa hai fatto?"** elenca i passi dell'ultimo compito. **"Annulla quello che hai fatto"**, o la freccia sull'isola, rimette com'era: il PC ripristina campi, caselle e cursori e chiude le finestre aperte dal compito; Claude prova il resto dentro l'app. Quello che hai cambiato tu nel frattempo resta. Ciò che è stato inviato, comprato o eliminato per sempre non torna.
 - **"Insegnami a..."** o "guidami passo passo": segna sullo schermo la prossima cosa, aspetta che tu la faccia e ti riporta sulla strada dopo un clic sbagliato. Non clicca al posto tuo, a meno che tu dica "fallo tu".
+- **Testo selezionato:** seleziona qualcosa in un'app qualsiasi, poi chiedi "spiega", "traduci" o "correggi". A Claude arriva il testo selezionato. I tuoi appunti di Windows restano com'erano.
+- **Musica e volume delle singole app:** "Spotify al 30", "alza un po' Discord", "muto il browser", "che canzone è?". Senza modello: meno di 0,2 s nelle nostre prove.
+- **"Dov'è il PDF di storia della settimana scorsa?":** trova i tuoi file per nome, contenuto, tipo e data con l'indice di Windows, e mostra i cinque migliori. "Apri il primo" lo evidenzia nella sua cartella; niente si apre da solo. Su 30 file presi a caso, chiesti con due parole del nome e il tipo, quello giusto era nei primi cinque 26 volte.
+- **"Continua"** riprende un compito interrotto da `Esc`, dal limite del piano o da un blocco, fino a un giorno dopo. Guarda a che punto era e non deve inviare, comprare o eliminare due volte.
 - "Avvisami quando finisce lo scaricamento": tiene d'occhio quella finestra e non consuma il tuo piano finché non cambia qualcosa.
 - **Ascolto continuo:** `Ctrl+Alt+V` (o il pulsante con le cuffie sull'isola) lascia acceso il microfono. Parla e basta, con una pausa dopo ogni richiesta. Resta in vista il segno "In ascolto". Lo spengono gli stessi tasti, la sua X, "basta" quando non sta lavorando, o dieci minuti senza richieste.
 - In entrambi i modi comincia mentre stai ancora parlando: con "Apri la calcolatrice e poi..." la calcolatrice si apre prima che tu finisca. I passi rischiosi aspettano la fine della frase.
@@ -81,7 +85,7 @@ Altri comandi: `voice`, `block`, `unblock`, `doctor`, `mic`, `look`, `act "riga"
 
 ## Routine
 
-- "Salva questo come *lavoro*" conserva l'ultima richiesta riuscita. "Fai *lavoro*" la ripete.
+- "Salva questo come *lavoro*" conserva l'ultima richiesta riuscita. "Fai *lavoro*" la ripete. I passi semplici li rifà il PC da solo, senza Claude (sei passi in 0,8 s, giusti 10 volte su 10 con la finestra spostata). Alla prima differenza continua Claude.
 - "Quali routine ho?" le elenca, "elimina la routine *lavoro*" la toglie. Sono file di testo in `routines`.
 - **"Guarda come faccio":** fai una cosa una volta a mano, poi di' "fatto". Elenca i passi che ha visto. "Salva come *fattura*, cambia il cliente" li conserva, "fai *fattura* per Rossi" li ripete con il nome nuovo. Mentre guarda resta un punto rosso sull'isola; lo fermano `Esc` o dieci minuti.
 - **A orario:** "Riordina i download ogni venerdì alle 18". "Quali orari ho?" e "togli l'orario di ..." li gestiscono.
@@ -125,9 +129,11 @@ Da leggere con cautela: il test l'ha fatto ed eseguito l'autore di OpusDive, che
 - `Esc` ferma tutto.
 - Prendi pure il mouse quando ti serve: Claude lo lascia subito, aspetta che mouse e tastiera siano fermi da 2,5 secondi, riguarda lo schermo e continua. Dopo due minuti rinuncia. Dentro Claude (MCP) prendere il mouse ferma tutto.
 - Chiede "Consenti" solo per: pagamenti, eliminazioni e disinstallazioni, messaggi e pubblicazioni, permessi ad app, comandi in un terminale. Vale solo un clic vero del mouse.
+- La domanda prima di un invio mostra finestra, campo e testo che parte. Se qualcosa cambia prima del tuo sì, non parte nulla. Se il testo non si può leggere, lo dice.
+- Dice "fatto" solo dopo aver riguardato, quando il PC non ha potuto confermare che un testo o un clic è arrivato.
 - App vietate (gestori di password e home banking già in elenco, più le tue con `opusdive.exe block "La mia banca"`): non vengono lette, sono nere negli screenshot e non si possono aprire né usare. Il controllo guarda nome del programma e titolo della finestra: un sito che non si nomina nel titolo può sfuggire.
 - Campi password rifiutati. L'app Claude non è controllabile, quindi non può approvare i propri permessi.
-- Registro in `build\logs` (del testo digitato resta solo la lunghezza). `logs\slow.txt` annota le risposte molto lente, solo i tempi.
+- Registro in `build\logs` (del testo digitato resta solo la lunghezza). `logs\unfinished.txt` tiene i passi di un compito interrotto per "continua", senza il testo digitato. `logs\slow.txt` annota le risposte molto lente, solo i tempi.
 - Le regole guardano nomi e tasti: riducono il rischio, non lo azzerano.
 - Il testo delle finestre lette viene inviato a Claude; gli screenshot solo quando servono. Gli arrivano anche le tue istruzioni, quello che ricorda di te e il testo dettato, se non spegni la correzione.
 - "Guarda come faccio" conserva pulsanti, scorciatoie, titoli delle finestre e il testo che resta in un campo quando lo lasci. Niente singoli tasti, niente immagini, niente da campi password o app vietate, né password rese visibili, numeri di carta o codici, per quanto li tradisce il nome del campo o il numero. I passi restano sul PC in `routines`; arrivano a Claude quando li ripeti.

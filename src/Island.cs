@@ -34,6 +34,8 @@ sealed class Island
     readonly Grid _slot = new();
     readonly Dictionary<View, FrameworkElement> _views = [];
     readonly DispatcherTimer _hide = new();
+    // Games in full screen and other windows that stay on top would cover the island: it goes back above them.
+    readonly DispatcherTimer _above = new() { Interval = TimeSpan.FromMilliseconds(200) };
     readonly ScaleTransform[] _wave = new ScaleTransform[5], _small = new ScaleTransform[5];
     readonly RotateTransform _spin = new();
     readonly TextBlock _hint, _title, _said, _step, _model, _tier, _last, _mark, _summary, _foot, _action, _reason, _asks, _hears, _live, _red;
@@ -159,6 +161,8 @@ sealed class Island
         Window.Deactivated += (_, _) => { if (Now == View.Type && !Pinned && Box.Text.Length == 0) Cancel?.Invoke(); };
         Handle = new WindowInteropHelper(Window).EnsureHandle();
         Native.SetWindowDisplayAffinity(Handle, 0x11); // left out of screenshots
+        _above.Tick += (_, _) => { if (Window.IsVisible && Now != View.Hidden && Native.Covered(Handle)) Native.Raise(Handle); };
+        Window.IsVisibleChanged += (_, _) => { if (Window.IsVisible) { Native.Raise(Handle); _above.Start(); } else _above.Stop(); };
         _hide.Tick += (_, _) => { if (_shell.IsMouseOver) return; _hide.Stop(); Close(); };
     }
 

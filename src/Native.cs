@@ -128,6 +128,8 @@ static unsafe class Native
         finally { Send([Mouse(0x4)]); }
     }
 
+    /// <summary>Moves the pointer without a click.</summary>
+    public static void Point(int x, int y) => Send([MoveTo(x, y)]);
     public static void Wheel(int x, int y, int notches) => Send([MoveTo(x, y), Mouse(0x0800, data: notches * 120)]);
 
     /// <summary>Press a chord: modifiers down in order, released in reverse even when a send fails.</summary>
@@ -359,6 +361,26 @@ static unsafe class Native
         }, 0);
         return found;
     }
+
+    /// <summary>Does a window of another program lie over this one?</summary>
+    public static bool Covered(nint h)
+    {
+        if (!GetWindowRect(h, out var me)) return false;
+        // 3: the next window above.
+        int guard = 0;
+        for (nint up = GetWindow(h, 3); up != 0 && guard++ < 2000; up = GetWindow(up, 3))
+        {
+            if (!IsWindowVisible(up) || IsIconic(up) || !GetWindowRect(up, out var r)) continue;
+            if (r.L >= me.R || r.R <= me.L || r.T >= me.B || r.B <= me.T) continue;
+            GetWindowThreadProcessId(up, out uint pid);
+            if (pid == Environment.ProcessId || DwmGetWindowAttribute(up, 14, out int cloaked, 4) == 0 && cloaked != 0) continue;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Above all other windows, also those that ask to stay on top, without taking the keyboard.</summary>
+    public static void Raise(nint h) => SetWindowPos(h, -1, 0, 0, 0, 0, 0x1 | 0x2 | 0x10);
 
     static string ReadProcessName(nint h)
     {

@@ -79,6 +79,24 @@ sealed class Engine(IHuman human)
     }
     void Hold() { _go.Reset(); _brief.Cancel(); }
 
+    // ---- danger in a game
+    string? _danger;
+    /// <summary>Called when the running moves were broken off because of a danger.</summary>
+    public Action? Alarmed { get; set; }
+    /// <summary>Something in the game went wrong: let go of the keys now. The task goes on with a new look.</summary>
+    public void Alarm(string what)
+    {
+        lock (_stopLock)
+        {
+            if (_stop.IsCancellationRequested || !_go.IsSet) return;
+            _danger = what;
+            _brief.Cancel();
+            Fresh();
+        }
+        Alarmed?.Invoke();
+    }
+    public string? TakeDanger() => Interlocked.Exchange(ref _danger, null);
+
     /// <summary>For waits and held keys: ends at a stop and also when the user starts to talk.</summary>
     CancellationToken Brief { get { lock (_stopLock) return _brief.Token; } }
 
@@ -286,7 +304,7 @@ sealed class Engine(IHuman human)
             (int X, int Y)? goal = null;
             if (c.Mover > 0 && (goal = _eye?.Aim(c.Mover)) == null) return End(false, _eye == null ? "moving things are followed in games only" : $"m{c.Mover} has stopped or is gone");
             bool buttons = c.Verb == "key" && c.Keys.Any(k => k is 1 or 2);
-            if ((buttons || c.Verb is "turn" or "snake" or "dash" or "when" or "react") && !Game) return End(false, "only for games; use click");
+            if ((buttons || c.Verb is "turn" or "aim" or "craft" or "snake" or "dash" or "when" or "react") && !Game) return End(false, "only for games; use click");
             // Name what a bare click or Enter would hit, so the safety rules see it too.
             if (target == null && c.Verb == "click") { var (hx, hy) = goal ?? Point(c.X, c.Y); target = Probe(() => AutomationElement.FromPoint(new System.Windows.Point(hx, hy))); }
             Element? judged = target ?? (c.Verb == "key" && c.Keys.Count == 1 && c.Keys[0] is (0x0D or 0x20) ? Probe(() => AutomationElement.FocusedElement) : null);
@@ -323,6 +341,7 @@ sealed class Engine(IHuman human)
                 return End(false, $"another program came to the front (\"{(Blocked.Is(front) ? "" : Native.Title(front))}\"), so nothing was typed: focus the right window first");
             if (c.Mutates) (_frontBefore, _verbBefore) = (c.Verb is "open" or "url" or "focus" || c.Verb == "key" && c.Keys.Any(k => k is 0x5B or 0x12 or 0xA4) ? 0 : front, c.Verb);
             if (c.Mutates) Mark();
+            if (Game && Minecraft.Before(c)) return End(true, "");
             if (Game && c.Mutates) (_beforeMove, _lastMove, _dull) = (Small(), c.Raw.Length > 60 ? c.Raw[..60] : c.Raw, "");
             _acting = c.Mutates && c.Verb is not ("open" or "url"); // waiting for an app is no reason to stop when the mouse moves
             if (Game && c.Verb == "key" && c.Count > IdleMs && c.Keys.Any(k => k is not (0xA0 or 0xA2 or 0xA4)) && c.Raw != _idle)
@@ -480,6 +499,9 @@ sealed class Engine(IHuman human)
                 return Cut(true) is { Length: > 0 } stop ? $"{stop}. {did}" : did;
             case "dash": return Alone(() => DashScreen.Play(c.Text, c.Kind == "play", human.Status, Brief));
             case "turn": Native.Turn(c.X, c.Y, Brief); return Cut(true);
+            case "aim": if (!Minecraft.Is(Native.Title(Native.GetForegroundWindow()))) throw new InvalidOperationException("aim knows Minecraft only: use turn"); Minecraft.Aim(c.X, c.Y, Brief); return Cut(true);
+            case "craft": return Minecraft.Craft(c.Text, c.Count, Brief);
+            case "plan": return "";
             case "scroll":
                 var (sx, sy) = t != null ? t.Center : c.HasPoint ? Point(c.X, c.Y) : WindowCenter();
                 Native.Wheel(sx, sy, c.Count);

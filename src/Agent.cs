@@ -85,9 +85,8 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
           so write one generous wait, never several in a row, and nothing after it that depends on the result. When the game stands still it is waiting for
           you: never wait then, act. When you are told that nothing changed after a click, it missed: try another place or key, not the same one again.
         - Pause a real-time game only when you must study or are in danger. Never write long waits: the player dies meanwhile.
-        - Minecraft Java: key f3+esc pauses without a menu, key esc resumes. Walk with hold w 1500 (hold ctrl+w to run, w+space to jump up),
-          look with turn (about 600 is a quarter turn at normal sensitivity: check it once), dig with hold lmb 1500, place or use with key rmb,
-          hotbar 1 to 9, inventory e. Point the crosshair at a block before digging.
+        - Minecraft Java: you are told its keys, times and the commands aim and craft as soon as it is in front. Walk with hold w 1500 (hold ctrl+w to run, w+space to jump up),
+          hotbar 1 to 9. Point the crosshair at a block before digging.
         - Play until the goal is reached or the game is over. If it is an online game that bans automated play, say so with done and do not play.
         - Teacher mode (you are told when it is on): the user wants to learn it or do it themself. You point, they act. Write exactly one line per reply:
           guide #N "Premi qui: apre le impostazioni" marks the next thing and waits until they have done it, then you get the new state. Say what to do
@@ -134,6 +133,8 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
     /// <summary>A Claude for another job than using the PC.</summary>
     public IBrain Other(Tier tier, string prompt) => newBrain(tier, prompt);
 
+    /// <summary>Starts the next session ahead of time.</summary>
+    void Spare(Tier tier) { lock (_spare) if (!_spare.TryGetValue(tier.Label, out var b) || !b.Alive) _spare[tier.Label] = newBrain(tier, Prompt); }
     IBrain Take(Tier tier) { lock (_spare) return _spare.Remove(tier.Label, out var b) && b.Alive ? b : newBrain(tier, Prompt); }
 
     // Each request gets a fresh Claude. These few lines let it understand "close it" or "again". They live in memory only.
@@ -395,7 +396,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         engine.Game = false;
         double? first = null;
         var (done, why) = Replay.Run(engine, plan, line => { first ??= sw.Elapsed.TotalMilliseconds; Unfinished.Step(line); });
-        for (int i = 0; i < done; i++) _steps.Add(plan[i] is { Name: { } n } s ? s.Line.Replace("#1", $"\"{n}\"") + $"  # in {s.Process}, {s.Role}" : plan[i].Line + (plan[i].Process.Length > 0 ? "  # in " + plan[i].Process : ""));
+        for (int i = 0; i < done; i++) _steps.Add(plan[i] is { Name: { } n } s ? s.For($"\"{n}\"") + $"  # in {s.Process}, {s.Role}" : plan[i].Line + (plan[i].Process.Length > 0 ? "  # in " + plan[i].Process : ""));
         Trace?.Invoke($"        routine: {done} of {plan.Count} steps by the PC in {sw.ElapsedMilliseconds} ms{(why.Length > 0 ? ", then: " + why : "")}");
         if (engine.Token.IsCancellationRequested) return new(false, engine.StopReason ?? Lang.T("fermato", "stopped"), 0, done, sw.Elapsed.TotalMilliseconds, first);
         if (why == "the user said no") return new(false, Lang.T("Non l'ho fatto: hai detto di no.", "Not done: you said no."), 0, done, sw.Elapsed.TotalMilliseconds, first);
@@ -438,6 +439,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
     (string Request, List<string> Steps)? _lastDone;
 
     string _asked = ""; // the request with its corrections
+    const int Chapter = 16, Guest = 8; // questions until a game starts a fresh session, and until the stronger model hands back
 
     string Past()
     {
@@ -485,6 +487,13 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         string known = $"Now: {DateTime.Now.ToString("dddd d MMMM yyyy, HH:mm", System.Globalization.CultureInfo.InvariantCulture)}.\n" + Settings.ForClaude() + Memory.ForClaude() + Past() + Notes.For(request, front) + _routine + (game ? "" : Selected.ForClaude(request));
         var brain = Take(tier);
         int trouble = 0, since = 0;
+        string plan = ""; int planned = 0; // what Claude keeps for itself in a long game, and when it wrote that
+        bool mine = false; // told about Minecraft
+        Tier? home = null; // the quick model to go back to in a game
+        using var adviser = new Strategist(newBrain);
+        string asks = "the game begins"; // why the strategist should look next
+        using var guard = game ? Minecraft.Guard(text => { engine.Alarm(text); Thread.Sleep(60); Minecraft.Freeze(); }) : null;
+        engine.Alarmed = () => { lock (_talk) _turn?.Cancel(); };
         int watched = 0; // when nobody asked to wait, Claude may watch a little longer each time
         double latency = 2500; // from question to first line, averaged: tells when to ask for the next moves
         lock (_talk) { _fixes.Clear(); _open = true; _took = false; }
@@ -507,6 +516,19 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             engine.WaitGo();
             if (engine.Token.IsCancellationRequested) return Stopped(turn - 1);
             Phase("held back while the user was busy");
+            // A long game: every question would carry all pictures so far. Start afresh with the plan, and go back to the quick model after a hard spot.
+            if (game && !live && (home != null && since >= Guest || since >= Chapter))
+            {
+                await brain.DisposeAsync();
+                brain = Take(tier = home ?? tier);
+                engine.Ui.Forget();
+                feedback.Insert(0, $"{known}User request: {request}\n\nYou are in the middle of this game; your older messages were cleared. Your plan: {(plan.Length > 0 ? plan : "none was written")}\nThe last steps:\n{string.Join('\n', history.TakeLast(15))}\n\n");
+                (home, since, trouble, planned, mine) = (null, 0, 0, 0, false);
+                asks = "a regular look";
+            }
+            if (game && since == Chapter - 5) Spare(tier);
+            if (game && since == Chapter - 3 && planned < since - 6) feedback.Append("Your older messages are cleared soon. Write plan \"what you have, where things are, what comes next\" now, in the first line.\n");
+            if (game && !mine && Minecraft.ForClaude() is { Length: > 0 } about) { feedback.Insert(0, about); mine = true; }
             engine.Human.Model(tier.Name);
             engine.Human.Status(Lang.T("Penso…", "Thinking…"));
             since++;
@@ -516,7 +538,15 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             if (game || since > 1 && engine.Ui.Last!.Elements.Count < 5) see = engine.Studied == null; // nothing to read: a picture saves a turn
             byte[]? jpeg = null;
             if (see) { var shot = engine.Screenshot(film: game); jpeg = shot.Jpeg; feedback.Append($"{engine.Motions}Screenshot attached: {shot.Width}x{shot.Height} pixels.\n{engine.Earlier}"); }
+            if (game && !engine.Token.IsCancellationRequested) Minecraft.Freeze();
             if (engine.Studied is { } film) { jpeg = film.Jpeg; feedback.Append(film.Text); engine.Studied = null; }
+            if (game && mine)
+            {
+                feedback.Append(Advice());
+                if (trouble >= 3) asks = "several moves in a row failed";
+                adviser.Ask(request, plan, history.TakeLast(25), jpeg, asks.Length > 0 ? asks : "a regular look", asks.Length > 0 ? 60_000 : 180_000);
+                asks = "";
+            }
             string message = feedback.ToString();
             feedback.Clear();
             see = false;
@@ -561,6 +591,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                         continue;
                     }
                     if (c.Verb == "done") { lock (queue) done = c.Text.Length > 0 ? c.Text : said.Length > 0 ? said : Lang.T("fatto", "done"); continue; }
+                    if (c.Verb == "plan") { lock (queue) (plan, planned) = (c.Text, since); continue; }
                     if (c.Verb == "hard") { hard = c.Text.Length > 0 ? c.Text : Lang.T("serve un modello più forte", "a stronger model is needed"); continue; }
                     engine.Human.Status(Plain.Describe(c, id => engine.Ui.Find(id)?.Name) + (game && waiting > 0 ? Lang.T($" · {waiting} in coda", $" · {waiting} queued") : ""));
                     if (c.Verb == "watch" && !game && !engine.Teaching)
@@ -605,7 +636,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                     lock (queue)
                     {
                         if (Over()) break;
-                        next = $"{feedback}Still running: {string.Join(" | ", queue.Select(q => q.Raw).Prepend(running))} (about {Left() / 1000:0.0} s left). "
+                        next = $"{feedback}{(mine ? Advice() : "")}Still running: {string.Join(" | ", queue.Select(q => q.Raw).Prepend(running))} (about {Left() / 1000:0.0} s left). "
                             + $"The attached screenshot ({shot.Width}x{shot.Height}) shows this moment, not the end. {engine.Earlier}{moving}Check that your earlier moves had the effect you wanted, then write the moves that come after the running ones.\n";
                         feedback.Clear();
                     }
@@ -624,7 +655,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                 engine.Ui.Forget();
                 feedback.Clear();
                 feedback.Append($"{known}User request: {request}\n\nAn earlier session of yours broke off. Already run:\n{Log()}\n\n");
-                (since, see) = (0, true);
+                (since, see, mine) = (0, true, false);
                 continue;
             }
             catch (Exception e) when (e is StalledException or InvalidOperationException or System.IO.IOException)
@@ -650,6 +681,13 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                 feedback.Append("The user took the mouse for a moment. Your last action may be half done and the lines after it did not run. They have let go now. "
                     + "The window in front may be another one: go back to the one you need, check what is there, keep what the user changed, then go on with the task.\n");
                 (see, trouble) = (true, 0);
+                if (!live) continue;
+            }
+            if (engine.TakeDanger() is { } danger && done == null)
+            {
+                if (history.Count > before) feedback.Append($"Run in this turn:\n{string.Join('\n', history.Skip(before))}\n");
+                feedback.Append($"{danger} Your moves were broken off and the lines after them did not run. See what does it (a monster, a fall, fire, water, hunger), get out of it or fight first, then go on with your goal.\n");
+                (see, trouble, asks) = (true, 0, danger);
                 if (!live) continue;
             }
             // Written together with the steps, "done" is a guess. Where the PC cannot confirm it, Claude looks once before the user hears it.
@@ -707,11 +745,12 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             if (!forced && tier.Level < 2 && (hard != null || trouble >= (game ? 5 : 2) || !game && !engine.Teaching && since >= (tier.Level == 0 ? 7 : 12)))
             {
                 await brain.DisposeAsync();
+                if (game) (home, mine) = (tier, false);
                 tier = Tier.All[tier.Level + 1];
                 brain = Take(tier);
                 engine.Ui.Forget();
                 feedback.Clear();
-                feedback.Append($"{known}User request: {request}\n\nA faster model started this task and handed it to you ({hard ?? "it was stuck"}). Already run:\n{Log()}\n\n");
+                feedback.Append($"{known}User request: {request}\n\nA faster model started this task and handed it to you ({hard ?? "it was stuck"}). {(plan.Length > 0 ? $"Its plan: {plan}\n" : "")}Already run:\n{Log()}\n\n");
                 (since, trouble, see) = (0, 0, true);
                 continue;
             }
@@ -722,6 +761,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             feedback.Append(skipped);
             if (count == 0 && !failed) feedback.Append("No command found. Reply with command lines only.\n");
 
+            string Advice() { string t = adviser.Take(); if (t.Length > 0) Trace?.Invoke($"        strategist: {t.Trim()}"); return t; }
             void Phase(string what)
             {
                 if (Trace != null && phase.ElapsedMilliseconds > 20) Trace($"        {what}: {phase.ElapsedMilliseconds} ms");
@@ -739,7 +779,10 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                 if (game && Parser.IsProse(line)) return;
                 if (!game && Parser.IsThought(line)) { lock (queue) skipped.Append($"Not a command, skipped: {(line.Length > 80 ? line[..80] + "…" : line)}\n"); return; }
                 // Only held keys and waits take time worth planning in.
-                int ms = Parser.Parse(line, out _) is { Verb: "key" or "wait" or "countdown", Count: > 0 } c ? c.Verb == "countdown" ? c.Count * 1000 : Math.Max(c.Count, 40) : 40;
+                int ms = Parser.Parse(line, out _) is not { } c ? 40 : c.Verb switch
+                {
+                    "countdown" => c.Count * 1000, "key" or "wait" => Math.Max(c.Count, 40), "craft" => 900 + c.Count * 400, _ => 40,
+                };
                 lock (queue) queue.Add((line, ms));
                 lines.Writer.TryWrite((line, ahead));
             }
@@ -804,13 +847,13 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
 
             string Log() => string.Join('\n', history.Where((h, i) => i >= history.Count - 40 || h.StartsWith("ok: say")));
             double Left() { lock (queue) return Math.Max(0, runsUntil - Environment.TickCount64) + queue.Sum(q => q.Ms); }
-            bool Waits() { lock (queue) return (queue.Count > 0 ? queue[^1].Raw : running).TrimStart().StartsWith("wait", StringComparison.OrdinalIgnoreCase); }
+            bool Waits() { lock (queue) return (queue.Count > 0 ? queue[^1].Raw : running).TrimStart() is var l && (l.StartsWith("wait", StringComparison.OrdinalIgnoreCase) || l.StartsWith("craft", StringComparison.OrdinalIgnoreCase)); }
             bool Over() => failed || early || see || done != null || hard != null || turnStop.IsCancellationRequested;
             void Fail(string why) { lock (queue) { failed = true; feedback.Append(why); } }
         }
         return new(false, Lang.T($"non finito dopo {maxTurns} turni", $"not finished after {maxTurns} turns"), maxTurns, steps, sw.Elapsed.TotalMilliseconds, first, tier.Label);
         }
-        finally { engine.Yielded = null; await brain.DisposeAsync(); }
+        finally { engine.Yielded = null; engine.Alarmed = null; if (game) Minecraft.Leave(engine.Token.IsCancellationRequested); await brain.DisposeAsync(); }
 
         AgentResult Stopped(int turns) => new(false, engine.StopReason ?? Lang.T("fermato", "stopped"), turns, steps, sw.Elapsed.TotalMilliseconds, first);
     }

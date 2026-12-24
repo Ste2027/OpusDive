@@ -1,6 +1,18 @@
 # Piano 0.5: più affidabile, e Minecraft
 
-Scritto il 24 dicembre 2026 dopo il confronto con due subagenti, uno su Minecraft e uno sul resto. Niente è ancora costruito. I punti sul codice sono stati controllati; le stime sono segnate come tali.
+Scritto il 24 dicembre 2026 dopo il confronto con due subagenti, uno su Minecraft e uno sul resto. I punti sul codice sono stati controllati; le stime sono segnate come tali. Approvato dall'utente lo stesso giorno.
+
+## Risultati
+
+| Passo | Stato | Misurato | Non ancora provato |
+|---|---|---|---|
+| 1. Mai "fatto" se non è sicuro | Fatto (`src/Proof.cs`) | Controlli con finestre che si infilano e testi non leggibili: superati | I 30 compiti con Claude vero e il confronto dei tempi |
+| 2. Conferme | Fatto | 12 controlli su 12: testo e finestra mostrati, bozza cambiata rifiutata | Bozze vere in Discord, WhatsApp e Gmail |
+| 6. Musica e volume | Fatto (`src/AppSound.cs`) | Dal vivo sotto 0,2 s | |
+| 7. Testo selezionato | Fatto (`src/Selected.cs`) | 15 controlli su 15 sulla finestra di prova, appunti invariati | Word, PDF e Discord |
+| 8. Routine rifatte dal PC | Fatto (`src/Replay.cs`) | 6 passi in 0,8 s; 10 su 10 con la finestra spostata | Le 5 routine in programmi veri |
+| 9. "Continua" | Fatto (`src/Unfinished.cs`) | 17 controlli su 17, con un compito interrotto a metà | 10 compiti veri con Claude |
+| 10. Trova un file | Fatto (`src/FileFinder.cs`) | 26 file su 30 nei primi cinque, 2-3 s per ricerca | Aprire la cartella con il file evidenziato |
 
 ## Ordine
 

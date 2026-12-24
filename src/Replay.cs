@@ -15,14 +15,21 @@ static partial class Replay
     /// <summary>One step as it is kept: names take the place of numbers, and the program and the kind of control are noted beside it.</summary>
     public static string Keep(Command c, Element? on, string process)
     {
-        string line = c.Id is int n ? c.Raw.Replace("#" + n, $"\"{on?.Name}\"") : c.Raw;
+        string line = c.Id is int n ? Swap(c.Raw, "#" + n, $"\"{on?.Name}\"") : c.Raw;
         return process.Length == 0 || c.Verb is "open" or "url" or "focus" or "volume" or "song" ? line : line + In + process + (on != null ? ", " + on.Role : "");
     }
 
     [GeneratedRegex(@"\?|^\s*(dimmi|dammi|leggi|cerca|trova|controlla|quant\w*|qual\w*|che|cosa|chi|quando|dove|come|riassumi|tell|read|find|check|what|which|who|when|where|how|is|are)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Question();
 
-    internal sealed record Step(string Line, string? Name, string Process, string Role);
+    /// <summary>Only the first place is the control: a "#1" further on is part of the text.</summary>
+    static string Swap(string line, string what, string with) => line.IndexOf(what, StringComparison.Ordinal) is >= 0 and var at ? line[..at] + with + line[(at + what.Length)..] : line;
+
+    internal sealed record Step(string Line, string? Name, string Process, string Role)
+    {
+        /// <summary>The line with this in place of the control.</summary>
+        public string For(string control) => Name == null ? Line : Swap(Line, "#1", control);
+    }
 
     /// <summary>The steps the PC can repeat, or null when one of them needs eyes or judgement.</summary>
     internal static List<Step>? Plan(string request, string saved)
@@ -75,12 +82,12 @@ static partial class Replay
                 if (why.Length == 0) break;
                 if (sw.ElapsedMilliseconds > (i == 0 ? 700 : Patience)) return (i, why); // before the first step nothing is on its way
             }
-            string line = on == null ? s.Line : s.Line.Replace("#1", "#" + on.Id);
+            string line = on == null ? s.Line : s.For("#" + on.Id);
             var c = Parser.Parse(line, out _)!;
             engine.Human.Status(Plain.Describe(c, _ => on?.Name) + $" · {i + 1}/{plan.Count}");
             var r = engine.Run(c);
             if (!r.Ok) return (i, r.Note);
-            passed(on == null ? line : line.Replace("#" + on.Id, $"\"{on.Name}\""));
+            passed(on == null ? line : s.For($"\"{on.Name}\""));
             if (c.Mutates && i + 1 < plan.Count) engine.Settle();
         }
         engine.Settle();

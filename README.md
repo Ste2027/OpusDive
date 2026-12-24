@@ -64,7 +64,11 @@ For voice, hold `Ctrl+Space`: the first time it asks to download the speech mode
 - `Esc` stops everything.
 - Take the mouse whenever you need it: Claude lets go at once, waits until you have left mouse and keyboard alone for 2.5 seconds, looks again and goes on. After two minutes it gives up. Inside Claude (MCP), taking the mouse is a stop.
 - `opusdive.exe autostart on|off` starts the island with Windows.
-- "Save this as *work*" keeps the last finished request as a routine. "Do *work*" repeats it. "Which routines do I have?" and "delete the routine *work*" manage them.
+- **Marked text:** mark something in any app, then ask "explain this", "translate" or "correct it". Claude gets the marked text. Your clipboard stays as it was.
+- **Music and volume of single apps:** "Spotify at 30", "Discord a bit louder", "mute the browser", "which song is this?". No model needed: under 0.2 s in our checks.
+- **"Where is last week's history PDF?":** finds your own files by name, contents, kind and time through the Windows search index, and shows the best five. "Open the first" marks it in its folder; nothing is opened by itself. For 30 random files, asked by two words of the name and the kind, the right one was among the first five 26 times.
+- **"Continue"** takes up a task that was broken off by `Esc`, the plan's limit or a crash, up to a day later. It looks at how far things got and must not send, buy or delete anything twice.
+- "Save this as *work*" keeps the last finished request as a routine. "Do *work*" repeats it. Plain steps are repeated by the PC itself, without Claude (six steps in 0.8 s, right 10 out of 10 times with the window moved). At the first difference Claude takes over. "Which routines do I have?" and "delete the routine *work*" manage them.
 - **"Watch how I do it":** do something once by hand, then say "done". It lists the steps it saw. "Save this as *invoice*, the customer changes" keeps them, and "do *invoice* for Rossi" repeats them with the new name. While it watches, a red dot stays on the island; `Esc` ends it, and so do ten minutes.
 - **"Watch a video and learn how to..., then do it":** it searches YouTube, looks through a fitting video, notes the steps in its own words, closes the tab and does the task. It sees nine pictures from beginning to end and reads the transcript, then looks closer at the parts that matter. An 8½-minute video took it 10 seconds. It waits for advertisements to end and downloads nothing.
 - **"Watch how I play":** play a round, then say "done". It compares what was on the screen just before each key, tells you which rules it understood and what it is unsure of, and keeps that for "you play". Pictures stay in memory and a few go to Claude once.
@@ -129,6 +133,8 @@ Taken from each project's own page on 22 December 2026. A dash means the page do
 
 ## Safety
 
+- A question before sending shows the window, the field and the text that goes out. If any of it changes before your yes, nothing is sent. Where the text cannot be read, it says so.
+- It says "done" only after a look when the PC could not confirm that a text or a click arrived.
 - It asks before payments, deletions, sending or publishing, app permissions and terminal commands. Only a real mouse click counts as a yes.
 - Blocked apps (password managers and home banking from the start, plus your own) are not read, are painted black in screenshots and cannot be opened or used. Matching is by program name and window title, so a site whose title does not name it can slip through.
 - It refuses password fields and cannot control the Claude app, so it cannot approve its own permissions.
@@ -137,7 +143,7 @@ Taken from each project's own page on 22 December 2026. A dash means the page do
 - "Watch how I do it" keeps the buttons, shortcuts, window titles and what stands in a field when you leave it. No single keys, no pictures, nothing from password fields or blocked apps, no passwords made visible, card numbers or codes as far as the field name or the number gives them away. The steps stay on your PC in `routines`; Claude gets them when you repeat them.
 - For the undo it remembers what stood in the fields it changed, in memory only and only for the last task. Password fields are never read.
 - Instructions, memory and settings are plain text files on your PC. Claude cannot open or change them by mouse and keyboard, so a web page cannot talk it into that.
-- `build\logs` keeps a local record. For typed text it stores only the length. `logs\slow.txt` notes unusually slow answers, times only.
+- `build\logs` keeps a local record. For typed text it stores only the length. `logs\unfinished.txt` keeps the steps of a broken off task for "continue", without typed text. `logs\slow.txt` notes unusually slow answers, times only.
 
 ## Development
 
