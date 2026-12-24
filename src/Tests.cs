@@ -356,6 +356,7 @@ static class Tests
     public static int Words(bool alone = false)
     {
         int before = _fail;
+        Check("empty cells of a spreadsheet", new[] { "B7", "B", "XFD1048576" }.All(n => Ui.EmptyCell(n, "")) && !Ui.EmptyCell("B7", "650") && !new[] { "Bozza", "b7", "7", "ABCD1", "B7 Luce", "" }.Any(n => Ui.EmptyCell(n, "")));
         // Learning by watching
         Check("asked to watch", Observe.Asks("Guarda come faccio") == "" && Observe.Asks("guarda come faccio la fattura.") == "la fattura" && Observe.Asks("Watch me do it") == "" && Observe.Asks("watch how I do an invoice") == "an invoice"
             && Observe.Asks("guarda un video") == null && Observe.Asks("guarda come sta il download") == null && Observe.Asks("impara il tedesco") == null && Observe.Asks("watch the download") == null, Observe.Asks("watch how I do an invoice") ?? "null");
@@ -1473,6 +1474,15 @@ static class Tests
             r = T($"set #{notes} \"\"", $"type #{notes} \"{lines}\"");
             typed = ((System.Windows.Automation.ValuePattern)engine.Ui.Find(notes)!.Node.GetCurrentPattern(System.Windows.Automation.ValuePattern.Pattern)).Current.Value.ReplaceLineEndings("\\n");
             Check("types twelve lines without loss", typed == lines, typed);
+            // Another window in between: the numbers keep their meaning, and its own are new ones.
+            var mine = engine.Ui.Last!.Elements.ToDictionary(e => e.Id, e => e.Name);
+            nint back = Native.GetForegroundWindow();
+            if (Native.Windows().Select(w => w.Handle).FirstOrDefault(w => w != back && !Blocked.Is(w) && Native.Title(w).Length > 0) is not 0 and var other)
+            {
+                var strange = engine.Ui.Read(other).Elements;
+                var again = engine.Ui.Read(back).Elements;
+                Check("a number never means two things", !strange.Any(e => mine.ContainsKey(e.Id)) && again.Count(e => mine.TryGetValue(e.Id, out var n) && n == e.Name) >= mine.Count - 1, $"{strange.Count} there, {again.Count} here");
+            }
             Observe.Simulated = true;
             using (var end = new CancellationTokenSource())
             {

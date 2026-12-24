@@ -41,7 +41,9 @@ sealed class Ui
         ControlType.SplitButton, ControlType.TabItem, ControlType.TreeItem, ControlType.DataItem, ControlType.Document,
     }.Select(c => c.Id)];
 
-    readonly Dictionary<string, int> _ids = [];
+    // Every window keeps its numbers, and none is given twice: after a dialog, an old #115 must not be some other thing.
+    readonly Dictionary<nint, Dictionary<string, int>> _numbers = [];
+    Dictionary<string, int> _ids = [];
     readonly object _lock = new();
     nint _window;
     int _next = 1;
@@ -90,7 +92,7 @@ sealed class Ui
 
         lock (_lock)
         {
-            if (window != _window) { _window = window; _ids.Clear(); _next = 1; _shown = []; }
+            if (window != _window) Enter(window);
             Native.GetWindowRect(window, out var frame);
             var acts = new List<Element>();
             var texts = new List<Element>();
@@ -121,7 +123,7 @@ sealed class Ui
     {
         lock (_lock)
         {
-            if (window != _window) { _window = window; _ids.Clear(); _next = 1; _shown = []; }
+            if (window != _window) Enter(window);
             return Last = new Snapshot(window, "private", "blocked", [], false, false, 0, Private: true);
         }
     }
@@ -140,6 +142,10 @@ sealed class Ui
         e = e with { Id = id };
         return seen.TryAdd(id, e) ? e : null;
     }
+
+    /// <summary>"B7" or a column head such as "B", with nothing in it.</summary>
+    internal static bool EmptyCell(string name, string value) => value is "" or "selected" && name.Length is > 0 and <= 10
+        && name.TrimStart([.. Enumerable.Range('A', 26).Select(c => (char)c)]) is var row && row.Length < name.Length && name.Length - row.Length <= 3 && row.All(char.IsAsciiDigit);
 
     Element? Convert(AutomationElement node, Native.RECT frame)
     {
@@ -165,6 +171,8 @@ sealed class Ui
         if (Get(TogglePattern.ToggleStateProperty) is ToggleState t) value = t == ToggleState.On ? "on" : t == ToggleState.Off ? "off" : "mixed";
         else if (Get(SelectionItemPattern.IsSelectedProperty) is true) value = "selected";
         string role = type.ProgrammaticName["ControlType.".Length..].ToLowerInvariant();
+        // A spreadsheet has hundreds of empty cells in view: they would push out the filled ones.
+        if (type == ControlType.DataItem && EmptyCell(name, value)) return null;
         string key = Get(AutomationElement.RuntimeIdProperty) is int[] rid ? string.Join('.', rid) : $"{role}|{name}|{box.L},{box.T}";
         if (!_ids.TryGetValue(key, out int id)) _ids[key] = id = _next++;
         return new Element(id, role, name, value, Get(AutomationElement.IsEnabledProperty) is not false, secret, !actionable, box, node);
@@ -255,4 +263,24 @@ sealed class Ui
     }
 
     public void Forget() { lock (_lock) { _shown = []; _shownTitle = ""; _below = null; } }
+
+    /// <summary>A new request: nobody knows the old numbers any more. Once they have grown long, they begin at 1 again.</summary>
+    public void Restart()
+    {
+        lock (_lock)
+        {
+            Forget();
+            if (_next < 1000) return;
+            (_ids, _window, _next, Last) = ([], 0, 1, null);
+            _numbers.Clear();
+        }
+    }
+
+    void Enter(nint window)
+    {
+        (_window, _shown) = (window, []);
+        if (_numbers.Count > 20) foreach (nint gone in _numbers.Keys.Where(w => !Native.Exists(w)).ToList()) _numbers.Remove(gone);
+        if (!_numbers.TryGetValue(window, out var ids)) _numbers[window] = ids = [];
+        _ids = ids;
+    }
 }

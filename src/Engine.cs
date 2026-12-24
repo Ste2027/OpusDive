@@ -803,7 +803,31 @@ sealed class Engine(IHuman human)
         catch (Exception e) when (e is InvalidOperationException or ElementNotAvailableException) { }
         bool has = false;
         try { has = t.Node.Current.HasKeyboardFocus; } catch (ElementNotAvailableException) { }
-        if (!has) { Native.Click(t.Center.X, t.Center.Y); Thread.Sleep(15); }
+        if (has && !Elsewhere(t)) return;
+        for (int tries = 0; tries < 2; tries++)
+        {
+            Native.Click(t.Center.X, t.Center.Y);
+            Thread.Sleep(15);
+            for (int i = 0; i < 12; i++) { if (!Elsewhere(t)) return; Thread.Sleep(25); }
+        }
+        // In a spreadsheet the letters would land in some cell.
+        throw new InvalidOperationException("this field did not take the keyboard, so nothing was typed");
+    }
+
+    /// <summary>Is another field, far from this one, certain to get what is typed now? Programs that do not say are given the benefit of the doubt.</summary>
+    static bool Elsewhere(Element t)
+    {
+        var look = Task.Run(() =>
+        {
+            try
+            {
+                if (AutomationElement.FocusedElement is not { } f || f.Current.ControlType is var k && k != ControlType.Edit && k != ControlType.DataItem && k != ControlType.Document) return false;
+                var r = f.Current.BoundingRectangle;
+                return !r.IsEmpty && (r.Right < t.Box.L || r.Left > t.Box.R || r.Bottom < t.Box.T || r.Top > t.Box.B);
+            }
+            catch (Exception e) when (e is InvalidOperationException or ElementNotAvailableException or System.Runtime.InteropServices.COMException or TimeoutException) { return false; }
+        });
+        return look.Wait(300) && look.Result;
     }
 
     string Set(Element t, string text)
