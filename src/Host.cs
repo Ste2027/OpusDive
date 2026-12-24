@@ -518,6 +518,15 @@ sealed class Host : IHuman
                         if (busy) continue; // the person has said something meanwhile
                     }
                     else waiting.Clear();
+                    if (Later.Due(now) is { } once && Free())
+                    {
+                        Later.Done(once);
+                        if (once.Remind) { System.Media.SystemSounds.Exclamation.Play(); _island.Result(true, Later.Words(once, now), ""); }
+                        else if (now - once.At <= Later.Patience) await Start(once.What, "");
+                        else _island.Ask(once.What, T($"Era per le {once.At:HH:mm}, ma il PC era spento, bloccato o in uso.", $"It was due at {once.At:HH:mm}, but the PC was off, locked or in use."),
+                            yes => { if (yes) { agent.Planned = ""; Go(once.What); } else _island.Close(); }, T("Lo faccio adesso?", "Shall I do it now?"));
+                        continue;
+                    }
                     if (!Free()) continue;
                     if (Schedule.Missed(now) is { } late && engine.Untouched < 60000)
                     {

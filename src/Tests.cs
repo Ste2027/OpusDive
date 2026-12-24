@@ -415,6 +415,31 @@ static class Tests
             ("prenota il dentista lunedì alle 9", "-"), ("scrivi a Marco che ci vediamo ogni giorno alle 9", "-"), ("imposta una sveglia ogni giorno alle 7", "-"), ("apri spotify", "-"), ("cosa danno in tv ogni sera alle 21", "-"), ("fai lavoro ogni mattina alle 25", "-"),
         };
         Check("words for a schedule", said.All(x => J(x.Item1) == x.Item2), string.Join(" / ", said.Where(x => J(x.Item1) != x.Item2).Select(x => $"{x.Item1}: {J(x.Item1)}")));
+        // Once, later
+        string Ltr(string r) => Later.Parse(r, noon) is { } j ? $"{(j.Remind ? "!" : "")}{j.What}|{j.At:dd HH:mm:ss}" : "-";
+        var once = new[]
+        {
+            ("tra dieci minuti ricordami di togliere la pizza dal forno", "!togliere la pizza dal forno|23 12:10:00"), ("ricordami tra mezz'ora di chiamare la nonna", "!chiamare la nonna|23 12:30:00"),
+            ("Ricordami di chiamare la nonna alle 3", "!chiamare la nonna|23 15:00:00"), ("ricordami alle 9 di uscire", "!uscire|23 21:00:00"), ("ricordami alle 9 di mattina di uscire", "!uscire|24 09:00:00"),
+            ("metti un timer di 5 minuti", "!|23 12:05:00"), ("timer di un minuto e 30 secondi", "!|23 12:01:30"), ("set a 20 minute timer", "!|23 12:20:00"), ("avvisami tra un'ora e mezza", "!|23 13:30:00"),
+            ("tra un minuto apri spotify", "apri spotify|23 12:01:00"), ("spegni il pc tra un'ora", "spegni il pc|23 13:00:00"), ("alle 23 spegni il pc", "spegni il pc|23 23:00:00"), ("in 10 minutes open the news", "open the news|23 12:10:00"),
+            ("remind me to call mum in an hour", "!call mum|23 13:00:00"), ("remind me in 20 minutes to stretch", "!stretch|23 12:20:00"),
+            ("tra 10 secondi apri la calcolatrice", "-"), ("scrivi a Marco arrivo tra dieci minuti", "-"), ("scrivi a Marco che arrivo tra dieci minuti", "-"), ("prenota un taxi tra un'ora", "-"), ("in un'ora scrivi il tema", "-"),
+            ("cerca un treno alle 9", "-"), ("alle 9 metti una riunione in calendario", "-"), ("apri spotify", "-"), ("ricordami che la password del wifi è sul frigo", "-"), ("quanto manca alle 9", "-"), ("fai lavoro ogni mattina alle 9", "-"),
+        };
+        Check("words for later", once.All(x => Ltr(x.Item1) == x.Item2), string.Join(" / ", once.Where(x => Ltr(x.Item1) != x.Item2).Select(x => $"{x.Item1}: {Ltr(x.Item1)}")));
+
+        // Videos
+        Check("times in a video", Video.Seconds("1:20") == 80 && Video.Seconds("80") == 80 && Video.Seconds("1:02:03") == 3723 && Video.Seconds("x") == null && Video.Clock(3723) == "1:02:03" && Video.Clock(80) == "1:20");
+        Check("moments of a video", Video.Stops(0, 90, 9) is [5, 15, .., 85]);
+        Check("what is said", Video.Spoke("1:05 Now click Insert") == (65, "Now click Insert") && Video.Spoke("1 minuto e 5 secondi Now click") == (65, "Now click") && Video.Spoke("12 seconds hello there") == (12, "hello there")
+            && Video.Spoke("5 Secondi di 8 Minuti 35 Secondi") == null && Video.Spoke("39.000 Mi piace") == null, $"{Video.Spoke("5 Secondi di 8 Minuti 35 Secondi")} {Video.Spoke("1 minuto e 5 secondi Now click")}");
+        Check("a part of what is said", Video.Cut([(0, "a"), (10, "b"), (30, "c"), (60, "d")], 0, 40) == "0:00 a b\n0:30 c");
+        Check("a long talk is cut", Video.Cut([.. Enumerable.Range(0, 900).Select(i => (i, new string('x', 60)))], 0, 900) is { Length: < 15000 } cut && cut.Contains("study "));
+        Check("study is understood", Parser.Parse("study", out _) != null && Parser.Parse("study 2:10 3:00", out _)?.Points is [130, 180] && Parser.Parse("study 3:00 2:10", out _) == null && Parser.Parse("study 2:10", out _) == null);
+        Check("a lesson from a video is wanted", new[] { "guarda un video su YouTube e impara come si fa una tabella pivot", "guardati un video e impara guardando", "watch a youtube video and learn how to fold a plane", "trova un tutorial e impara come si gioca" }.All(Video.Wanted)
+            && !new[] { "metti un video di gattini", "guarda se ci sono video nuovi", "apri youtube", "watch a video of cats", "come si fa una tabella pivot?" }.Any(Video.Wanted));
+        Check("ctrl+s saves in Office in every language", Engine.Saves([0xA2, 'S'], "EXCEL") && Engine.Saves([0xA2, 'S'], "WINWORD") && !Engine.Saves([0xA2, 'S'], "notepad") && !Engine.Saves([0xA2, 'G'], "EXCEL"));
         string home = Settings.Folder;
         Settings.Folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "opusdive-plan-" + Guid.NewGuid().ToString("N"));
         try
@@ -433,6 +458,10 @@ static class Tests
             Check("not twice around midnight", Schedule.Due(D(26, 0, 7)) == null);
             Schedule.Manage("togli l'orario di chiudi Spotify", noon);
             Check("once a day, and not on a day off", Schedule.Due(D(23, 14, 2)) == null && Schedule.Missed(D(23, 20, 0)) == null && Schedule.Due(D(24, 9, 0))?.What == "Fai lavoro" && Schedule.Due(D(24, 14, 5)) != null && Schedule.Due(D(26, 14, 5)) == null && Schedule.Due(D(26, 9, 5)) != null);
+            string timer = Later.Manage("timer di 5 minuti", noon)!; Later.Manage("tra un'ora apri spotify", noon);
+            Check("things for later are kept, due once, and removed", timer.Contains("12:05") && Later.Due(noon.AddMinutes(4)) == null && Later.Due(noon.AddMinutes(6)) is { What: "" } rang && Later.Words(rang, noon.AddMinutes(9)).Contains("12:05")
+                && Later.Manage("quali timer ho?", noon)!.Contains("spotify") && Later.Manage("annulla il timer", noon)!.Contains("timer") && Later.Due(noon.AddHours(2)) is { What: "apri spotify" } go && Gone(go), string.Join(" ", Later.All));
+            bool Gone(Later.Job j) { Later.Done(j); return Later.All.Count == 0 && Settings.Named(Later.FileName); }
             Check("a schedule is removed", Schedule.Manage("togli l'orario di lavoro", noon)!.Contains("lavoro") && Schedule.All.Count == 1 && Schedule.Manage("togli l'orario di pippo", noon)!.Contains("Non c'è") && Schedule.Manage("togli tutti gli orari", noon) != null && Schedule.All.Count == 0);
         }
         finally { if (System.IO.Directory.Exists(Settings.Folder)) System.IO.Directory.Delete(Settings.Folder, true); Settings.Folder = home; }

@@ -26,32 +26,29 @@ static partial class Schedule
         + @"ogni (giorno feriale|giorno|mattina|mattino|pomeriggio|sera|notte|weekend|fine settimana)|tutti i giorni( feriali)?|tutte le (mattine|sere)|nei giorni feriali|nei (weekend|fine settimana)|"
         + @"every (day|morning|afternoon|evening|night|weekday|weekend)|(on )?weekdays|daily)";
     const string Number = @"\d{1,2}|una|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|undici|dodici|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve";
-    const string Clock = @"(?<clock>(alle|all'|a l'|at)\s*(ore\s+)?(?<h>" + Number + @")(\s*[:.]\s*(?<m>\d{2})|\s+e\s+(?<half>mezza|mezzo|un quarto|tre quarti|\d{1,2}))?(\s*(?<part>di mattina|del mattino|di pomeriggio|del pomeriggio|di sera|della sera|a\.?m\.?|p\.?m\.?|in the morning|in the evening|in the afternoon))?|a mezzogiorno|at noon|a mezzanotte|at midnight)";
+    public const string Clock = @"(?<clock>(alle|all'|a l'|at)\s*(ore\s+)?(?<h>" + Number + @")(\s*[:.]\s*(?<m>\d{2})|\s+e\s+(?<half>mezza|mezzo|un quarto|tre quarti|\d{1,2}))?(\s*(?<part>di mattina|del mattino|di pomeriggio|del pomeriggio|di sera|della sera|a\.?m\.?|p\.?m\.?|in the morning|in the evening|in the afternoon))?|a mezzogiorno|at noon|a mezzanotte|at midnight)";
     [GeneratedRegex(@"^(" + Often + @"\s*,?\s*" + Clock + @"|" + Clock + @"\s*,?\s*(di\s+)?" + Often + @")\s*,?\s*(?<what>.+)$|^(?<what>.+?)\s*,?\s*(" + Often + @"\s*,?\s*" + Clock + @"|" + Clock + @"\s*,?\s*(di\s+)?" + Often + @")$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Words();
     // A time inside a text to write, for an alarm or in a calendar is not a time to start.
     [GeneratedRegex("[\"“”«»:]\\s|\\b(che|that|dicendo|saying|sveglia|alarm|promemoria|reminder|evento|event|appuntamento|appointment|riunione|meeting|calendario|calendar)\\b|^(perch[eé]|cosa|quando|chi|dove|come|why|what|when|who|where|how|c'è|ci sono)\\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex Told();
+    public static partial Regex Told();
     [GeneratedRegex(@"^(quali|che|elenca|elencami|mostra|mostrami|dimmi|list|show|what|which)( (gli|i|le|miei|mie|sono|my|the|are|me))* (orari|programmazioni|routine a orario|schedules?|scheduled (tasks|routines))( .*)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ListWords();
     [GeneratedRegex(@"^(togli|elimina|cancella|annulla|rimuovi|remove|delete|cancel) ((?<all>(tutti )?gli orari|all( the| my)? schedules)|(l'orario|la programmazione|the schedule)( (di|del|della|per|of|for))? (?<n>.+))$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex DropWords();
 
-    static string Plain(string s) => s.Trim().Trim('"', '«', '»', '.', '!', '?', ' ');
+    public static string Plain(string s) => s.Trim().Trim('"', '«', '»', '.', '!', '?', ' ');
 
-    static int Hour(string s) => int.TryParse(s, out int n) ? n : s.ToLowerInvariant() switch
+    public static int Hour(string s) => int.TryParse(s, out int n) ? n : s.ToLowerInvariant() switch
     {
         "una" or "one" => 1, "due" or "two" => 2, "tre" or "three" => 3, "quattro" or "four" => 4, "cinque" or "five" => 5, "sei" or "six" => 6,
         "sette" or "seven" => 7, "otto" or "eight" => 8, "nove" or "nine" => 9, "dieci" or "ten" => 10, "undici" or "eleven" => 11, "dodici" or "twelve" => 12, _ => -1,
     };
 
-    /// <summary>"Do work every weekday at 9" as a job; null for anything else.</summary>
-    public static Job? Parse(string request, DateTime now)
+    /// <summary>The time in a match of Clock.</summary>
+    public static TimeSpan? Time(Match m, string often)
     {
-        string s = Plain(request);
-        if (Words().Match(s) is not { Success: true } m || s.Length > 300) return null;
-        string what = Plain(m.Groups["what"].Value).Trim(','), often = m.Groups["often"].Value.ToLowerInvariant(), clock = m.Groups["clock"].Value.ToLowerInvariant(), part = m.Groups["part"].Value.ToLowerInvariant();
-        if (what.Length < 2 || Told().IsMatch(what)) return null;
+        string clock = m.Groups["clock"].Value.ToLowerInvariant(), part = m.Groups["part"].Value.ToLowerInvariant();
         int h, min = 0;
         if (clock is "a mezzogiorno" or "at noon") h = 12;
         else if (clock is "a mezzanotte" or "at midnight") h = 0;
@@ -64,9 +61,20 @@ static partial class Schedule
             if (late && h < 12) h += 12; else if (dawn && h == 12) h = 0;
         }
         if (h is < 0 or > 23 || min > 59) return null;
+        return new(h, min, 0);
+    }
+
+    /// <summary>"Do work every weekday at 9" as a job; null for anything else.</summary>
+    public static Job? Parse(string request, DateTime now)
+    {
+        string s = Plain(request);
+        if (Words().Match(s) is not { Success: true } m || s.Length > 300) return null;
+        string what = Plain(m.Groups["what"].Value).Trim(','), often = m.Groups["often"].Value.ToLowerInvariant();
+        if (what.Length < 2 || Told().IsMatch(what)) return null;
+        if (Time(m, often) is not { } at) return null;
         string days = m.Groups["days"].Success ? string.Concat(Enumerable.Range(0, 7).Where(i => Regex.IsMatch(m.Groups["days"].Value, $@"\b({DaysIt[i]}|{DaysEn[i]})(?!\w)", RegexOptions.IgnoreCase)).Select(i => i + 1))
             : Regex.IsMatch(often, "ferial|weekday") ? "12345" : Regex.IsMatch(often, "weekend|fine settimana") ? "67" : "1234567";
-        return new(what, days, new(h, min, 0), now);
+        return new(what, days, at, now);
     }
 
     static List<Job> Load()

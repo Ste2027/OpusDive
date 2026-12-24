@@ -111,6 +111,16 @@ static class Program
                     Console.WriteLine($"{(late ? "too late; " : "")}{(r.Done ? "ok" : "ERR")}: {r.Summary}  [{r.Model}, {r.Turns} turns, {r.Steps} steps, total {r.Ms:0} ms]");
                     return r.Done ? 0 : 1;
                 });
+            // Development: look through the video in the window of that title; the sheet goes to a file.
+            case "study" when args.Length > 2:
+                return Host.Run((_, engine) =>
+                {
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    var (text, shot) = engine.Batch([$"focus \"{args[1]}\"", $"study {string.Join(' ', args.Skip(3))}".Trim()], false);
+                    if (shot != null) System.IO.File.WriteAllBytes(args[2], shot.Jpeg);
+                    Console.WriteLine($"{sw.ElapsedMilliseconds} ms\n{text[..Math.Min(text.Length, 300)]}\n…\n{(text.IndexOf("Video \"") is >= 0 and var at ? text[at..] : "")}");
+                    return Task.FromResult(0);
+                });
             // Development: what would be done with each request of a file? Nothing runs. Second file: the window list Claude is shown.
             case "plan" when args.Length > 2:
                 {
@@ -119,7 +129,7 @@ static class Program
                     Parallel.For(0, answers.Length, new() { MaxDegreeOfParallelism = 3 }, i =>
                     {
                         string q = answers[i];
-                        string? own = Schedule.Parse(q, DateTime.Now) is { } job ? $"schedule: {job}" : Events.Parse(q, out string? why) is { } rule ? $"event: {rule}" : why != null ? $"event refused: {why}"
+                        string? own = Later.Parse(q, DateTime.Now) is { } once ? $"later: {once}" : Schedule.Parse(q, DateTime.Now) is { } job ? $"schedule: {job}" : Events.Parse(q, out string? why) is { } rule ? $"event: {rule}" : why != null ? $"event refused: {why}"
                             : Observe.Asks(q) != null ? "watch the user" : Usage.Asks(q) ? "usage" : Journal.AsksUndo(q) ? "undo" : Journal.AsksReport(q) ? "report" : Instant.Match(q) is { } now ? $"at once: {now}" : null;
                         if (own == null)
                         {

@@ -173,6 +173,12 @@ sealed class Engine(IHuman human)
         Earlier = _shot.Film ? Film.Describe(_shot.Height, small.Ago) : "";
         return _shot;
     }
+    /// <summary>In Office ctrl+s saves only in some languages: in Italian it underlines. Shift+F12 saves in all of them.</summary>
+    public static bool Saves(IReadOnlyList<ushort> keys, string app) =>
+        keys is [0xA2, 'S'] && app.ToUpperInvariant() is "EXCEL" or "WINWORD" or "POWERPNT";
+
+    /// <summary>What a look through a video brought, until Claude has got it.</summary>
+    public Video.Sheet? Studied { get; set; }
     /// <summary>The moving things in the last screenshot for a game, in words.</summary>
     public string Motions { get; private set; } = "";
     /// <summary>What stands under the last screenshot, in words.</summary>
@@ -416,6 +422,7 @@ sealed class Engine(IHuman human)
                 }
                 return "letters are missing in the field, check it";
             case "set": return Set(t!, c.Text);
+            case "key" when Saves(c.Keys, Native.ProcessName(Native.GetForegroundWindow())): Native.Chord([0xA0, 0x7B]); return "";
             case "key": if (c.Count > 1 || Game) Native.Hold(c.Keys, Math.Max(c.Count, 40), Brief); else Native.Chord(c.Keys); return Cut(c.Count > 1);
             case "snake":
                 var (p1, p2) = (Point(c.X, c.Y), Point(c.X2, c.Y2));
@@ -467,6 +474,12 @@ sealed class Engine(IHuman human)
                 if (Cut(true) is { Length: > 0 } cut) return cut;
                 throw new TimeoutException("the text did not appear within 8 s");
             case "countdown": return Countdown(c.Count);
+            case "study":
+                if (_launched) { WaitReady(); _launched = false; }
+                nint film = Native.GetForegroundWindow();
+                if (Blocked.Is(film)) throw new InvalidOperationException("refused: the user blocked this app");
+                Studied = Video.Study(film, c.Points.Count == 2 ? c.Points[0] : null, c.Points.Count == 2 ? c.Points[1] : null, human.Status, (x, y) => { Native.Click(x, y); }, Brief);
+                return "";
             case "watch": return Watch(c);
             case "draw": human.Draw(Outline(c, t)); return "";
             case "guide": return Guide(c, t);
@@ -1030,6 +1043,7 @@ sealed class Engine(IHuman human)
         var s = Read();
         sb.Append(Ui.Describe(s, full: false));
         Shot? shot = wantShot ? Screenshot() : null;
+        if (Studied is { } film) { sb.Append('\n').Append(film.Text); shot = new Shot(film.Jpeg, 0, 0, default); Studied = null; }
         sb.Append($"[act {act:0} ms, settle {settle:0} ms, read {s.Ms:0} ms]");
         _batchEnd = Environment.TickCount64;
         return (sb.ToString(), shot);

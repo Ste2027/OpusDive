@@ -28,7 +28,7 @@ sealed record Command(string Verb, string Raw)
     public string Held { get; init; } = "";
     public int Count { get; init; } = 1;
     public IReadOnlyList<ushort> Keys { get; init; } = [];
-    public bool Mutates => Verb is not ("say" or "done" or "wait" or "see" or "look" or "hard" or "note" or "remember" or "watch" or "draw" or "guide" or "when" or "countdown");
+    public bool Mutates => Verb is not ("say" or "done" or "wait" or "see" or "look" or "hard" or "note" or "remember" or "watch" or "draw" or "guide" or "when" or "countdown" or "study");
 }
 
 /// <summary>A command in words for the person watching. Typed text is not repeated.</summary>
@@ -55,6 +55,7 @@ static class Plain
             "when" => T("Preparo i riflessi", "Prepare the reflexes"),
             "react" => T("Gioco di riflessi", "Play by reflex"),
             "wait" => T("Aspetto", "Wait"),
+            "study" => T("Guardo il video", "Watch the video"),
             "countdown" => T("Conto alla rovescia: ", "Countdown: ") + c.Count + " s",
             "watch" => T("Tengo d'occhio la finestra", "Keep an eye on the window"),
             "draw" => c.Kind == "clear" ? T("Tolgo i disegni", "Wipe the drawings") : T("Indico", "Point at") + (on.Length > 0 ? on : T(" sullo schermo", " the screen")),
@@ -95,6 +96,8 @@ static class Parser
         countdown 10          count down that many seconds in big numbers on the screen (up to 3600), then go on with the next line
         watch 1800            keep an eye on the front window for up to that many seconds; you are woken when something in it changes.
                               watch 1800 X1 Y1 X2 Y2 looks only at that part of the screenshot
+        study                 look through the video in the front window: nine pictures from beginning to end, and what is said, with the times
+        study 2:10 3:00       the same for that part only; up to 45 seconds give four large pictures, to read menus and small text
         see                   get a screenshot next (only when the list is not enough)
         draw circle #N "label"  mark something on the screen for the user: circle, box, arrow (points at it) or text
         draw box X1 Y1 X2 Y2 "label"  the same with corners; an arrow goes from X1 Y1 to X2 Y2; text needs X Y; add red, green, blue or yellow
@@ -106,7 +109,7 @@ static class Parser
         done "summary"        the task is complete
         """;
 
-    static readonly HashSet<string> Verbs = ["press", "click", "type", "set", "key", "hold", "turn", "scroll", "drag", "open", "url", "focus", "wait", "countdown", "see", "look", "say", "note", "remember", "watch", "guide", "done", "hard", "snake", "dash", "draw", "when", "react"];
+    static readonly HashSet<string> Verbs = ["press", "click", "type", "set", "key", "hold", "turn", "scroll", "drag", "open", "url", "focus", "wait", "countdown", "study", "see", "look", "say", "note", "remember", "watch", "guide", "done", "hard", "snake", "dash", "draw", "when", "react"];
     static readonly HashSet<string> Extras = ["left", "right", "middle", "double", "triple", "smooth", "oval", "ctrl", "shift"];
     static readonly HashSet<string> Colors = ["red", "green", "blue", "yellow", "white", "black", "orange"];
 
@@ -271,6 +274,9 @@ static class Parser
                 return c with { Count = Math.Clamp(nums[0], 5, 14400), Points = [.. nums.Skip(1)] };
             case "wait" when text != null: return c;
             case "wait" when nums.Count == 1: return c with { Count = Math.Clamp(nums[0], 0, 10000) };
+            case "study" when a.Count == 0: return c;
+            case "study" when a.Count == 2 && Video.Seconds(a[0].Text) is int from && Video.Seconds(a[1].Text) is int to && to > from: return c with { Points = [from, to] };
+            case "study": error = "study takes nothing, or two times such as 2:10 3:00"; return null;
             case "countdown" when nums.Count == 1 && words.Count == 1 && text == null && id == null && nums[0] is >= 1 and <= 3600: return c with { Count = nums[0] };
             case "countdown": error = "countdown needs the seconds, 1 to 3600"; return null;
             case "see" or "look": return c;

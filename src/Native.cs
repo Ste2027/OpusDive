@@ -345,6 +345,8 @@ static unsafe class Native
         return found;
     }
 
+    public static void Maximize(nint h) => ShowWindow(h, 3);
+
     public static bool Activate(nint h)
     {
         if (IsIconic(h)) ShowWindow(h, 9);
