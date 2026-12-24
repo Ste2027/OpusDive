@@ -65,6 +65,10 @@ For voice, hold `Ctrl+Space`: the first time it asks to download the speech mode
 - Take the mouse whenever you need it: Claude lets go at once, waits until you have left mouse and keyboard alone for 2.5 seconds, looks again and goes on. After two minutes it gives up. Inside Claude (MCP), taking the mouse is a stop.
 - `opusdive.exe autostart on|off` starts the island with Windows.
 - "Save this as *work*" keeps the last finished request as a routine. "Do *work*" repeats it. "Which routines do I have?" and "delete the routine *work*" manage them.
+- **At a set time:** "Tidy my downloads every Friday at 6 pm". "Which schedules do I have?" and "remove the schedule ..." manage them.
+- **When something happens:** "When a PDF arrives in Downloads, move it to Study". It knows new files in a folder, an app being opened, and signing in to Windows. "Which events do I have?" lists them.
+- Both work while the island is running. They wait until you have left the PC alone, show ten seconds of warning (`Esc` skips), ask before risky steps as always, and do not start on a locked PC or above 90% of the plan's 5-hour limit. A schedule that was missed asks you first.
+- "How much have I used?" shows how much of your Claude plan is gone, for the 5 hours and the week. At 80% it says so by itself.
 - `opusdive.exe block "My Bank"` adds an app or site name that Claude can neither see nor use, `unblock` removes it, `block` alone lists them.
 - Other commands: `mic`, `look`, `act "line" ...`, `bench`, `test`.
 
@@ -78,6 +82,7 @@ For voice, hold `Ctrl+Space`: the first time it asks to download the speech mode
 - **Plays Snake by reflex:** Claude finds the board, then this PC steers by itself, without waiting for the model.
 - **Reacts by itself in fast games:** Claude writes rules ("when something comes from the right here, press space"), this PC carries them out. In small test games it pressed 10 ms after a light changed and hit 60 of 60 falling notes, 1.5 ms off on average (medians, one PC). In runners it plays round after round and finds the right timing by itself. Chrome's dinosaur game on a 280 Hz screen: 1232 points in the film above, 2122 with rules we wrote by hand.
 - **Follows moving things:** in games this PC looks at the screen 30 times a second and tells Claude what moves. Claude only says which one, the PC aims. On 25 made-up pictures with moving targets Claude hit none from the picture alone and 23 this way, just as fast (0.7 s). In a small browser game with bouncing balls, one run each: before 0 hits and 16 misses, now 6 hits and 1 miss.
+- **Keeps looking in games:** where things take a second or more to arrive, Claude steers in short looks, about one a second, and is told when each moving thing reaches the edge, also while the ground scrolls. Two small test games of a minute each, version 0.3.1 against now: hits per round 7.3 before, 0.3 now (3 rounds each); balls caught 7 of 18 before, 16.5 now (2 rounds each). It takes about three times as many replies.
 - **Remembers:** the last 6 requests for 30 minutes, in memory only. What it learns about apps and games goes to plain text files in `notes`, which stay on your PC and out of git.
 
 ## Benchmark
@@ -114,7 +119,7 @@ Taken from each project's own page on 22 December 2026. A dash means the page do
 - A decision in a game takes about 2.5 seconds. Reflex games need rules that run on the PC (`when` and `react`): that works for runners, falling notes, targets and Snake, not for games where every moment needs a new judgement.
 - Apps without UI Automation work from screenshots only, which is slower.
 - It can read its answers aloud, but there is no live two-way conversation.
-- Claude does not see video. It gets still pictures, and in games also the list of what moves. That list stays empty when the whole picture moves, as in 3D games.
+- Claude does not see video. It gets still pictures, and in games also the list of what moves. That list follows a picture that scrolls, but stays empty when the camera turns, as in 3D games.
 - With the microphone always on, it also hears other people and videos. Claude ignores what is not meant for it, but each such sentence uses a little of your plan, and its text goes to Claude. Hold `Ctrl+Space` instead when others are talking.
 - Clauses are recognized in Italian and English only. In other languages it starts when you pause.
 
@@ -138,13 +143,11 @@ node tests\mcp-smoke.mjs build\opusdive.exe   needs Italian Windows (opens "Calc
 
 ## Roadmap
 
-Done: type or talk, correct it while it works, take the mouse and let it go on afterwards, stop at any time, routines, blocked apps, continuous listening, acting while you talk, drawing on the screen, your own instructions, shortcuts, mouse speed, memory, spoken answers, dictation anywhere, correcting without a pause, watching a window, following moving things in games, a report with undo, teacher mode.
+Done: type or talk, correct it while it works, take the mouse and let it go on afterwards, stop at any time, routines, blocked apps, continuous listening, acting while you talk, drawing on the screen, your own instructions, shortcuts, mouse speed, memory, spoken answers, dictation anywhere, correcting without a pause, watching a window, following moving things in games, a report with undo, teacher mode, schedules, events, a counter of what it uses of your plan.
 
 Next, one at a time:
 
 - learning by watching you do something once
-- routines at a set time or when something happens
-- a counter of what it uses of your plan
 
 For games: more reflexes that run on the PC, with the model only setting the goal ([plan, in Italian](docs/piano-riflessi.md)). An unfinished player that learns Geometry Dash levels by trying is in `src/Dash.cs`; Claude does not use it yet.
 

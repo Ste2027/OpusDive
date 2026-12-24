@@ -83,6 +83,10 @@ Altri comandi: `voice`, `block`, `unblock`, `doctor`, `mic`, `look`, `act "riga"
 
 - "Salva questo come *lavoro*" conserva l'ultima richiesta riuscita. "Fai *lavoro*" la ripete.
 - "Quali routine ho?" le elenca, "elimina la routine *lavoro*" la toglie. Sono file di testo in `routines`.
+- **A orario:** "Riordina i download ogni venerdì alle 18". "Quali orari ho?" e "togli l'orario di ..." li gestiscono.
+- **Quando succede qualcosa:** "Quando arriva un PDF in Download, spostalo in Studio". Riconosce file nuovi in una cartella, un'app aperta e l'accesso a Windows. "Quali eventi ho?" li elenca.
+- Entrambi funzionano a isola accesa. Aspettano che tu abbia lasciato il PC, avvisano per dieci secondi (`Esc` salta), chiedono come sempre prima dei passi rischiosi e non partono a PC bloccato o sopra il 90% del limite di 5 ore. Per un orario saltato chiede prima a te.
+- "Quanto ho consumato?" mostra quanto hai usato del piano Claude, nelle 5 ore e nella settimana. All'80% avvisa da solo.
 
 ## Giochi
 
@@ -92,7 +96,8 @@ Altri comandi: `voice`, `block`, `unblock`, `doctor`, `mic`, `look`, `act "riga"
 - Snake: Claude trova il campo, poi guida il PC da solo, senza aspettare il modello.
 - Riflessi: Claude scrive le regole (`when ZONA left 90 jump space`), poi `react 240 again space` le fa eseguire al PC, partita dopo partita, cercando da solo il tempo giusto. Dinosauro di Chrome su uno schermo a 280 Hz: 1.232 punti nel video, 2.122 con regole scritte da noi a mano. Nei giochi di prova: 10 ms tra la luce e il tasto, 60 note su 60 con errore medio di 1,5 ms, bersagli cliccati in 20 ms.
 - Cose che si muovono: nei giochi il PC guarda lo schermo 30 volte al secondo e dice a Claude che cosa si muove. Claude sceglie quale, il PC prende la mira. Su 25 immagini di prova con bersagli mobili: nessuno colpito con la sola immagine, 23 così, alla stessa velocità (0,7 s). In un giochino nel browser con palle che rimbalzano, una partita per versione: prima 0 colpi e 16 mancati, ora 6 colpi e 1 mancato.
-- Claude non vede video: riceve immagini ferme e, nei giochi, l'elenco di ciò che si muove. L'elenco resta vuoto quando si muove tutta l'immagine, come nei giochi 3D.
+- Sguardi brevi: dove le cose impiegano un secondo o più ad arrivare, Claude guida da solo, circa uno sguardo al secondo, e sa tra quanto ogni cosa raggiunge il bordo, anche con lo sfondo che scorre. Due giochini di prova da un minuto, 0.3.1 contro ora: colpi per partita 7,3 prima, 0,3 ora (3 partite ciascuna); palline prese 7 su 18 prima, 16,5 ora (2 partite ciascuna). Servono circa il triplo delle risposte.
+- Claude non vede video: riceve immagini ferme e, nei giochi, l'elenco di ciò che si muove. L'elenco segue uno sfondo che scorre, ma resta vuoto quando gira la visuale, come nei giochi 3D.
 - Ogni decisione di Claude richiede circa 2,5 secondi: restano fuori i giochi in cui ogni istante chiede un giudizio nuovo.
 
 ## Perché è veloce
@@ -142,8 +147,6 @@ node tests\mcp-smoke.mjs build\opusdive.exe
 Uno alla volta:
 
 - imparare guardando come fai una cosa una volta
-- routine a orario o quando succede qualcosa
-- contatore di quanto consuma del tuo piano
 
 Per i giochi: [piano dei riflessi](docs/piano-riflessi.md). In `src/Dash.cs` c'è un giocatore di Geometry Dash che impara a tentativi, non finito: Claude non lo usa ancora.
 

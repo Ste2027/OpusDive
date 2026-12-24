@@ -1,8 +1,20 @@
 # Piano 0.4: OpusDive lavora anche quando non glielo chiedi
 
-Scritto il 23 dicembre 2026, da approvare. Stesse regole del [piano 0.2](piano-0.2.md): un passo alla volta, ognuno provato e usabile da solo.
+Scritto il 23 dicembre 2026, approvato la stessa sera. Stesse regole del [piano 0.2](piano-0.2.md): un passo alla volta, ognuno provato e usabile da solo.
 
 Decisione: i modelli restano i 5.5. Dalla 0.3.1 Sonnet fa anche le richieste semplici, perché nelle prove Haiku faceva più passaggi e a volte sbagliava.
+
+## Stato al 24 dicembre 2026
+
+I passi 1-5 sono fatti, nel ramo `0.4-lavori`. Il 6 è aperto.
+
+| Passo | Misura |
+|---|---|
+| 1. Quasi video | Quale di tre blocchi arriva ultimo: 0 su 25 con la sola immagine, 25 su 25 con la striscia (4,8 s) e 25 su 25 con le parole del PC (0,85 s). Perciò parole, e striscia solo quando il PC non riesce a seguire. Giochi di prova: colpi da 7,3 a 0,3, palline da 7 a 16,5 su 18. Occhi a turno: nella simulazione al massimo 8 punti in più al doppio del consumo, non costruiti |
+| 2. Solidità | 10.000 lettere nel Blocco note, 10.000 nel browser e 20.000 in WPF: 0 errori. La 0.3.1 sbagliava 20 testi su 20 nel nuovo Blocco note. Annulla provato in Esplora file, Blocco note, Brave e Word. 102 compiti di fila giusti |
+| 3. Contatore | Numeri uguali a quelli dell'app Claude |
+| 4. Orari | Partito da solo all'ora giusta. Corretto un blocco: il campo di testo vuoto lasciato aperto lo fermava |
+| 5. Eventi | Partito una volta per file. Un nome di file che dava ordini non è stato obbedito |
 
 ## I passi
 
