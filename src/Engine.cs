@@ -296,6 +296,9 @@ sealed class Engine(IHuman human)
             _launched = c.Verb is "open" or "url";
             _scrolled = c.Verb == "scroll";
             if (c.Mutates) Book?.After(c, target);
+            if (!Game && target != null && !target.Secret)
+                if (c.Verb is "type" or "set") { Ui.Typed.RemoveAll(t => t.Field.Id == target.Id); if (c.Text.Trim() is { Length: >= 2 and <= 60 } word && !word.Contains('\n') && Ui.Typed.Count < 20) Ui.Typed.Add((target, word)); }
+                else if (c.Verb is "press" or "click") Ui.Typed.RemoveAll(t => target.Name.StartsWith(t.Text, StringComparison.CurrentCultureIgnoreCase));
             return End(true, note);
         }
         catch (ElementNotAvailableException) { return End(false, "the element is gone"); }

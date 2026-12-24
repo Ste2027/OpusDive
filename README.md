@@ -131,7 +131,7 @@ Taken from each project's own page on 22 December 2026. A dash means the page do
 - It refuses password fields and cannot control the Claude app, so it cannot approve its own permissions.
 - These rules look at names and keys. They lower the risk, they do not remove it. Watch it while it works.
 - Audio stays on your PC. The text of the windows it reads goes to Claude, and so do screenshots when needed, your instructions, what it remembers about you, and dictated text unless you turn its clean-up off.
-- "Watch how I do it" keeps the buttons, shortcuts, window titles and what stands in a field when you leave it. No single keys, no pictures, nothing from password fields or blocked apps. The steps stay on your PC in `routines`; Claude gets them when you repeat them.
+- "Watch how I do it" keeps the buttons, shortcuts, window titles and what stands in a field when you leave it. No single keys, no pictures, nothing from password fields or blocked apps, no passwords made visible, card numbers or codes as far as the field name or the number gives them away. The steps stay on your PC in `routines`; Claude gets them when you repeat them.
 - For the undo it remembers what stood in the fields it changed, in memory only and only for the last task. Password fields are never read.
 - Instructions, memory and settings are plain text files on your PC. Claude cannot open or change them by mouse and keyboard, so a web page cannot talk it into that.
 - `build\logs` keeps a local record. For typed text it stores only the length. `logs\slow.txt` notes unusually slow answers, times only.

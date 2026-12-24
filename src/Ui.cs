@@ -232,6 +232,13 @@ sealed class Ui
     }
 
     /// <summary>Text for the model: the full list for a new window, afterwards only what changed.</summary>
+    /// <summary>Fields that got a short text in this window, and the text.</summary>
+    public List<(Element Field, string Text)> Typed { get; } = [];
+
+    /// <summary>Something new just under or beside the field that begins with the typed text.</summary>
+    internal static Element? Offered(Element field, string text, IEnumerable<Element> fresh) => fresh.Where(e => e.Id != field.Id && e.Role is not ("edit" or "document") && e.Name.Length < 120
+        && e.Name.StartsWith(text, StringComparison.CurrentCultureIgnoreCase) && e.Box.T >= field.Box.T - 8 && e.Box.T <= field.Box.B + 400 && e.Box.L >= field.Box.L - 60 && e.Box.L <= field.Box.R + 60).OrderBy(e => e.Name.Length).ThenBy(e => e.Box.T).FirstOrDefault();
+
     public string Describe(Snapshot s, bool full)
     {
         lock (_lock)
@@ -249,6 +256,10 @@ sealed class Ui
                 foreach (var kv in fresh) sb.Append(_shown.ContainsKey(kv.Key) ? "~ " : "+ ").Append(kv.Value).Append('\n');
                 if (gone.Count > 0) sb.Append("- gone: ").Append(string.Join(' ', gone.Select(g => "#" + g))).Append('\n');
             }
+            // A field that offers something to choose often counts only what was chosen: without this, "Rome" was typed and the page booked from nowhere.
+            foreach (var (field, text) in Typed)
+                if (Offered(field, text, s.Elements.Where(e => fresh.Any(f => f.Key == e.Id))) is { } offer)
+                    sb.Append($"(#{field.Id} offers a choice for what you typed: press #{offer.Id} \"{offer.Name}\" or the one that is meant; many pages take only a chosen one)\n");
             if (s.Private) sb.Append("(the user blocked this app: you can neither see nor use it. Go on in another window with open or focus, or end the task and say so)\n");
             else if (s.TimedOut) sb.Append("(this app did not answer UI Automation; write `see` for a screenshot)\n");
             else if (s.Elements.Count < 4) sb.Append("(few elements here; write `see` for a screenshot)\n");
@@ -270,6 +281,7 @@ sealed class Ui
         lock (_lock)
         {
             Forget();
+            Typed.Clear();
             if (_next < 1000) return;
             (_ids, _window, _next, Last) = ([], 0, 1, null);
             _numbers.Clear();
@@ -279,6 +291,7 @@ sealed class Ui
     void Enter(nint window)
     {
         (_window, _shown) = (window, []);
+        Typed.Clear();
         if (_numbers.Count > 20) foreach (nint gone in _numbers.Keys.Where(w => !Native.Exists(w)).ToList()) _numbers.Remove(gone);
         if (!_numbers.TryGetValue(window, out var ids)) _numbers[window] = ids = [];
         _ids = ids;

@@ -53,12 +53,13 @@ Claude lavora a turni e non riceve video. Si può solo accorciare la distanza. I
 5. **Consumi:** non parte se il piano ha superato una soglia, all'inizio 90% delle 5 ore.
 6. **Resoconto:** ogni partenza lascia l'elenco dei passi e l'annulla della 0.3.
 7. **Solo l'utente** crea orari ed eventi, con le sue parole. Il testo di una pagina o il nome di un file non può farlo, e per Claude resta un dato, mai un ordine.
+8. **Programmi arrivati da fuori** (`.exe`, `.msi`, script, collegamenti) non vengono mai aperti da un evento, nemmeno se la regola dice "aprilo".
 
 ## Regole per "guarda come faccio"
 
 - Un segno rosso resta visibile finché guarda. Si ferma con "fatto", con Esc o dopo 10 minuti.
 - Annota pulsanti premuti, app aperte e contenuto finale dei campi. Non registra i singoli tasti e non salva immagini.
-- Campi password e app vietate restano fuori.
+- Campi password e app vietate restano fuori. Fuori anche una password resa visibile, i numeri di carta e i codici: li riconosce dal nome del campo o dal numero.
 - Prima di salvare mostra i passi e chiede quali parti cambiano ogni volta, per esempio il nome del file.
 
 ## Base già pronta
@@ -67,6 +68,21 @@ Claude lavora a turni e non riceve video. Si può solo accorciare la distanza. I
 - `Routines.cs` conserva richiesta e passi in file di testo.
 - `Journal.cs` legge i campi prima e dopo. `watch` tiene d'occhio una finestra senza usare il modello.
 - L'avvio con Windows esiste già (`autostart on`): senza, le routine a orario valgono solo a isola accesa.
+
+## Prove su programmi veri (notte del 24 dicembre 2026)
+
+File e pagine erano miei, creati per la prova. Poche ripetizioni: danno un'idea, non una statistica.
+
+| Lavoro | Prima | Ora |
+|---|---|---|
+| Excel: somma di una colonna | 7,4 s | 2,7-3,6 s |
+| Excel: ordinare le righe | 11,7 s | 5,7 s |
+| Word: elenco puntato di tre voci | 16,5 s | 3,9 s |
+| Impostazioni: quale versione di Windows | 14,5 s | 4,6 s |
+| Esplora file: tre file in una cartella nuova | 34 s | 10-13 s |
+| Pagina difficile (menu, calendario, cursore, trascinamento, suggerimenti) | 2 giuste su 4 | 8 giuste su 8, circa 26 s |
+
+Cause trovate: dopo un avviso i numeri degli elementi ripartivano da 1 e indicavano altro; un pulsante di Office premuto senza mouse teneva la tastiera; in Esplora file l'elenco dopo "incolla" era letto troppo presto; un suggerimento sotto un campo non veniva scelto.
 
 ## 0.5: comandi dal telefono
 
