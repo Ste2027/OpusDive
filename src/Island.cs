@@ -313,8 +313,9 @@ sealed class Island
     public string Shown => Now switch { View.Listen => _hears.Text, View.Work => $"{_title.Text} | {_step.Text}", View.Result => _summary.Text, _ => "" };
 
     /// <summary>`offers`: which buttons make sense for the last task, its report and its undo.</summary>
-    public void Result(bool ok, string summary, string foot, (bool Report, bool Undo) offers = default)
+    public void Result(bool ok, string summary, string foot, (bool Report, bool Undo) offers = default, bool stay = false)
     {
+        _pinned = stay ? Environment.TickCount64 : 0;
         _report.Visibility = offers.Report ? Visibility.Visible : Visibility.Collapsed;
         _undo.Visibility = offers.Undo ? Visibility.Visible : Visibility.Collapsed;
         _mark.Text = ok ? OkIcon : CloseIcon; _mark.Foreground = ok ? Good : Bad;
@@ -323,9 +324,13 @@ sealed class Island
         _title.Text = _said.Text = "";
         Show(View.Result);
         // Time to read it: the pointer on the island stops the clock.
-        _hide.Interval = TimeSpan.FromMilliseconds(Math.Clamp(5000 + summary.Length * 60, 6000, 40000));
+        _hide.Interval = stay ? TimeSpan.FromMinutes(30) : TimeSpan.FromMilliseconds(Math.Clamp(5000 + summary.Length * 60, 6000, 40000));
         _hide.Start();
     }
+
+    long _pinned;
+    /// <summary>A reminder is on show that the person may not have seen yet: nothing else takes its place for two minutes.</summary>
+    public bool Reminding => Now == View.Result && _pinned > 0 && Environment.TickCount64 - _pinned < 120000;
 
     /// <summary>Change the small line below a result.</summary>
     public void Foot(string text) { _foot.Text = text; Fold(_foot); Fit(false); }

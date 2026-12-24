@@ -503,7 +503,7 @@ sealed class Host : IHuman
             bool own = false; // the last task came from an event: what is new now is its doing
             if (quiet) foreach (var r in Events.All.Where(r => r.Kind == "signin")) waiting.Enqueue((r, [], DateTime.Now));
             // An empty text field that nobody has touched for a minute is only a field left open.
-            bool Free() => !busy && mic == null && !_catch && (_island.Now is Island.View.Hidden or Island.View.Open or Island.View.Result
+            bool Free() => !busy && !_island.Reminding && mic == null && !_catch && (_island.Now is Island.View.Hidden or Island.View.Open or Island.View.Result
                 || _island.Now == Island.View.Type && _island.Box.Text.Length == 0 && engine.Untouched >= 60000);
             while (true)
             {
@@ -523,7 +523,11 @@ sealed class Host : IHuman
                     if (Later.Due(now) is { } once && Free())
                     {
                         Later.Done(once);
-                        if (once.Remind) { System.Media.SystemSounds.Exclamation.Play(); _island.Result(true, Later.Words(once, now), ""); }
+                        if (once.Remind) 
+                        {
+                            _island.Result(true, Later.Words(once, now), T("Resta qui finché non lo chiudi", "Stays here until you close it"), stay: true);
+                            for (int i = 0; i < 3 && _island.Reminding; i++) { System.Media.SystemSounds.Exclamation.Play(); await Task.Delay(1200); }
+                        }
                         else if (now - once.At <= Later.Patience) await Start(once.What, "", Later.Shutdown(once.What));
                         else _island.Ask(once.What, T($"Era per le {once.At:HH:mm}, ma il PC era spento, bloccato o in uso.", $"It was due at {once.At:HH:mm}, but the PC was off, locked or in use."),
                             yes => { if (yes) { agent.Planned = ""; Go(once.What); } else _island.Close(); }, T("Lo faccio adesso?", "Shall I do it now?"));
