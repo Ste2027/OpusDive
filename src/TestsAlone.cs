@@ -281,6 +281,18 @@ static partial class Tests
             ("no json", (await Call("POST", "/do", "xx")).Status),
             ("an unknown path", (await Call("GET", "/../opusdive-settings.json")).Status),
         };
+        string why = "";
+        async Task<bool> Halves()
+        {
+            using var c = new System.Net.Sockets.TcpClient("127.0.0.1", server.Port); var s = c.GetStream();
+            await s.WriteAsync(System.Text.Encoding.ASCII.GetBytes("POST /do HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 20000\r\n\r\n")); await Task.Delay(30);
+            await s.WriteAsync(new byte[20000]); await Task.Delay(30);
+            var got = new byte[200]; int k = await s.ReadAsync(got);
+            why = System.Text.Encoding.ASCII.GetString(got, 0, k); return why.Contains(" 413 ");
+        }
+        int answered = 0;
+        for (int i = 0; i < 10; i++) try { answered += (await Task.WhenAll(Halves(), Halves(), Halves(), Halves())).Count(x => x); } catch (IOException e) { why = e.Message; }
+        Check("a refusal arrives also when the text is still on its way", answered == 40, $"{answered} of 40 {why}");
         await Call("GET", "/state", nonce: "the-same-number-1");
         bad.Add(("the same request twice", (await Call("GET", "/state", nonce: "the-same-number-1")).Status));
         Check("everything else is refused", bad.All(b => b.Status is >= 400 and < 500) && launched == "" && asked.Count == 0, string.Join(", ", bad));

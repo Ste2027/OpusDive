@@ -155,13 +155,22 @@ sealed class PhoneServer : IDisposable
                 if (Interlocked.Increment(ref _open) > MostOpen) { Interlocked.Decrement(ref _open); c.Dispose(); continue; }
                 _ = Task.Run(async () =>
                 {
-                    try { using (c) await One(c.GetStream()); }
+                    try { using (c) { var s = c.GetStream(); await One(s); await Over(c, s); } }
                     catch (Exception e) when (e is IOException or SocketException or OperationCanceledException or ObjectDisposedException) { }
                     finally { Interlocked.Decrement(ref _open); }
                 });
             }
         }
         catch (Exception e) when (e is OperationCanceledException or SocketException or ObjectDisposedException) { }
+    }
+
+    /// <summary>Take in what is still on its way before closing: Windows throws away an answer when something was left unread.</summary>
+    static async Task Over(TcpClient c, NetworkStream s)
+    {
+        c.Client.Shutdown(SocketShutdown.Send);
+        using var limit = new CancellationTokenSource(500);
+        var rest = new byte[8192];
+        for (int all = 0; all < 1 << 18;) { int n = await s.ReadAsync(rest, limit.Token); if (n == 0) return; all += n; }
     }
 
     static bool Local(string host) => Regex.IsMatch(host, @"^(127\.0\.0\.1|localhost)(:\d+)?$|^[a-z0-9-]+(\.[a-z0-9-]+)+\.ts\.net$", RegexOptions.IgnoreCase);
