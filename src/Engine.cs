@@ -14,6 +14,8 @@ interface IHuman
     void Status(string text);
     void Say(string text);
     void Draw(Sketch s) { }
+    /// <summary>The user is being watched: the red sign.</summary>
+    void Watching(bool on) { }
     /// <summary>Name of the model at work.</summary>
     void Model(string name) { }
 }

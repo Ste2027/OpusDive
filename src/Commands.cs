@@ -131,6 +131,9 @@ static class Parser
 
     static readonly Dictionary<string, ushort> Vk = MakeKeys();
 
+    /// <summary>The name of a key, as it is written in a command.</summary>
+    public static string NameOf(ushort vk) => Vk.FirstOrDefault(k => k.Value == vk).Key ?? $"0x{vk:X2}";
+
     static Dictionary<string, ushort> MakeKeys()
     {
         var k = new Dictionary<string, ushort>(StringComparer.OrdinalIgnoreCase)

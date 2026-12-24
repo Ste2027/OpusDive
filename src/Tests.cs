@@ -356,6 +356,22 @@ static class Tests
     public static int Words(bool alone = false)
     {
         int before = _fail;
+        // Learning by watching
+        Check("asked to watch", Observe.Asks("Guarda come faccio") == "" && Observe.Asks("guarda come faccio la fattura.") == "la fattura" && Observe.Asks("Watch me do it") == "" && Observe.Asks("watch how I do an invoice") == "an invoice"
+            && Observe.Asks("guarda un video") == null && Observe.Asks("guarda come sta il download") == null && Observe.Asks("impara il tedesco") == null && Observe.Asks("watch the download") == null, Observe.Asks("watch how I do an invoice") ?? "null");
+        Check("the end of watching", new[] { "Fatto!", "ho finito", "Done.", "ok fatto", "I'm done" }.All(Observe.Over) && !new[] { "ho fatto un errore", "fatto male", "done with the first part" }.Any(Observe.Over));
+        Check("what changes each time", Observe.Vary("salva come fattura, cambia il cliente") == ("salva come fattura", "il cliente") && Observe.Vary("save this as invoice, the customer changes") == ("save this as invoice", "the customer")
+            && Observe.Vary("salva come fattura") == ("salva come fattura", null), Observe.Vary("save this as invoice, the customer changes").ToString());
+        string kept = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "opusdive-test-" + Guid.NewGuid().ToString("N")), folder = Routines.Folder;
+        Routines.Folder = kept;
+        try
+        {
+            Routines.Save("fattura prova", "Fai come ti ho mostrato.", Observe.Keep(["press button \"Nuovo\""], "il cliente"));
+            Routines.Save("backup", "salva tutto", ["key ctrl+s"]);
+            Check("a routine that was shown takes what changes", Routines.Find("fai fattura prova per Rossi") is { } f && f.Request.EndsWith("This time: per Rossi") && Observe.Shown(f.Steps) && f.Steps.Contains("# changes each time: il cliente") && f.Steps.Contains("Nuovo")
+                && Routines.Find("fai fattura prova") is { Request: "Fai come ti ho mostrato." } && Routines.Find("fai backup per Rossi") == null && Routines.Find("fai backup") != null);
+        }
+        finally { Routines.Folder = folder; System.IO.Directory.Delete(kept, true); }
         // How much of the plan is used
         Check("asked for the usage", Usage.Asks("Quanto ho consumato?") && Usage.Asks("quanto mi resta del piano") && Usage.Asks("How much of my plan have I used?") && Usage.Asks("consumi")
             && !Usage.Asks("quanto ho speso su amazon") && !Usage.Asks("apri i consumi della batteria") && !Usage.Asks("quanto ho usato il telefono"));
@@ -898,6 +914,8 @@ static class Tests
         ui(() => { var w = SettingsWindow.Show(); w.Fill(Lang.T("Usa sempre Brave.\nRispondi in due righe.", "Always use Brave.\nAnswer in two lines."), Pace.Medium); w.Recall(Lang.T("Uso sempre Brave\nLa playlist per lavorare è Studio", "I always use Brave\nMy playlist for work is Studio"), true); });
         await Task.Delay(400);
         ui(() => { var w = SettingsWindow.Show(); w.Picture(System.IO.Path.Combine(folder, "13-impostazioni.png")); w.Close(); });
+        await Shot("16-guardo", () => { island.Close(); island.Begin(Lang.T("Guarda come faccio la fattura", "Watch how I do the invoice")); island.Red = true; island.Step(Lang.T("Ti guardo: 4 passi. Di' «fatto» o premi Esc", "Watching: 4 steps. Say \"done\" or press Esc")); });
+        ui(() => island.Red = false);
         await Shot("11-scrivi-dopo", () => { island.Box.Text = ""; island.Type(); });
         return 0;
     }
@@ -1455,6 +1473,26 @@ static class Tests
             r = T($"set #{notes} \"\"", $"type #{notes} \"{lines}\"");
             typed = ((System.Windows.Automation.ValuePattern)engine.Ui.Find(notes)!.Node.GetCurrentPattern(System.Windows.Automation.ValuePattern.Pattern)).Current.Value.ReplaceLineEndings("\\n");
             Check("types twelve lines without loss", typed == lines, typed);
+            Observe.Simulated = true;
+            using (var end = new CancellationTokenSource())
+            {
+                var eye = new Observe();
+                var watching = Task.Run(() => eye.Run(() => null, _ => { }, end.Token));
+                for (int i = 0; i < 100 && Observe.Now == null; i++) Thread.Sleep(10);
+                int alpha = Id(full, "Alpha"), hidden = Id(full, "Secret"), option = Id(full, "Option");
+                void Do(params string[] l) { T(l); Thread.Sleep(700); }
+                Do($"click #{alpha}"); Do($"click #{notes}"); Do("key ctrl+a", "type \"latte e pane\""); Do($"click #{option}"); Do($"click #{hidden}");
+                Native.Type("geheim77"); Thread.Sleep(500);
+                Do($"click #{alpha}");
+                end.Cancel();
+                watching.Wait(3000);
+                string shown = string.Join('\n', eye.Lines);
+                Check("watching keeps buttons, texts and boxes", shown.Contains("press button \"Alpha\"") && shown.Contains("set edit \"Notes\" \"latte e pane\"") && shown.Contains("press checkbox \"Option\"  # it is on afterwards")
+                    && shown.IndexOf("Notes") < shown.IndexOf("Option") && Observe.Now == null, shown);
+                Check("watching leaves passwords out", !shown.Contains("geheim") && !string.Join(' ', eye.Said).Contains("geheim") && shown.Contains("typed a password"), shown);
+                Do($"click #{option}");
+            }
+            Observe.Simulated = false;
             r = T($"set #{notes} \"abcXdefgh\"", $"press #{notes}", "key end", "type \"ijklmnopq\"");
             Check("a right text raises no alarm", !r.Contains("check the field"), r);
             r = T($"press #{Id(full, "Locked")}");
@@ -1547,6 +1585,19 @@ static class Tests
                 Check("a blocked window is not read", r.Contains("blocked this app") && !r.Contains("Add one") && !r.Contains(Fixture.Title), r);
                 r = T("key a");
                 Check("a blocked window gets no keys", r.Contains("refused"), r);
+                Observe.Simulated = true;
+                using (var end = new CancellationTokenSource())
+                {
+                    var eye = new Observe();
+                    var watching = Task.Run(() => eye.Run(() => null, _ => { }, end.Token));
+                    for (int i = 0; i < 100 && Observe.Now == null; i++) Thread.Sleep(10);
+                    Fixture.Front();
+                    Native.GetWindowRect(Native.GetForegroundWindow(), out var spot);
+                    Native.Click((spot.L + spot.R) / 2, spot.T + 90); Native.Type("geheim77"); Thread.Sleep(900);
+                    end.Cancel(); watching.Wait(3000);
+                    Check("watching leaves blocked apps out", eye.Count == 0, string.Join('\n', eye.Lines));
+                }
+                Observe.Simulated = false;
                 Fixture.Front();
                 var dark = engine.Screenshot();
                 Native.GetWindowRect(Native.GetForegroundWindow(), out var where);

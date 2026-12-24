@@ -236,10 +236,13 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         engine.Said = () => _asked;
         if (Memory.Manage(request, all => { engine.Reset(); return engine.Human.Confirm(all, Lang.T("Dimentico tutto questo. Non si può annullare.", "All of this will be forgotten. It cannot be undone."), engine.Token); }) is { } known)
             return new(known.Ok, known.Text, 0, 0, 0, null);
-        if (Routines.SaveAs(request) is { } name)
+        if (Observe.Asks(request) is { } what && !byItself) return Watch(request, what);
+        bool shown = _lastDone is { } newest && newest.Steps is [var top, ..] && Observe.Shown(top);
+        (string save, string? changes) = shown ? Observe.Vary(request) : (request, null);
+        if (Routines.SaveAs(save) is { } name)
         {
             if (_lastDone is not { } last) return new(false, Lang.T("Non c'è ancora una richiesta riuscita da salvare.", "There is no finished request to save yet."), 0, 0, 0, null);
-            Routines.Save(name, last.Request, last.Steps);
+            Routines.Save(name, last.Request, shown ? Observe.Keep(last.Steps, changes) : last.Steps);
             return new(true, Lang.T($"Routine «{name}» salvata. Per ripeterla di': «fai {name}».", $"Saved as routine \"{name}\". To repeat it, say: \"do {name}\"."), 0, 0, 0, null);
         }
         Offers = default;
@@ -264,10 +267,11 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         }
         if (Journal.AsksUndo(request)) return await Undo(request, maxTurns);
         _routine = "";
-        if (Routines.Find(request) is { } saved)
+        if ((Routines.Find(request) ?? (shown && Observe.Again(request) ? (_lastDone!.Value.Request, string.Join('\n', _lastDone.Value.Steps)) : null)) is { } saved)
         {
             request = saved.Request;
-            if (saved.Steps.Length > 0) _routine = $"The user saved this request as a routine. Steps that worked last time; names replace element numbers, positions may have changed. Repeat them in as few replies as you can:\n{saved.Steps}\n\n";
+            if (Observe.Shown(saved.Steps)) _routine = $"{Observe.Rule}Steps:\n{saved.Steps}\n\n";
+            else if (saved.Steps.Length > 0) _routine = $"The user saved this request as a routine. Steps that worked last time; names replace element numbers, positions may have changed. Repeat them in as few replies as you can:\n{saved.Steps}\n\n";
         }
         if (byItself) _routine += "This started by itself, as the user has set it up. They may be away: do not ask them anything, and leave alone what is not part of it.\n" + reason + "\n";
         _steps.Clear();
@@ -291,6 +295,25 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         _past.Add((DateTime.Now, Cut(request, 300), $"{(r.Done ? "done" : "not done")}: {Cut(r.Summary, 500)} (window: {Cut(Blocked.TitleOf(Native.GetForegroundWindow()), 80)})"));
         if (_past.Count > 6) _past.RemoveAt(0);
         return r;
+    }
+
+    /// <summary>The user shows something once. It ends with "done", Esc or after ten minutes; then they decide whether to keep it.</summary>
+    AgentResult Watch(string request, string what)
+    {
+        engine.Reset();
+        if (OpenMic && !engine.Human.Confirm(request, Lang.T("Guarderò pulsanti, finestre e testi dei campi finché non dici «fatto».", "I will watch buttons, windows and the text of fields until you say \"done\"."), engine.Token))
+            return new(true, Lang.T("Non ho guardato niente.", "I did not watch anything."), 0, 0, 0, null);
+        var eye = new Observe();
+        lock (_talk) { _fixes.Clear(); _open = true; }
+        engine.Human.Watching(true);
+        try { eye.Run(() => Fixes(last: false), engine.Human.Status, engine.Token); }
+        finally { engine.Human.Watching(false); lock (_talk) { _open = false; _fixes.Clear(); } }
+        if (eye.Count == 0) return new(false, Lang.T("Non ho visto nessun passo.", "I saw no steps."), 0, 0, 0, null);
+        _lastDone = (what.Length > 0 ? Lang.T($"Fai come ti ho mostrato: {what}.", $"Do it as I showed you: {what}.") : Lang.T("Fai come ti ho mostrato.", "Do it as I showed you."), Observe.Keep(eye.Lines, null));
+        var said = eye.Said;
+        return new(true, string.Join('\n', said.Take(15).Select((s, i) => $"{i + 1}. {s}")) + (said.Count > 15 ? $"\n… +{said.Count - 15}" : "") + "\n"
+            + Lang.T("Per tenerlo: «salva come …». Se qualcosa cambia ogni volta: «salva come fattura, cambia il cliente». Per provare subito: «ora fallo tu».",
+                "To keep it: \"save this as …\". If something changes each time: \"save this as invoice, the customer changes\". To try it now: \"now you do it\"."), 0, 0, 0, null);
     }
 
     Journal? _book; // the last task that did something

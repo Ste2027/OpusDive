@@ -139,6 +139,7 @@ sealed class Host : IHuman
         {
             var k = Marshal.PtrToStructure<Native.KBDLL>(l);
             if ((k.flags & 0x10) == 0) _engine?.Touch();
+            if (Observe.Now is { } eye && ((k.flags & 0x10) == 0 || Observe.Simulated) && !_catch && !_keys.Holds(k.vk) && !_write.Holds(k.vk)) eye.Key(k.vk);
             if ((k.flags & 0x10) == 0 && k.vk != 0x1B && Catch(k.vk, k.scan, true)) return 1;
             // Bit 0x10 marks injected keys: only a real key press may stop or take over.
             if ((k.flags & 0x10) == 0 && k.vk == 0x1B)
@@ -160,6 +161,8 @@ sealed class Host : IHuman
     nint OnMouse(int code, nint w, nint l)
     {
         if (code >= 0 && (Marshal.PtrToStructure<Native.MSLL>(l).flags & 1) == 0) _engine?.Touch();
+        if (code >= 0 && w is 0x201 or 0x202 or 0x204 && Observe.Now is { } eye && Marshal.PtrToStructure<Native.MSLL>(l) is var seen && ((seen.flags & 1) == 0 || Observe.Simulated))
+            eye.Mouse(w == 0x201 ? 'l' : w == 0x202 ? 'u' : 'r', seen.pt.X, seen.pt.Y);
         if (code >= 0 && w == 0x200)
         {
             var m = Marshal.PtrToStructure<Native.MSLL>(l);
@@ -202,6 +205,8 @@ sealed class Host : IHuman
         if (text.Length > 0) _island.Step(text);
         else if (!_panel) _island.Close(); // the panel shows a result instead
     });
+
+    public void Watching(bool on) => Ui(() => _island.Red = on);
 
     public void Model(string name) => Ui(() => _island.Model(name));
 

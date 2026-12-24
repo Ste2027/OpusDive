@@ -36,7 +36,7 @@ sealed class Island
     readonly DispatcherTimer _hide = new();
     readonly ScaleTransform[] _wave = new ScaleTransform[5], _small = new ScaleTransform[5];
     readonly RotateTransform _spin = new();
-    readonly TextBlock _hint, _title, _said, _step, _model, _tier, _last, _mark, _summary, _foot, _action, _reason, _asks, _hears, _live;
+    readonly TextBlock _hint, _title, _said, _step, _model, _tier, _last, _mark, _summary, _foot, _action, _reason, _asks, _hears, _live, _red;
     readonly TextBlock _ghost;
     readonly Button _halt, _allow, _copy, _report, _undo;
     Action<bool>? _answer;
@@ -118,7 +118,9 @@ sealed class Island
         // The host sees real clicks on this button through its mouse hook; the shape itself lets clicks through here.
         _halt = Icon(StopIcon, T("Ferma (Esc)", "Stop (Esc)"), () => { });
         _halt.Margin = new Thickness(8, 0, 0, 0);
-        var work = Column(Row(_live, _title), Scroll(_said, 160), Row(Spinner(), _step, Right(_model))); work.Margin = new Thickness(0, 6, 0, 7);
+        _red = Text(13, Solid(0xFF, 0x3B, 0x30), "●"); _red.Margin = new Thickness(0, 0, 8, 6); _red.Visibility = Visibility.Collapsed;
+        AutomationProperties.SetName(_red, T("Ti sto guardando", "Watching you"));
+        var work = Column(Row(_red, _live, _title), Scroll(_said, 160), Row(Spinner(), _step, Right(_model))); work.Margin = new Thickness(0, 6, 0, 7);
         Add(View.Work, 400, Row(work, Right(_halt)));
 
         // Result
@@ -211,6 +213,9 @@ sealed class Island
     public bool Live { get => _live.Visibility == Visibility.Visible; set => _live.Visibility = value ? Visibility.Visible : Visibility.Collapsed; }
 
     /// <summary>Loudness 0..1, about every 50 ms. The middle bars move most.</summary>
+    /// <summary>The red sign: the user is being watched.</summary>
+    public bool Red { get => _red.Visibility == Visibility.Visible; set => _red.Visibility = value ? Visibility.Visible : Visibility.Collapsed; }
+
     public void Level(float loud)
     {
         _level = Math.Max(Math.Min(1, (float)Math.Sqrt(loud) * 2.6f), _level * 0.7f);

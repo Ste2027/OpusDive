@@ -83,6 +83,7 @@ Altri comandi: `voice`, `block`, `unblock`, `doctor`, `mic`, `look`, `act "riga"
 
 - "Salva questo come *lavoro*" conserva l'ultima richiesta riuscita. "Fai *lavoro*" la ripete.
 - "Quali routine ho?" le elenca, "elimina la routine *lavoro*" la toglie. Sono file di testo in `routines`.
+- **"Guarda come faccio":** fai una cosa una volta a mano, poi di' "fatto". Elenca i passi che ha visto. "Salva come *fattura*, cambia il cliente" li conserva, "fai *fattura* per Rossi" li ripete con il nome nuovo. Mentre guarda resta un punto rosso sull'isola; lo fermano `Esc` o dieci minuti.
 - **A orario:** "Riordina i download ogni venerdì alle 18". "Quali orari ho?" e "togli l'orario di ..." li gestiscono.
 - **Quando succede qualcosa:** "Quando arriva un PDF in Download, spostalo in Studio". Riconosce file nuovi in una cartella, un'app aperta e l'accesso a Windows. "Quali eventi ho?" li elenca.
 - Entrambi funzionano a isola accesa. Aspettano che tu abbia lasciato il PC, avvisano per dieci secondi (`Esc` salta), chiedono come sempre prima dei passi rischiosi e non partono a PC bloccato o sopra il 90% del limite di 5 ore. Per un orario saltato chiede prima a te.
@@ -129,6 +130,7 @@ Da leggere con cautela: il test l'ha fatto ed eseguito l'autore di OpusDive, che
 - Registro in `build\logs` (del testo digitato resta solo la lunghezza). `logs\slow.txt` annota le risposte molto lente, solo i tempi.
 - Le regole guardano nomi e tasti: riducono il rischio, non lo azzerano.
 - Il testo delle finestre lette viene inviato a Claude; gli screenshot solo quando servono. Gli arrivano anche le tue istruzioni, quello che ricorda di te e il testo dettato, se non spegni la correzione.
+- "Guarda come faccio" conserva pulsanti, scorciatoie, titoli delle finestre e il testo che resta in un campo quando lo lasci. Niente singoli tasti, niente immagini, niente da campi password o app vietate. I passi restano sul PC in `routines`; arrivano a Claude quando li ripeti.
 - Per l'annulla ricorda che cosa c'era nei campi che ha cambiato: solo in memoria e solo per l'ultimo compito. I campi password non vengono mai letti.
 - Istruzioni, memoria e impostazioni sono file di testo sul PC. Claude non può aprirli né cambiarli con mouse e tastiera: una pagina web non può convincerlo a farlo.
 
@@ -144,9 +146,7 @@ node tests\mcp-smoke.mjs build\opusdive.exe
 
 ## Prossimi passi
 
-Uno alla volta:
-
-- imparare guardando come fai una cosa una volta
+- richieste dal telefono, quando si potrà fare in modo sicuro
 
 Per i giochi: [piano dei riflessi](docs/piano-riflessi.md). In `src/Dash.cs` c'è un giocatore di Geometry Dash che impara a tentativi, non finito: Claude non lo usa ancora.
 

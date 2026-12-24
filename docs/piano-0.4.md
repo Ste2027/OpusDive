@@ -6,7 +6,7 @@ Decisione: i modelli restano i 5.5. Dalla 0.3.1 Sonnet fa anche le richieste sem
 
 ## Stato al 24 dicembre 2026
 
-I passi 1-5 sono fatti, nel ramo `0.4-lavori`. Il 6 è aperto.
+I passi 1-6 sono fatti, nel ramo `0.4-lavori`. Del 6 mancano le regole per i giochi.
 
 | Passo | Misura |
 |---|---|
@@ -15,6 +15,7 @@ I passi 1-5 sono fatti, nel ramo `0.4-lavori`. Il 6 è aperto.
 | 3. Contatore | Numeri uguali a quelli dell'app Claude |
 | 4. Orari | Partito da solo all'ora giusta. Corretto un blocco: il campo di testo vuoto lasciato aperto lo fermava |
 | 5. Eventi | Partito una volta per file. Un nome di file che dava ordini non è stato obbedito |
+| 6. Impara guardando | Modulo web di 9 passi mostrato una volta: 5 ripetizioni su 5 con altri nomi e la finestra spostata, 2,8-5,6 s. Cartella più appunto in tre programmi: 2 su 2. La persona era simulata |
 
 ## I passi
 

@@ -49,6 +49,14 @@ static partial class Routines
         foreach (string name in new[] { s, RunWords().Match(s) is { Success: true } m ? m.Groups["n"].Value : "" })
             if (PathOf(name) is { } path && File.Exists(path) && File.ReadAllLines(path) is { Length: > 0 } lines && lines[0].Trim().Length > 0)
                 return (lines[0], string.Join('\n', lines.Skip(1)));
+        // "Do invoice for Rossi": only a routine in which something changes each time takes more words.
+        if (RunWords().Match(s) is { Success: true } more)
+        {
+            string[] words = more.Groups["n"].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            for (int n = words.Length - 1; n > 0; n--)
+                if (PathOf(string.Join(' ', words.Take(n)).TrimEnd(',', ':')) is { } path && File.Exists(path) && File.ReadAllLines(path) is { Length: > 1 } lines && Observe.Varies(string.Join('\n', lines.Skip(1))))
+                    return ($"{lines[0]} This time: {string.Join(' ', words.Skip(n))}", string.Join('\n', lines.Skip(1)));
+        }
         return null;
     }
 

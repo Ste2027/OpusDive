@@ -85,6 +85,8 @@ static class Program
                     bool ok = true;
                     foreach (string request in args.Skip(1))
                     {
+                        // +@file|text: when that file exists, the user says this into the request that is running then.
+                        if (request.StartsWith("+@") && request.Split('|', 2) is [var sign, var word]) { Task.Run(async () => { while (!System.IO.File.Exists(sign[2..])) await Task.Delay(100); agent.Correct(word); }); continue; }
                         if (request.StartsWith('@')) { Console.WriteLine("waiting"); for (int i = 0; i < 600 && !System.IO.File.Exists(request[1..]); i++) await Task.Delay(100); continue; }
                         var r = await agent.Run(request);
                         ok &= r.Done;

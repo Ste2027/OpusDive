@@ -65,6 +65,7 @@ For voice, hold `Ctrl+Space`: the first time it asks to download the speech mode
 - Take the mouse whenever you need it: Claude lets go at once, waits until you have left mouse and keyboard alone for 2.5 seconds, looks again and goes on. After two minutes it gives up. Inside Claude (MCP), taking the mouse is a stop.
 - `opusdive.exe autostart on|off` starts the island with Windows.
 - "Save this as *work*" keeps the last finished request as a routine. "Do *work*" repeats it. "Which routines do I have?" and "delete the routine *work*" manage them.
+- **"Watch how I do it":** do something once by hand, then say "done". It lists the steps it saw. "Save this as *invoice*, the customer changes" keeps them, and "do *invoice* for Rossi" repeats them with the new name. While it watches, a red dot stays on the island; `Esc` ends it, and so do ten minutes.
 - **At a set time:** "Tidy my downloads every Friday at 6 pm". "Which schedules do I have?" and "remove the schedule ..." manage them.
 - **When something happens:** "When a PDF arrives in Downloads, move it to Study". It knows new files in a folder, an app being opened, and signing in to Windows. "Which events do I have?" lists them.
 - Both work while the island is running. They wait until you have left the PC alone, show ten seconds of warning (`Esc` skips), ask before risky steps as always, and do not start on a locked PC or above 90% of the plan's 5-hour limit. A schedule that was missed asks you first.
@@ -130,6 +131,7 @@ Taken from each project's own page on 22 December 2026. A dash means the page do
 - It refuses password fields and cannot control the Claude app, so it cannot approve its own permissions.
 - These rules look at names and keys. They lower the risk, they do not remove it. Watch it while it works.
 - Audio stays on your PC. The text of the windows it reads goes to Claude, and so do screenshots when needed, your instructions, what it remembers about you, and dictated text unless you turn its clean-up off.
+- "Watch how I do it" keeps the buttons, shortcuts, window titles and what stands in a field when you leave it. No single keys, no pictures, nothing from password fields or blocked apps. The steps stay on your PC in `routines`; Claude gets them when you repeat them.
 - For the undo it remembers what stood in the fields it changed, in memory only and only for the last task. Password fields are never read.
 - Instructions, memory and settings are plain text files on your PC. Claude cannot open or change them by mouse and keyboard, so a web page cannot talk it into that.
 - `build\logs` keeps a local record. For typed text it stores only the length. `logs\slow.txt` notes unusually slow answers, times only.
@@ -143,11 +145,9 @@ node tests\mcp-smoke.mjs build\opusdive.exe   needs Italian Windows (opens "Calc
 
 ## Roadmap
 
-Done: type or talk, correct it while it works, take the mouse and let it go on afterwards, stop at any time, routines, blocked apps, continuous listening, acting while you talk, drawing on the screen, your own instructions, shortcuts, mouse speed, memory, spoken answers, dictation anywhere, correcting without a pause, watching a window, following moving things in games, a report with undo, teacher mode, schedules, events, a counter of what it uses of your plan.
+Done: type or talk, correct it while it works, take the mouse and let it go on afterwards, stop at any time, routines, blocked apps, continuous listening, acting while you talk, drawing on the screen, your own instructions, shortcuts, mouse speed, memory, spoken answers, dictation anywhere, correcting without a pause, watching a window, following moving things in games, a report with undo, teacher mode, schedules, events, a counter of what it uses of your plan, learning by watching you do something once.
 
-Next, one at a time:
-
-- learning by watching you do something once
+Next: requests from the phone, once that can be done safely.
 
 For games: more reflexes that run on the PC, with the model only setting the goal ([plan, in Italian](docs/piano-riflessi.md)). An unfinished player that learns Geometry Dash levels by trying is in `src/Dash.cs`; Claude does not use it yet.
 
