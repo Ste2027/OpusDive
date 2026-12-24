@@ -36,7 +36,13 @@ static partial class Route
     public static bool IsWait(string request) => Waiting().IsMatch(request);
 
     /// <summary>A game takes many short turns, so the usual limits do not fit.</summary>
-    public static bool IsGame(string request) => Game().IsMatch(request);
+    public static bool IsGame(string request) => Game().IsMatch(request) && (!About().IsMatch(request) || Playing().IsMatch(request));
+
+    // "Find the article about Geometry Dash" is reading, not playing.
+    [GeneratedRegex(@"\b(articol\w*|articles?|wikipedia|notizi\w*|news|recension\w*|reviews?|prezzo|price|chi ha (creato|fatto|sviluppato)|who (made|created|developed))\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex About();
+    [GeneratedRegex(@"\b(gioca\w*|partit[ae]|livello|play|level|match)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Playing();
 
     /// <summary>The model that most requests get: started before the user asks.</summary>
     public static Tier Usual => Tier.All[1];

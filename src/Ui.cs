@@ -21,7 +21,11 @@ sealed record Element(int Id, string Role, string Name, string Value, bool Enabl
     }
 }
 
-sealed record Snapshot(nint Window, string Title, string Process, List<Element> Elements, bool Truncated, bool TimedOut, double Ms, bool Private = false);
+sealed record Snapshot(nint Window, string Title, string Process, List<Element> Elements, bool Truncated, bool TimedOut, double Ms, bool Private = false)
+{
+    /// <summary>The same elements in the order of the window, which for a web page is the order of its text.</summary>
+    public List<Element> Order { get; init; } = [];
+}
 
 /// <summary>
 /// Reads the front window as numbered text elements. One cached UI Automation query fetches every
@@ -64,6 +68,8 @@ sealed class Ui
         return c;
     }
 
+    static char Plain(char ch) => char.IsControl(ch) || char.GetUnicodeCategory(ch) == System.Globalization.UnicodeCategory.Format ? ' ' : ch == '"' ? '\'' : ch;
+
     static string Clean(object? v)
     {
         if (v is not string s || s.Length == 0) return "";
@@ -71,7 +77,7 @@ sealed class Ui
         foreach (char ch in s)
         {
             if (sb.Length >= MaxText) { sb.Append('…'); break; }
-            sb.Append(char.IsControl(ch) || char.GetUnicodeCategory(ch) == System.Globalization.UnicodeCategory.Format ? ' ' : ch == '"' ? '\'' : ch);
+            sb.Append(Plain(ch));
         }
         return sb.ToString().Trim();
     }
@@ -96,6 +102,7 @@ sealed class Ui
             Native.GetWindowRect(window, out var frame);
             var acts = new List<Element>();
             var texts = new List<Element>();
+            var order = new List<Element>();
             var seen = new Dictionary<int, Element>();
             if (found != null)
                 foreach (AutomationElement node in found)
@@ -104,7 +111,7 @@ sealed class Ui
                     // The window can change or close while it is being read: skip that element, keep the rest.
                     try { e = Convert(node, frame); }
                     catch (Exception x) when (x is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException) { continue; }
-                    if (e != null && Single(e, seen) is { } one) (one.Text ? texts : acts).Add(one);
+                    if (e != null && Single(e, seen) is { } one) { (one.Text ? texts : acts).Add(one); order.Add(one); }
                 }
             // A button's own caption arrives again as a text child: drop the copy.
             var names = acts.Select(a => a.Name).Where(n => n.Length > 0).ToHashSet();
@@ -112,8 +119,9 @@ sealed class Ui
             int total = acts.Count + texts.Count;
             var keep = acts.Take(MaxElements - 60).ToList();
             keep.AddRange(texts.Take(MaxElements - keep.Count));
+            var kept = keep.Select(e => e.Id).ToHashSet();
             keep.Sort((a, b) => a.Id.CompareTo(b.Id));
-            Last = new Snapshot(window, Clean(Native.Title(window)), Native.ProcessName(window), keep, keep.Count < total, timedOut, sw.Elapsed.TotalMilliseconds);
+            Last = new Snapshot(window, Clean(Native.Title(window)), Native.ProcessName(window), keep, keep.Count < total, timedOut, sw.Elapsed.TotalMilliseconds) { Order = [.. order.Where(e => kept.Contains(e.Id))] };
             return Last;
         }
     }
@@ -203,32 +211,92 @@ sealed class Ui
     {
         if (s.Private || !Native.IsBrowser(s.Process) || _reading is { IsCompleted: false }) return null; // a slow page gets one question at a time
         if (s.Elements.Where(e => e.Role == "document").MaxBy(e => (long)e.Box.W * e.Box.H) is not { } page) return null;
-        _reading = Task.Run(() => Hidden(page.Node));
+        // Buttons and fields often have names that are not in the text; the parts of the browser itself stand outside the page.
+        var seen = s.Order.SkipWhile(e => e.Id != page.Id).Skip(1).Where(e => e.Name.Length > 0 && (e.Text || e.Role is "hyperlink" or "dataitem" or "listitem")
+            && e.Center.X >= page.Box.L && e.Center.X <= page.Box.R && e.Center.Y >= page.Box.T && e.Center.Y <= page.Box.B).ToList();
+        _reading = Task.Run(() => Hidden(page, seen));
         try { return _reading.Wait(300) && !Blocked.Is(s.Window) ? _reading.Result : null; }
         catch (AggregateException) { return null; }
     }
 
-    static string? Hidden(AutomationElement page)
+    /// <summary>
+    /// GetVisibleRanges would say what is in view, but in Chromium its time grows with the square of the page: 15 s for a table of 800 rows,
+    /// and the whole browser stands still meanwhile. The elements in view are known already, so their names do the same in a few milliseconds.
+    /// </summary>
+    static string? Hidden(Element page, List<Element> seen)
     {
-        if (!page.TryGetCurrentPattern(TextPattern.Pattern, out object p)) return null;
+        if (!page.Node.TryGetCurrentPattern(TextPattern.Pattern, out object p)) return null;
         var text = (TextPattern)p;
-        if (text.GetVisibleRanges() is not { Length: > 0 } seen) return null;
+        const System.Windows.Automation.Text.TextPatternRangeEndpoint Start = System.Windows.Automation.Text.TextPatternRangeEndpoint.Start;
+        const System.Windows.Automation.Text.TextPatternRangeEndpoint End = System.Windows.Automation.Text.TextPatternRangeEndpoint.End;
+        System.Windows.Automation.Text.TextPatternRange? At(int i)
+        {
+            for (; i < seen.Count; i++)
+                try { return text.RangeFromChild(seen[i].Node); }
+                catch (Exception x) when (x is InvalidOperationException or ArgumentException or ElementNotAvailableException or System.Runtime.InteropServices.COMException) { }
+            return null;
+        }
+        if (At(0) is not { } first) return null;
         var from = text.DocumentRange.Clone();
-        from.MoveEndpointByRange(System.Windows.Automation.Text.TextPatternRangeEndpoint.Start, seen[0], System.Windows.Automation.Text.TextPatternRangeEndpoint.Start);
-        string rest = Rest(from.GetText(20000), seen.Take(400).Select(r => r.GetText(2000)));
+        from.MoveEndpointByRange(Start, first, Start);
+        // A bar that stays in view stands at the top of the text, far before the part that is read now: begin behind that jump.
+        bool Far(int i)
+        {
+            if (At(i) is not { } there) return true;
+            var between = from.Clone();
+            between.MoveEndpointByRange(End, there, Start);
+            return between.GetText(8001).Length > 8000;
+        }
+        int low = 0, high = seen.Count - 1;
+        if (high > 0 && Far(high))
+        {
+            while (high - low > 1) { int mid = (low + high) / 2; if (Far(mid)) high = mid; else low = mid; }
+            // Only a few things before the jump are a bar; many are the page itself, with a foot that stays in view.
+            if (high <= seen.Count / 2 && At(high) is { } behind) { from.MoveEndpointByRange(Start, behind, Start); seen = seen[high..]; }
+        }
+        string rest = Rest(from.GetText(20000), seen.Select(e => e.Name));
         if (rest.Length > 0) return rest.Length > MaxBelow ? rest[..MaxBelow] + "…" : rest;
-        return page.TryGetCurrentPattern(ScrollPattern.Pattern, out object bar) && ((ScrollPattern)bar).Current is var at && (!at.VerticallyScrollable || at.VerticalScrollPercent >= 99) ? "" : null;
+        return page.Node.TryGetCurrentPattern(ScrollPattern.Pattern, out object bar) && ((ScrollPattern)bar).Current is var at && (!at.VerticallyScrollable || at.VerticalScrollPercent >= 99) ? "" : null;
     }
 
     /// <summary>What is left of a text without the parts in view. A fixed bar or a side column stands last in a page, so the end of what is seen is not the end of the page.</summary>
     public static string Rest(string all, IEnumerable<string> seen)
     {
+        // The names were cleaned the same way, letter by letter.
+        all = string.Concat(all.Select(Plain));
         var rest = new StringBuilder();
         int at = 0;
-        foreach (string part in seen.Select(x => x.Trim()).Where(x => x.Length > 0))
-            if (all.IndexOf(part, at, StringComparison.Ordinal) is var i and >= 0) { rest.Append(all, at, i - at).Append(' '); at = i + part.Length; }
-        rest.Append(all, at, all.Length - at);
-        return System.Text.RegularExpressions.Regex.Replace(rest.ToString(), @"[\s\uFFFC]+", " ").Trim();
+        void Keep(int to)
+        {
+            string piece = System.Text.RegularExpressions.Regex.Replace(all[at..to], @"[\s\uFFFC]+", " ").Trim();
+            if (piece.Any(char.IsLetterOrDigit)) rest.Append(rest.Length > 0 ? " … " : "").Append(piece);
+        }
+        foreach (string name in seen)
+        {
+            string part = name.Trim();
+            bool cut = part.EndsWith('…');
+            if (cut) part = part.TrimEnd('…');
+            if (part.Length == 0) continue;
+            int i = Word(all, part, at, cut);
+            // "5" or "Yes" stands everywhere: far away it is another one, and all between would count as not in view.
+            if (i < 0 || part.Length < 12 && i - at > 200) continue;
+            Keep(i);
+            at = i + part.Length;
+            while (cut && at > i && char.IsLetterOrDigit(all[at - 1])) at--; // the rest of a long text begins with a whole word
+        }
+        Keep(all.Length);
+        return rest.ToString();
+    }
+
+    /// <summary>Where the text stands by itself, not within a longer word or number.</summary>
+    static int Word(string all, string part, int at, bool cut)
+    {
+        for (int i = all.IndexOf(part, at, StringComparison.Ordinal); i >= 0; i = all.IndexOf(part, i + 1, StringComparison.Ordinal))
+        {
+            int end = i + part.Length;
+            if ((i == 0 || !char.IsLetterOrDigit(all[i - 1]) || !char.IsLetterOrDigit(part[0])) && (cut || end == all.Length || !char.IsLetterOrDigit(all[end]) || !char.IsLetterOrDigit(part[^1]))) return i;
+        }
+        return -1;
     }
 
     /// <summary>Text for the model: the full list for a new window, afterwards only what changed.</summary>
@@ -265,7 +333,7 @@ sealed class Ui
             else if (s.Elements.Count < 4) sb.Append("(few elements here; write `see` for a screenshot)\n");
             if (s.Truncated) sb.Append("(list cut; scroll or `see` for more)\n");
             string? below = Below(s);
-            if (below != null && (full || below != _below)) sb.Append(below.Length == 0 ? "(the page is at its end)\n" : $"Text of this page that is not in view (scroll to use it): {below}\n");
+            if (below != null && (full || below != _below)) sb.Append(below.Length == 0 ? "(the page is at its end)\n" : $"More text of this page, not in the list (scroll to use it): {below}\n");
             _below = below ?? _below;
             _shown = now;
             _shownTitle = s.Title;

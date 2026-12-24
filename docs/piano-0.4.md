@@ -81,8 +81,13 @@ File e pagine erano miei, creati per la prova. Poche ripetizioni: danno un'idea,
 | Impostazioni: quale versione di Windows | 14,5 s | 4,6 s |
 | Esplora file: tre file in una cartella nuova | 34 s | 10-13 s |
 | Pagina difficile (menu, calendario, cursore, trascinamento, suggerimenti) | 2 giuste su 4 | 8 giuste su 8, circa 26 s |
+| Pagina web con 300 righe: un passo di scorrimento | 2,8 s | 0,9 s |
+| Lista letta dopo lo scorrimento uguale a quella vera | 2 su 20 | 40 su 40 |
+| Premere "Open" in una riga lontana di una lista di 200 | 6 giuste su 6, mediana 19,5 s | 6 giuste su 6, mediana 8,8 s |
 
-Cause trovate: dopo un avviso i numeri degli elementi ripartivano da 1 e indicavano altro; un pulsante di Office premuto senza mouse teneva la tastiera; in Esplora file l'elenco dopo "incolla" era letto troppo presto; un suggerimento sotto un campo non veniva scelto.
+Cause trovate: dopo un avviso i numeri degli elementi ripartivano da 1 e indicavano altro; un pulsante di Office premuto senza mouse teneva la tastiera; in Esplora file l'elenco dopo "incolla" era letto troppo presto; un suggerimento sotto un campo non veniva scelto. Nel browser, chiedere quali parti del testo sono visibili (`GetVisibleRanges`) lo bloccava fino a 15 s sulle pagine lunghe, e le posizioni nuove arrivano solo circa 0,55 s dopo lo scorrimento (misurato in Brave).
+
+Siti pubblici veri, sola lettura (Wikipedia, GitHub, MDN, documentazione di Python): 24 risposte giuste su 24, di solito 5-7 s. Nel confronto della lista di 200 righe, in alcuni giri della versione vecchia si era aperto il selettore dei profili di Brave: parte del ritardo viene da lì.
 
 ## 0.5: comandi dal telefono
 

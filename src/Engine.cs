@@ -154,6 +154,10 @@ sealed class Engine(IHuman human)
     public Snapshot Read()
     {
         nint w = Native.GetForegroundWindow();
+        // Just read twice with the same result: a third time tells nothing new.
+        bool known = Environment.TickCount64 - _fresh < 60 && Ui.Last?.Window == w;
+        _fresh = 0;
+        if (known && !Blocked.Is(w)) return Ui.Last!;
         return Blocked.Is(w) ? Ui.Hide(w) : Ui.Read(w);
     }
 
@@ -184,6 +188,9 @@ sealed class Engine(IHuman human)
 
     /// <summary>Wait until the screen has reacted to what ran and holds still.</summary>
     bool _scrolled;
+    long _fresh; // when a settled reading was made, for the next one who asks
+    const int Told = 560; // ms after a scroll until a browser has told the new places
+    const int Heavy = 150; // ms: such a page also tells late what a click did
 
     public double Settle()
     {
@@ -194,9 +201,22 @@ sealed class Engine(IHuman human)
         int max = _restless ? 250 : 900;
         double took = _watch.Settle(Token, maxMs: max, area: Native.FrontArea);
         _restless = took >= max;
-        // A browser tells what came into view a moment after it has drawn it.
-        if (_scrolled && !Game && Ui.Last is { TimedOut: false, Private: false } old && Native.IsBrowser(old.Process))
-            for (var late = Stopwatch.StartNew(); late.ElapsedMilliseconds < 350 && !Token.IsCancellationRequested && Ui.Same(old, Read()); Token.WaitHandle.WaitOne(30)) { }
+        // Measured in Brave: after a scroll the new places arrive all at once 520 to 565 ms later, on every page, and until then the list holds the old
+        // rows (one row more after 46 ms means nothing). So wait for that moment, then read until two readings are the same. A long page needs longer.
+        if ((_scrolled || Ui.Last?.Ms > Heavy) && !Game && Ui.Last is { TimedOut: false, Private: false } old && Native.IsBrowser(old.Process))
+        {
+            if (_scrolled && sw.ElapsedMilliseconds < Told) Token.WaitHandle.WaitOne((int)(Told - sw.ElapsedMilliseconds));
+            var seen = old;
+            bool changed = false;
+            for (double none = (_scrolled ? Told + 60 : 350) + old.Ms; sw.ElapsedMilliseconds < 2000 && !Token.IsCancellationRequested; Token.WaitHandle.WaitOne(30))
+            {
+                var now = Read();
+                if (now.TimedOut || now.Window != old.Window) break;
+                if ((changed || sw.ElapsedMilliseconds > none) && Ui.Same(seen, now)) { _fresh = Environment.TickCount64; break; }
+                changed |= !Ui.Same(old, now);
+                seen = now;
+            }
+        }
         // File Explorer shows what was pasted a moment later. An unchanged list looks like a failure, and Claude did it all again.
         if (_pasted is { } bare && !Game)
         {
@@ -294,7 +314,7 @@ sealed class Engine(IHuman human)
             if (c.Mutates) Book?.Before(c, target, Ui.Last?.Elements);
             string note = Do(c, target);
             _launched = c.Verb is "open" or "url";
-            _scrolled = c.Verb == "scroll";
+            _scrolled = c.Verb == "scroll" || c.Verb == "key" && Scrolls(c.Keys);
             if (c.Mutates) Book?.After(c, target);
             if (!Game && target != null && !target.Secret)
                 if (c.Verb is "type" or "set") { Ui.Typed.RemoveAll(t => t.Field.Id == target.Id); if (c.Text.Trim() is { Length: >= 2 and <= 60 } word && !word.Contains('\n') && Ui.Typed.Count < 20) Ui.Typed.Add((target, word)); }
@@ -641,6 +661,8 @@ sealed class Engine(IHuman human)
     }
 
     /// <summary>In File Explorer: this may go to another folder.</summary>
+    /// <summary>Page up and down, home, end and the space bar move a page, also together with ctrl.</summary>
+    internal static bool Scrolls(IReadOnlyList<ushort> keys) => keys.Count > 0 && keys[^1] is (>= 0x21 and <= 0x24) or 0x20;
     static bool Moves(Command c) => c.Verb == "key" ? c.Keys is [0x0D] or [0x12 or 0xA4, >= 0x25 and <= 0x28] : c.Verb == "press" || c.Verb == "click" && c.Count == 2;
     Snapshot? _pasted; // the list before a paste
     bool _entered;

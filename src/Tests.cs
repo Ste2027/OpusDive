@@ -478,6 +478,7 @@ static class Tests
         Check("film strip under the picture", both.Length == bw * tall && both.AsSpan(0, bw * bh).SequenceEqual(big) && both[(bh + 4) * bw] == 0x101010 && both[(bh + 4) * bw + 3 * (tw + 4)] == 0x404040 && both[bh * bw] == 0xFF00FF && (long)bw * tall < 1_160_000, $"{bw}x{tall}");
         Check("film only when something moves", Film.Moves(tiny) && Film.Moves([tiny[0], [.. tiny[0].Select((_, i) => i < 40 ? 0xFFFFFFu : 0x101010u)]]) && !Film.Moves([tiny[0], tiny[0]]) && !Film.Moves([]));
         IReadOnlyList<ushort> K(string x) => Parser.Parse("key " + x, out _)!.Keys;
+        Check("keys that scroll a page", new[] { "pagedown", "pageup", "home", "ctrl+end", "space" }.All(k => Engine.Scrolls(K(k))) && !new[] { "down", "enter", "ctrl+a", "tab" }.Any(k => Engine.Scrolls(K(k))));
         Check("keys that open something", new[] { "ctrl+t", "ctrl+n", "ctrl+s", "ctrl+f", "win", "f2", "alt+f", "ctrl+shift+n", "ctrl+l" }.All(k => Engine.Opens(K(k))) && !new[] { "ctrl+a", "ctrl+end", "enter", "tab", "delete", "ctrl+v" }.Any(k => Engine.Opens(K(k))));
         Check("lost letters are told from another text", Engine.Part("sable1", "sableflintnumber1") && !Engine.Part("table", "sableflint") && !Engine.Part("sable1x", "sableflintnumber1"));
         var (blocks, falsely, _) = MotionTest.TrackLanes(12);
@@ -504,7 +505,11 @@ static class Tests
         Check("a thought is not a command", Parser.IsThought("The green triangle registered. Now the blue star.") && !Parser.IsThought("pres #3") && !Parser.IsThought("tap \"Save\" in the open window") && !Parser.IsThought("press #3 in the window now")
             && !Parser.IsThought("tap 10 20 with the mouse") && !Parser.IsThought("double click the green button now") && !Parser.IsThought("right click 300 400 on it")
             && !Parser.IsThought("search for \"cheap flights to Rome\"") && !Parser.IsThought("- type #3 \"Mario Rossi\" in it") && Parser.IsThought("Highest in view: Matera 9417. Below: Pisa 1343."));
-        Check("text out of view", Ui.Rest("Uno Due Tre Quattro Cinque Piede", ["Uno ", "Due", "Piede"]) == "Tre Quattro Cinque" && Ui.Rest("Uno Due", ["Uno", "Due"]) == "" && Ui.Rest("Uno\nDue \uFFFC Tre", ["Uno"]) == "Due Tre");
+        Check("text out of view", Ui.Rest("Uno Due Tre Quattro Cinque Piede", ["Uno ", "Due", "Piede"]) == "Tre Quattro Cinque" && Ui.Rest("Uno Due", ["Uno", "Due"]) == "" && Ui.Rest("Uno\nDue \uFFFC Tre", ["Uno"]) == "Due Tre"
+            && Ui.Rest("779 Tower 779 121 m 780 Tower 780 120 m", ["78", "7", "1", "779", "Tower 779", "121 m"]) == "780 Tower 780 120 m"
+            && Ui.Rest("A height of at least 350 metres. Next one", ["A heigh…"]) == "height of at least 350 metres. Next one"
+            && Ui.Rest("one two three", ["two"]) == "one … three"
+            && Ui.Rest("Start " + new string('x', 300) + " 5 end", ["Start", "5"]) == new string('x', 300) + " 5 end");
         Check("tool tags around a command", Parser.Untag("<invoke name=\"see\">") == "see" && Parser.Untag("<invoke name=\"press\">#4</invoke>") == "press #4" && Parser.Untag("<invoke>scroll down 15 #18") == "scroll down 15 #18"
             && Parser.Untag("</invoke>") == "" && Parser.Untag("type \"<b>ciao</b>\"") == "type \"<b>ciao</b>\"" && Parser.Untag("<invoke name=\"format\">") == "");
         Check("asked to wait", Route.IsWait("avvisami quando finisce il download") && Route.IsWait("tell me when it is done") && !Route.IsWait("apri la tabella e dimmi la città con più visitatori") && !Route.IsWait("open the shop and order two lamps")
@@ -1462,7 +1467,8 @@ static class Tests
         Check("when parses", P("when 100 50 400 90 left 130 jump space") is { Kind: "left", Cols: 130, Button: "jump", Rows: 200, X2: 400 } && P("when 1 2 30 40 green key f 90") is { Color: "green", Rows: 90 } && P("when 1 2 30 40 #2ecc40 click") is { Color: "#2ecc40", Button: "click" } && P("when 1 2 30 40 hold right") is { Button: "hold" } && P("react 120") is { Count: 120, Cols: 0 } && P("react 60 8") is { Cols: 8 } && P("react 240 again space") is { Count: 240, Cols: 0, Keys: [0x20] } && P("react 240 3 again up") is { Cols: 3, Keys: [0x26] });
         Check("when refuses", new[] { "when 1 2 30 40 key enter", "when 1 2 30 40 key ctrl+w", "when 1 2 30 40 key delete", "when 1 2 30 40 key esc", "when 30 2 1 40 key a", "when 1 2 30 key a", "when 1 2 30 40 jump space", "when 1 2 30 40 left jump space", "when 1 2 30 40 click now", "react", "react now", "react 60 again enter", "react again space", "react 60 8 9" }.All(l => P(l) == null));
         Check("snake parses", P("snake 100 80 500 480 20 20") is { Cols: 20, Rows: 20, X2: 500 } && P("snake 100 80 500 480") is { Cols: 0 } && P("snake 5 5 1 1") == null);
-        Check("route game", M("gioca a 2048") == "Sonnet" && Route.IsGame("prova a giocare a scacchi") && !Route.IsGame("apri il gioco"));
+        Check("route game", M("gioca a 2048") == "Sonnet" && Route.IsGame("prova a giocare a scacchi") && !Route.IsGame("apri il gioco")
+            && !Route.IsGame("On the Italian Wikipedia find the article about Geometry Dash") && !Route.IsGame("chi ha creato Minecraft?") && Route.IsGame("leggi un articolo e poi gioca a scacchi") && Route.IsGame("Geometry Dash"));
         Check("route forced", Route.Pick("/opus apri spotify") is { Tier.Name: "Opus", Request: "apri spotify", Forced: true });
 
         Check("plain step names", Plain.Describe(Parser.Parse("press #3", out _)!, _ => "Play") == "Premo «Play»"
