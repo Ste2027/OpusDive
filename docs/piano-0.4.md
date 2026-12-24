@@ -113,6 +113,7 @@ Una prova per riga, Claude da solo, file controllati leggendoli.
 | Word: titolo in stile Titolo 1, frase, tabella 3x3, salvataggio | Giusto, 39 s. Il testo scritto subito dopo la scelta dello stile andava perso: i riquadri degli stili tenevano la tastiera. Corretto: 3 prove su 3, prima 0 su 2 |
 | Blender: sfera a X = 3 accanto al cubo, salvataggio | Giusto, 111 s e 82 passi: Blender ignorava le lettere scritte. Ora lì ogni lettera è un tasto: 56 s e 23 passi (la seconda volta Blender ricordava già la cartella) |
 | Dinosauro, Claude da solo con la 0.4.1 | 2.408 punti in una partita |
+| Geometry Dash: guardare un video di Stereo Madness, poi giocarlo | Video guardato e capito, 10% al massimo (1% prima). La prima volta Claude aveva disegnato la zona attorno al cubo: ora il PC la sposta da solo davanti. Oltre servono salti da un blocco all'altro, e una regola sola non basta |
 | Aprire Calcolatrice, Paint, Orologio, Strumento di cattura, Mappa caratteri: chiuse, dietro, ridotte | 15 su 15 |
 
 ### Giochi, mattina del 24 dicembre
