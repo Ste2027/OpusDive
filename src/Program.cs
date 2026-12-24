@@ -111,6 +111,29 @@ static class Program
                     Console.WriteLine($"{(late ? "too late; " : "")}{(r.Done ? "ok" : "ERR")}: {r.Summary}  [{r.Model}, {r.Turns} turns, {r.Steps} steps, total {r.Ms:0} ms]");
                     return r.Done ? 0 : 1;
                 });
+            // Development: what would be done with each request of a file? Nothing runs. Second file: the window list Claude is shown.
+            case "plan" when args.Length > 2:
+                {
+                    string state = System.IO.File.ReadAllText(args[2]);
+                    var answers = System.IO.File.ReadAllLines(args[1]).Where(l => l.Trim().Length > 0).Select(l => l.Trim()).ToArray();
+                    Parallel.For(0, answers.Length, new() { MaxDegreeOfParallelism = 3 }, i =>
+                    {
+                        string q = answers[i];
+                        string? own = Schedule.Parse(q, DateTime.Now) is { } job ? $"schedule: {job}" : Events.Parse(q, out string? why) is { } rule ? $"event: {rule}" : why != null ? $"event refused: {why}"
+                            : Observe.Asks(q) != null ? "watch the user" : Usage.Asks(q) ? "usage" : Journal.AsksUndo(q) ? "undo" : Journal.AsksReport(q) ? "report" : Instant.Match(q) is { } now ? $"at once: {now}" : null;
+                        if (own == null)
+                        {
+                            var (tier, text, _) = Route.Pick(q);
+                            var brain = Claude(tier, Agent.Prompt);
+                            var reply = new System.Text.StringBuilder();
+                            Task.Run(async () => { await foreach (string part in brain.Ask($"User request: {text}\n\n{state}", null, default)) reply.Append(part); await brain.DisposeAsync(); }).Wait();
+                            own = $"{tier.Name}: {reply.ToString().Trim().ReplaceLineEndings(" | ")}";
+                        }
+                        answers[i] = $"{i + 1,2}. {q}\n      {own}";
+                    });
+                    System.IO.File.WriteAllLines(args[1] + ".out", answers);
+                    return 0;
+                }
             // Development: how fast and how well each setting answers test pictures. Folder with <pixels to the tree>.jpg files.
             case "speed" when args.Length > 1: return Speed.Run(args[1], Claude).GetAwaiter().GetResult();
             case "cut" when args.Length > 1: return Speed.Cut(args[1], Claude).GetAwaiter().GetResult(); // development: how long a broken-off reply takes to end

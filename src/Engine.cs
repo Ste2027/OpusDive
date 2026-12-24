@@ -466,6 +466,7 @@ sealed class Engine(IHuman human)
                 }
                 if (Cut(true) is { Length: > 0 } cut) return cut;
                 throw new TimeoutException("the text did not appear within 8 s");
+            case "countdown": return Countdown(c.Count);
             case "watch": return Watch(c);
             case "draw": human.Draw(Outline(c, t)); return "";
             case "guide": return Guide(c, t);
@@ -716,6 +717,31 @@ sealed class Engine(IHuman human)
         return true;
     }
 
+    /// <summary>Big numbers in the middle of the screen. The user may go on working meanwhile: only Esc or a new request ends it.</summary>
+    string Countdown(int seconds)
+    {
+        void Show(string number)
+        {
+            var m = Native.MonitorOf(Native.GetForegroundWindow());
+            human.Draw(new("count", [(m.L + m.W / 2, m.T + m.H / 2)], number, ""));
+        }
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            for (int shown = -1; sw.ElapsedMilliseconds < seconds * 1000L; Token.WaitHandle.WaitOne(20))
+            {
+                if (Token.IsCancellationRequested) return "stopped";
+                if (_talk) return "cut short: the user started to talk";
+                int left = seconds - (int)(sw.ElapsedMilliseconds / 1000);
+                if (left == shown) continue;
+                shown = left;
+                Show(left < 60 ? $"{left}" : $"{left / 60}:{left % 60:00}");
+            }
+            return "";
+        }
+        finally { Show(""); }
+    }
+
     string Watch(Command c)
     {
         if (_launched) { WaitReady(); _launched = false; }
@@ -927,6 +953,14 @@ sealed class Engine(IHuman human)
     internal static bool Named(string app, string title, string process) => title.Contains(app, StringComparison.CurrentCultureIgnoreCase)
         || process.Length > 2 && app.Replace(" ", "").Contains(process, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>The window of an app that was just started but stays behind: a new one, or else one with exactly its name.</summary>
+    static nint Behind(string what, nint front, HashSet<nint> known)
+    {
+        var all = Native.Windows().Where(w => w.Handle != front && !Blocked.Is(w.Handle)).ToList();
+        var found = all.FirstOrDefault(w => !known.Contains(w.Handle));
+        return found.Handle != 0 ? found.Handle : all.FirstOrDefault(w => w.Title.Equals(what, StringComparison.CurrentCultureIgnoreCase)).Handle;
+    }
+
     /// <summary>Launch and return as soon as a new window is in front.</summary>
     string Launch(Action start, string what)
     {
@@ -934,17 +968,18 @@ sealed class Engine(IHuman human)
         string title = Native.Title(before);
         nint bare = 0; long since = 0;
         var known = Native.Windows().Select(w => w.Handle).ToHashSet();
-        bool raised = false;
+        int raised = 0;
         start();
         for (var sw = Stopwatch.StartNew(); sw.ElapsedMilliseconds < 8000 && !Token.IsCancellationRequested; Thread.Sleep(10))
         {
             nint now = Native.GetForegroundWindow();
             if (now == 0) continue;
             // Now and then Windows opens the new window behind the others: bring it to the front, once.
-            if (!raised && now == before && sw.ElapsedMilliseconds > 1200 && Native.Windows().FirstOrDefault(w => !known.Contains(w.Handle) && !Blocked.Is(w.Handle)) is { Handle: not 0 } behind)
+            // It can refuse, and the app may have had a window already: try a few times, also with a window that carries its name.
+            if (raised < 4 && now == before && sw.ElapsedMilliseconds > 1200 + raised * 700 && Behind(what, before, known) is not 0 and var behind)
             {
-                raised = true;
-                Native.Activate(behind.Handle);
+                raised++;
+                if (Native.Activate(behind)) return $"{what} is in front";
                 continue;
             }
             if (now == before && sw.ElapsedMilliseconds > 2000 && Named(what, title, Native.ProcessName(now))) return $"{what} was in front already";

@@ -21,6 +21,8 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         - Write every step you are sure of in one reply; each line runs the moment you finish it. Do not stop to look between safe steps.
         - Stop the reply when the next step depends on something you cannot see yet. You then get the new state.
         - Never write wait after an action: every line already waits until the app is ready. Use wait only for slow work such as a download.
+        - The user wants something to happen after some seconds or after a countdown: countdown N comes first, and the action in the line below it.
+          A countdown always runs before what it announces, never after it and never drawn with draw and wait.
         - If the task ends with a visible result, read it from the new state, then say nothing extra: put it in done.
         - Prefer press/set with #N and keyboard shortcuts. Use `see` and X Y only when the list is not enough.
         - After open, url or a click that changes the window, element numbers are new: end the reply there, or go on with key and type.
@@ -639,7 +641,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
                 if (game && Parser.IsProse(line)) return;
                 if (!game && Parser.IsThought(line)) { lock (queue) skipped.Append($"Not a command, skipped: {(line.Length > 80 ? line[..80] + "…" : line)}\n"); return; }
                 // Only held keys and waits take time worth planning in.
-                int ms = Parser.Parse(line, out _) is { Verb: "key" or "wait", Count: > 1 } c ? c.Count : 40;
+                int ms = Parser.Parse(line, out _) is { Verb: "key" or "wait" or "countdown", Count: > 0 } c ? c.Verb == "countdown" ? c.Count * 1000 : Math.Max(c.Count, 40) : 40;
                 lock (queue) queue.Add((line, ms));
                 lines.Writer.TryWrite((line, ahead));
             }

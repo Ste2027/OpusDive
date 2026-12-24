@@ -66,6 +66,16 @@ sealed class Board
     public void Add(Sketch s)
     {
         if (s.Kind == "clear" || s.Points.Count == 0) { Clear(); return; }
+        if (s.Kind == "count")
+        {
+            // The next number takes the place of the last one; the other drawings stay.
+            foreach (var (window, canvas) in _sheets.Values)
+            {
+                foreach (var old in canvas.Children.OfType<FrameworkElement>().Where(e => e.Tag is "count").ToList()) canvas.Children.Remove(old);
+                if (canvas.Children.Count == 0 && s.Label.Length == 0) window.Hide();
+            }
+            if (s.Label.Length == 0) return;
+        }
         var mon = Native.MonitorAt(s.Points[^1].X, s.Points[^1].Y);
         if (!_sheets.TryGetValue((mon.L, mon.T), out var sheet)) _sheets[(mon.L, mon.T)] = sheet = Sheet();
         nint h = new WindowInteropHelper(sheet.Window).Handle;
@@ -77,9 +87,10 @@ sealed class Board
         foreach (var e in Shapes(s, p, new Size(mon.W / scale, mon.H / scale)))
         {
             sheet.Canvas.Children.Add(e);
-            if (SystemParameters.ClientAreaAnimation && !s.Pinned) e.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
+            if (SystemParameters.ClientAreaAnimation && !s.Pinned && s.Kind != "count") e.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
         }
         if (!_watch.IsEnabled) _under = Front();
+        if (s.Kind == "count") { _watch.Start(); _until = Math.Max(_until, Environment.TickCount64 + 3000); return; }
         _pinned = s.Pinned;
         _until = Environment.TickCount64 + StayMs;
         _watch.Start();
@@ -146,6 +157,17 @@ sealed class Board
                 box = path.Bounds;
                 break;
             case "text": box = new Rect(p[0], p[0]); break;
+            case "count":
+                var big = new Border
+                {
+                    Tag = "count", Background = new SolidColorBrush(Color.FromArgb(0xE0, 0x1B, 0x1A, 0x18)), BorderBrush = ink, BorderThickness = new Thickness(3), CornerRadius = new CornerRadius(36), Padding = new Thickness(44, 8, 44, 18), MinWidth = 230,
+                    Child = new TextBlock { Text = s.Label, FontSize = 150, FontWeight = FontWeights.SemiBold, FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI"), Foreground = new SolidColorBrush(Color.FromRgb(0xF4, 0xF1, 0xEA)), HorizontalAlignment = HorizontalAlignment.Center },
+                };
+                big.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                Canvas.SetLeft(big, p[0].X - big.DesiredSize.Width / 2);
+                Canvas.SetTop(big, p[0].Y - big.DesiredSize.Height / 2);
+                yield return big;
+                yield break;
         }
         if (s.Label.Length == 0) yield break;
         var tag = new Border

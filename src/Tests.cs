@@ -98,6 +98,8 @@ sealed class FakeHuman(bool answer) : IHuman
     public void Pointer(int x, int y) { }
     public void Status(string text) { }
     public void Say(string text) => Said.Add(text);
+    public List<Sketch> Drawn { get; } = [];
+    public void Draw(Sketch s) { lock (Drawn) Drawn.Add(s); }
 }
 
 /// <summary>Plays fixed replies in small chunks, with a pause after each line like a model that is still writing.</summary>
@@ -511,6 +513,21 @@ static class Tests
         Check("draw at points", P("draw arrow 10 20 300 40") is { Kind: "arrow", Points.Count: 4 } && P("draw path 1 2 3 4 5 6") is { Points.Count: 6 } && P("draw text 5 6 \"ciao\"") is { Kind: "text" });
         Check("draw rejects nonsense", P("draw circle 10 20") == null && P("draw text #3") == null && P("draw path 1 2 3") == null && P("draw") == null && P("draw house #2") == null);
 
+        Check("countdown parses", P("countdown 10") is { Verb: "countdown", Count: 10, Mutates: false } && P("countdown 3600") != null && P("countdown") == null && P("countdown 0") == null && P("countdown 4000") == null && P("countdown \"10\"") == null);
+        {
+            var seen = new FakeHuman(true);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var end = new Engine(seen).Run(P("countdown 3")!);
+            Check("countdown shows every number, then wipes it", end.Ok && clock.ElapsedMilliseconds is >= 2950 and < 3600 && seen.Drawn.Select(d => d.Label).SequenceEqual(["3", "2", "1", ""]) && seen.Drawn.All(d => d.Kind == "count"), $"{clock.ElapsedMilliseconds} ms: {string.Join(' ', seen.Drawn.Select(d => d.Label))}");
+            seen.Drawn.Clear();
+            var engine = new Engine(seen);
+            clock.Restart();
+            var halt = Task.Run(async () => { await Task.Delay(700); engine.Stop("test"); });
+            engine.Run(P("countdown 90")!);
+            await halt;
+            Check("a stop ends the countdown at once", clock.ElapsedMilliseconds < 1500 && seen.Drawn[0].Label == "1:30" && seen.Drawn[^1].Label == "", $"{clock.ElapsedMilliseconds} ms: {string.Join(' ', seen.Drawn.Select(d => d.Label))}");
+        }
+
         Check("a comment is not a click", P("click #1 is not needed; key sequence for 12x34:") == null && P("press #3 now") == null && P("click #1 double") is { Count: 2 } && P("click 10 20 right") != null);
         Check("drag along a path", P("drag 1 2 3 4 5 6 smooth") is { Kind: "smooth", Points.Count: 6, X2: 5, Y2: 6 } && P("drag 1 2 3 4 oval") is { Kind: "oval" } && P("drag 1 2 3 4") is { Kind: "" } && P("drag 1 2 3 4 5") == null);
         Check("a thought is not a command", Parser.IsThought("The green triangle registered. Now the blue star.") && !Parser.IsThought("pres #3") && !Parser.IsThought("tap \"Save\" in the open window") && !Parser.IsThought("press #3 in the window now")
@@ -638,6 +655,14 @@ static class Tests
         var (x, y) = engine.Ui.Find(add)!.Center;
         Check("clicks go through drawings", Native.WindowAt(x, y) == front);
         if (picture != null) host.OnUi(() => { var png = new System.Windows.Media.Imaging.PngBitmapEncoder(); png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(host.Board.Picture()!)); using var f = System.IO.File.Create(picture); png.Save(f); });
+        int marks = On(() => host.Board.Count);
+        var counting = Task.Run(() => engine.Run(Parser.Parse("countdown 2", out _)!));
+        await Task.Delay(1400);
+        Check("one number at a time over the other drawings", On(() => host.Board.Count) == marks + 1 && Native.GetForegroundWindow() == front, $"{marks} and {On(() => host.Board.Count)}");
+        if (picture != null) host.OnUi(() => { var png = new System.Windows.Media.Imaging.PngBitmapEncoder(); png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(host.Board.Picture()!)); using var f = System.IO.File.Create(picture + "-conto.png"); png.Save(f); });
+        await counting;
+        await Task.Delay(100);
+        Check("the number goes, the drawings stay", On(() => host.Board.Count) == marks, On(() => host.Board.Count).ToString());
         Native.GetWindowRect(front, out var was);
         Native.SetWindowPos(front, 0, was.L + 40, was.T, 0, 0, 0x1 | 0x4 | 0x10);
         await Task.Delay(500);
