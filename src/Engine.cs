@@ -512,6 +512,8 @@ sealed class Engine(IHuman human)
                 throw new TimeoutException("the text did not appear within 8 s");
             case "volume" or "song" when Sounds(c) is { } heard: return heard;
             case "volume": int was = Sound.Level; Sound.Level = c.Count; return $"it was {was}";
+            case "files": var hits = FileFinder.Search(FileFinder.Of(c.Text, DateTime.Now).Query, 8); return hits.Count == 0 ? "nothing found" : "found:\n" + FileFinder.List(hits);
+            case "reveal": string marked = ""; Launch(() => marked = FileFinder.Reveal(c.Count), "the folder"); return marked;
             case "countdown": return Countdown(c.Count);
             case "study":
                 if (_launched) { WaitReady(); _launched = false; }

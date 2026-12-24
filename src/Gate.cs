@@ -30,7 +30,8 @@ static partial class Gate
 
     public static (Verdict Verdict, string Reason) Check(Command c, Element? target, string process, string title, bool secretFocus)
     {
-        if (!c.Mutates) return (Verdict.Allow, "");
+        // Sound and the list of files touch no window, so it does not matter which one is in front.
+        if (!c.Mutates || c.Verb is "volume" or "song" or "files" or "reveal") return (Verdict.Allow, "");
         // Apps the user put on the list. Leaving them is allowed.
         if (c.Verb is "open" or "url" or "focus" ? Blocked.Named(c.Text) : Blocked.Is(process, title))
             return (Verdict.Deny, "the user blocked this app; do not try another way in");

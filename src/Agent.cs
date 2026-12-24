@@ -286,6 +286,21 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
             if (Unfinished.Last() is not { } open) return new(false, Lang.T("Non c'è un lavoro interrotto da riprendere.", "There is no interrupted task to go on with."), 0, 0, 0, null);
             (request, earlier, _routine) = (open.Request, open.Steps, open.Rule);
         }
+        else if (!byItself && !_live && FileFinder.Pick(request) is { } pick)
+        {
+            engine.Reset();
+            var shows = engine.Run(Parser.Parse($"reveal {pick}", out _)!);
+            return new(shows.Ok, shows.Ok ? Lang.T("Ecco il file, evidenziato nella sua cartella.", "Here is the file, marked in its folder.") : shows.Note, 0, 1, shows.Ms, shows.Ms, Lang.T("istantaneo", "instant"));
+        }
+        else if (!byItself && !_live && FileFinder.Parse(request, DateTime.Now) is { } wanted)
+        {
+            var clock = Stopwatch.StartNew();
+            engine.Human.Status(Lang.T("Cerco tra i file…", "Looking through the files…"));
+            List<FileFinder.Found> hits = [];
+            try { hits = await Task.Run(() => FileFinder.Search(wanted)); } catch (InvalidOperationException e) { _routine = $"The PC could not search its files: {e.Message}.\n"; }
+            if (hits.Count > 0) return new(true, FileFinder.List(hits) + "\n" + Lang.T("Di' «apri il primo» per vederlo nella cartella.", "Say \"open the first\" to see it in its folder."), 0, 0, clock.Elapsed.TotalMilliseconds, null, Lang.T("senza Claude", "without Claude"));
+            if (_routine.Length == 0) _routine = "The PC has searched the user's files for exactly these words and found nothing. Try files with other words, or say that it is not there.\n";
+        }
         else if ((Routines.Find(request) ?? (shown && Observe.Again(request) ? (_lastDone!.Value.Request, string.Join('\n', _lastDone.Value.Steps)) : null)) is { } saved)
         {
             request = saved.Request;

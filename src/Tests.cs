@@ -436,6 +436,13 @@ static class Tests
 
         Check("the volume by number", Instant.Match("metti il volume a metà") == "volume 50" && Instant.Match("volume al 30%") == "volume 30" && Instant.Match("alza il volume al massimo") == "volume 100" && Instant.Match("volume a 300") == null
             && Parser.Parse("volume 50", out _) is { Count: 50 } && Parser.Parse("volume 101", out _) == null && Parser.Parse("volume", out _) == null);
+        var thursday = new DateTime(2026, 12, 24, 12, 0, 0); 
+        var hunt = FileFinder.Parse("dov'è il PDF di storia della settimana scorsa?", thursday);
+        Check("a file by kind, word and week", hunt is { Words: ["storia"], Endings: ["pdf"], Folder: false } && hunt.From == new DateTime(2026, 12, 14) && hunt.To == new DateTime(2026, 12, 21), $"{string.Join(',', hunt?.Words ?? [])} {hunt?.From} {hunt?.To}");
+        Check("more questions for files", FileFinder.Parse("trova le foto di ieri", thursday) is { Words.Length: 0 } fy && fy.From == new DateTime(2026, 12, 23) && FileFinder.Parse("Where is my presentation about Rome", thursday) is { Words: ["Rome"], Endings: ["pptx", ..] }
+            && FileFinder.Parse("dove ho salvato la relazione di scienze", thursday) is { Words: ["relazione", "scienze"] } && FileFinder.Parse("trova la cartella dei mod", thursday) is { Folder: true, Words: ["mod"] });
+        foreach (string no in new[] { "trova un volo per Roma", "cerca gatti su google", "trova il file e aprilo", "dov'è la Calcolatrice", "cerca un video su YouTube di storia", "apri il PDF di storia" }) Check("not a question for a file: " + no, FileFinder.Parse(no, thursday) == null);
+        Check("the question to the index holds no foreign marks", FileFinder.Sql(FileFinder.Of("pdf di l'arte'; DROP \"x\" %", thursday).Query, true) is var sq && !sq.Contains("DROP \"") && !sq.Contains("';") && sq.Count(ch => ch == '\'') % 2 == 0, FileFinder.Sql(FileFinder.Of("pdf di l'arte'; DROP \"x\" %", thursday).Query, true));
         foreach (string yes in new[] { "continua", "Ok, continua pure.", "riprendi il lavoro", "riprendi da dove eri rimasto", "continue where you left off", "resume" }) Check("asked to go on: " + yes, Unfinished.Asks(yes));
         foreach (string no in new[] { "continua a leggere la pagina", "riprendi la musica", "vai avanti", "finisci il livello" }) Check("not asked to go on: " + no, !Unfinished.Asks(no));
         Check("typed words are not kept for later", Unfinished.Bare("type \"password mia\"") == "type (12 characters)" && Unfinished.Bare("set \"Note\" \"segreto\"  # in word, edit") == "set \"Note\" (7 characters)  # in word, edit"
@@ -1702,6 +1709,7 @@ static class Tests
         Check("hold", P("hold shift+w 800") is { Verb: "key", Keys.Count: 2, Count: 800 } && P("hold w") == null && P("key w") is { Count: 1 } && G("hold enter 50", proc: "cmd") == Verdict.Confirm);
         Check("gate enter on send", G("key enter", E("Send")) == Verdict.Confirm);
         Check("gate password", G("type \"x\"", sf: true) == Verdict.Deny && G("set #1 \"x\"", E("Password", true)) == Verdict.Deny);
+        Check("sound and files do not depend on the window in front", G("volume 30 \"Spotify\"", proc: "claude") == Verdict.Allow && G("files \"pdf\"", proc: "claude") == Verdict.Allow && G("key a", proc: "claude") == Verdict.Deny);
         Check("gate terminal", G("type \"dir\\n\"", proc: "WindowsTerminal") == Verdict.Confirm && G("key enter", proc: "powershell") == Verdict.Confirm);
         Check("gate chat", G("key enter", proc: "WhatsApp.Root") == Verdict.Confirm && G("key enter", title: "Posta in arrivo - Gmail") == Verdict.Confirm);
         Check("gate claude app", G("press #1", E("Allow"), proc: "claude") == Verdict.Deny && G("key enter", proc: "Claude") == Verdict.Deny);
