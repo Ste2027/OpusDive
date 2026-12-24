@@ -96,6 +96,8 @@ Siti pubblici veri, sola lettura (Wikipedia, GitHub, MDN, documentazione di Pyth
 | Dinosauro di Chrome, regole con la zona 4 pixel troppo bassa | Da 18 s a oltre 80 s a partita: ora il PC trova da solo la linea del terreno e tiene la zona sopra |
 | Dinosauro, Claude da solo | Quattro partite da 45 a 57 s, record 1.602 (prima della correzione 182 e 1.506) |
 | Snake su playsnake.org, Claude da solo | 3.740, 370 e 2.095 punti |
+| chess.com contro il bot Martin (250), come ospite | Vinta, matto alla mossa 31, 7 minuti |
+| Geometry Dash, Stereo Madness | Giocato 4,5 minuti; percentuale della sessione non rilevata |
 
 Trovato giocando: `open` diceva "ok" anche quando la finestra non arrivava, e il testo finiva altrove; una risposta con `see` ripetuto durava 32 s; gli avvisi sui cookie venivano accettati, ora si rifiutano.
 
