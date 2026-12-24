@@ -24,7 +24,7 @@ Chiesto dall'utente il 24 dicembre 2026: "guardati un video su YouTube e impara 
 | Funzione | Come | Prova |
 |---|---|---|
 | Video (`study`, `Video.cs`) | Mette in pausa, clicca lungo la barra del tempo, prende nove momenti e legge la trascrizione. Tratti fino a 45 s: quattro immagini grandi. Aspetta la fine delle pubblicità | Video di 8:35 visto in 9,7 s. Tabella pivot imparata e fatta in Excel in 107 s, pubblicità comprese. Aeroplano di carta spiegato, dicendo quali passaggi non erano chiari. 2048: strategia imparata e casella 128 raggiunta in 147 s |
-| "Guarda come gioco" (`Spectator.cs`) | Confronta che cosa c'era sullo schermo 0,15 s prima di ogni tasto | Gioco inventato, 40 s di partita: tasti e regole giusti al primo colpo. Il giocatore era simulato |
+| "Guarda come gioco" (`Spectator.cs`) | Confronta che cosa c'era sullo schermo 0,15 s prima di ogni tasto | Gioco inventato, 40 s di partita: tasti e regole giusti al primo colpo. Poi ha giocato da solo una partita diversa: 26 punti su 29 (10 e 2 prima delle correzioni). Il giocatore era simulato |
 | Una volta, più tardi (`Later.cs`) | Promemoria, timer, "tra un'ora", "alle 23 spegni il pc". Solo con le parole dell'utente | 27 frasi, tra cui 10 che non devono far partire niente |
 | Conto alla rovescia | `countdown N` prima dell'azione; lungo: piccolo in un angolo, grande negli ultimi 10 s | Ordine giusto 3 volte su 3 con Claude vero |
 

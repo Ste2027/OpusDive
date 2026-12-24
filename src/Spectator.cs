@@ -29,6 +29,7 @@ sealed partial class Spectator
     readonly BlockingCollection<(ushort Vk, char Click, int X, int Y, long At, nint Window)> _in = new(500);
     readonly HashSet<ushort> _down = [];
     volatile bool _over;
+    int _quietAfter;
     readonly Queue<(long At, uint[] Px)> _film = new();
     public Dictionary<string, List<Moment>> Moments { get; } = [];
     public List<Move> Moves { get; } = [];
@@ -116,7 +117,10 @@ sealed partial class Spectator
         _film.Enqueue((at, px));
         while (_film.Count > 1 && at - _film.Peek().At > 700) _film.Dequeue();
         // Now and then a moment in which the person did nothing, to compare with.
-        if (Quiet.Count < 3 && Moves.Count > 2 * (Quiet.Count + 1) && at - Moves[^1].At is > 500 and < 5000) Quiet.Add(px);
+        // Right after a key the screen still shows what it answered. Only a pause much longer than usual means that there was nothing to do, or something to leave alone.
+        if (Moves.Count < 4 || Quiet.Count >= 3 || _quietAfter == Moves.Count) return;
+        var gaps = Moves.Skip(1).Zip(Moves, (b, a) => b.At - a.At).TakeLast(30).Order().ToList();
+        if (at - Moves[^1].At is var pause && pause > Math.Max(600, gaps[gaps.Count / 2] * 1.6) && pause < 10000) { Quiet.Add(px); _quietAfter = Moves.Count; }
     }
 
     /// <summary>One more move, with the picture the person saw when they decided on it.</summary>
@@ -169,6 +173,7 @@ sealed partial class Spectator
 
         Work out from this how the game is played: what each key or click does, what the user reacts to, the goal, and the tactics they use. Compare the pictures of one key with those of the others.
         Do nothing on the screen. Reply with exactly two lines: note "game" "…" with the controls, the rules and the tactics in short lines separated by \n, only what the pictures and moves support,
-        with a question mark where you are guessing; then done "…" telling the user in two or three sentences what you understood and what you are unsure of.
+        with a question mark where you are guessing. When an answer is needed in less than about two seconds, end the note with a line on how this PC can play it by rules: write the when lines before
+        starting the game, which colours, by their plain names, call for which key, and in words the zone, covering every place where they appear (its coordinates come from the screenshot of that day), then react; then done "…" telling the user in two or three sentences what you understood and what you are unsure of.
         """;
 }

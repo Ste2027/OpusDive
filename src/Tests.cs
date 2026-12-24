@@ -463,12 +463,12 @@ static class Tests
         for (int t = 0; t <= 60000; t += 60)
         {
             fan.Film(t, Shade(t));
-            if (t % 1500 == 0 && t > 0) fan.Take(new(t % 6000 == 0 ? "up" : "space", 0, 0, t, 80));
+            if (t % 1500 == 0 && t > 0 && t % 12000 != 0) fan.Take(new(t % 6000 == 0 ? "up" : "space", 0, 0, t, 80));
         }
         var seenBefore = fan.Moments["space"].All(m => Math.Abs(m.Move.At - 150 - (long)m.Px[0]) <= 60);
-        Check("the screen a moment before each key", fan.Moves.Count == 40 && fan.Moments.Count == 2 && seenBefore && fan.Moments["space"].Count is > 8 and <= 14 && fan.Moments["space"].Max(m => m.Move.At) > 40000 && fan.Quiet.Count > 0,
+        Check("the screen a moment before each key", fan.Moves.Count == 35 && fan.Moments.Count == 2 && seenBefore && fan.Moments["space"].Count is > 8 and <= 14 && fan.Moments["space"].Max(m => m.Move.At) > 40000 && fan.Quiet.Count > 0,
             $"{fan.Moves.Count} {fan.Moments["space"].Count} {seenBefore} {fan.Quiet.Count}");
-        Check("the sheet of a game", fan.Sheet() is { } played && played.Text.Contains("space: 30 times, held 80 ms") && played.Text.Contains("up: 10 times") && played.Text.Contains("the last 2 without") && played.Jpeg.Length > 1000, fan.Sheet()?.Text ?? "-");
+        Check("the sheet of a game", fan.Sheet() is { } played && played.Text.Contains("space: 30 times, held 80 ms") && played.Text.Contains("up: 5 times") && fan.Quiet.All(q => q[0] % 12000 is > 500 and < 1500) && played.Text.Contains("the last 2 without") && played.Jpeg.Length > 1000, fan.Sheet()?.Text ?? "-");
         Check("too few moves teach nothing", new Spectator().Sheet() == null);
 
         // Videos
