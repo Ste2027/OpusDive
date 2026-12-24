@@ -99,7 +99,7 @@ static partial class Events
 
     static List<Rule> Load()
     {
-        try { return File.Exists(PathOf) ? JsonSerializer.Deserialize<List<Rule>>(File.ReadAllText(PathOf)) ?? [] : []; }
+        try { return File.Exists(PathOf) ? (JsonSerializer.Deserialize<List<Rule>>(File.ReadAllText(PathOf)) ?? []).FindAll(r => r is { Kind: not null, Where: not null, Type: not null, What: not null }) : []; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return []; }
     }
     static void Keep(List<Rule> all) => Settings.Replace(PathOf, JsonSerializer.Serialize(all, new JsonSerializerOptions { WriteIndented = true }));
@@ -131,6 +131,8 @@ static partial class Events
             }
             if (Parse(request, out string? why) is not { } rule) return why;
             if (rule.What.Length < 2) return null;
+            if (rule.Kind == "file" && Opens(rule.What) && rule.Type.Split('|').Any(t => IsProgram("." + t)))
+                return Lang.T("Questo no: un programma arrivato da fuori non parte da solo. Posso spostarlo o avvisarti.", "Not this one: a program from outside does not start by itself. I can move it or tell you about it.");
             if (all.Count >= 20) return Lang.T("Ci sono già 20 eventi: toglierne uno prima.", "There are 20 events already: remove one first.");
             all.RemoveAll(r => r == rule);
             all.Add(rule);
@@ -139,6 +141,13 @@ static partial class Events
                 $"All right: every time, {Say(rule)}: \"{rule.What}\". It works while OpusDive is running. To remove it: \"remove the event {rule.What}\".");
         }
     }
+
+    /// <summary>Files that run something when they are opened. With nobody at the PC they are never opened, whatever the rule says.</summary>
+    internal static bool IsProgram(string file) => Path.GetExtension(file).ToLowerInvariant() is ".exe" or ".msi" or ".msix" or ".appx" or ".appinstaller" or ".bat" or ".cmd" or ".com" or ".scr" or ".pif" or ".ps1"
+        or ".vbs" or ".vbe" or ".js" or ".jse" or ".wsf" or ".hta" or ".jar" or ".lnk" or ".url" or ".reg" or ".cpl" or ".msc" or ".iso" or ".img" or ".vhd" or ".docm" or ".xlsm" or ".pptm";
+    [GeneratedRegex(@"\b(apri(l[oiae])?|aprir\w*|avvia\w*|lancia\w*|esegui\w*|installa\w*|open|run|start|launch|execute|install)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OpenWords();
+    internal static bool Opens(string what) => OpenWords().IsMatch(what);
 
     // ------------------------------------------------------------------ noticing
 
@@ -175,6 +184,7 @@ static partial class Events
                 List<FileInfo> files;
                 try { files = [.. new DirectoryInfo(folder.Key).EnumerateFiles().Where(f => !Unfinished(f.Name) && (f.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0).Take(20000)]; }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
+                foreach (string gone in _growing.Keys.Where(k => !File.Exists(k)).ToList()) _growing.Remove(gone);
                 bool first = !_seen.TryGetValue(folder.Key, out var seen);
                 if (first) seen = _seen[folder.Key] = new(StringComparer.OrdinalIgnoreCase);
                 seen!.IntersectWith(files.Select(f => f.Name)); // one that was deleted and comes again is new
@@ -191,7 +201,7 @@ static partial class Events
                     fresh.Add(f);
                 }
                 foreach (var r in folder)
-                    if (fresh.Where(f => r.Type.Length == 0 || r.Type.Split('|').Contains(f.Extension.TrimStart('.').ToLowerInvariant())).Select(f => f.FullName).ToList() is { Count: > 0 } mine) due.Add((r, mine));
+                    if (fresh.Where(f => !(IsProgram(f.Name) && Opens(r.What))).Where(f => r.Type.Length == 0 || r.Type.Split('|').Contains(f.Extension.TrimStart('.').ToLowerInvariant())).Select(f => f.FullName).ToList() is { Count: > 0 } mine) due.Add((r, mine));
             }
             if (rules.Any(r => r.Kind == "app"))
             {

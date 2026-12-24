@@ -359,6 +359,9 @@ static class Tests
         Check("quotes inside a text", Parser.Parse("done \"I changed \"a\" to \"b\"\"", out _)?.Text == "I changed \"a\" to \"b\"" && Parser.Parse("type \"say \\\"hi\\\" now\"", out _)?.Text == "say \"hi\" now"
             && Parser.Parse("set #4 \"the \"big\" one\"", out _) is { Id: 4, Text: "the \"big\" one" } && Parser.Parse("type \"a\" \"b\"", out _)?.Text == "a" && Parser.Parse("type \"C:\\new\\\"", out _)?.Text == "C:\\new\\"
             && Parser.Parse("type \"\"", out _) == null && Parser.Parse("set #4 \"\"", out _)?.Text == "" && Parser.Parse("say \"key \"ctrl+s\" saves\"", out _)?.Text == "key \"ctrl+s\" saves");
+        Check("private things are not kept while watching", new[] { "Password", "Mostra password", "PIN", "CVV", "Numero di carta", "Codice di verifica", "Security code" }.All(n => Observe.Private(n, "x")) && Observe.Private("Note", "la carta 4111 1111 1111 1111 ok")
+            && !new[] { "Nome", "Opinione", "Spin", "Codice prodotto", "Carta da lettere" }.Any(n => Observe.Private(n, "Ada 4111 1111")) && !Observe.Private("Tel", "+39 333 1234567"));
+        Check("programs from outside do not start by themselves", Events.IsProgram("a.PDF.exe") && !Events.IsProgram("exe.pdf") && Events.Opens("aprilo") && Events.Opens("installa il file") && Events.Opens("open it") && !Events.Opens("spostalo in Studio"));
         Check("empty cells of a spreadsheet", new[] { "B7", "B", "XFD1048576" }.All(n => Ui.EmptyCell(n, "")) && !Ui.EmptyCell("B7", "650") && !new[] { "Bozza", "b7", "7", "ABCD1", "B7 Luce", "" }.Any(n => Ui.EmptyCell(n, "")));
         // Learning by watching
         Check("asked to watch", Observe.Asks("Guarda come faccio") == "" && Observe.Asks("guarda come faccio la fattura.") == "la fattura" && Observe.Asks("Watch me do it") == "" && Observe.Asks("watch how I do an invoice") == "an invoice"
@@ -414,6 +417,12 @@ static class Tests
             Check("due at its time only", Schedule.Due(noon) == null && Schedule.Due(D(23, 13, 59)) == null && Schedule.Due(D(23, 14, 0))?.What == "apri la posta" && Schedule.Due(D(23, 14, 29)) != null && Schedule.Due(D(23, 14, 31)) == null
                 && Schedule.Missed(D(23, 14, 31))?.What == "apri la posta" && Schedule.Missed(D(23, 14, 20)) == null);
             Schedule.Done(Schedule.Due(D(23, 14, 1))!, D(23, 14, 1));
+            Schedule.Manage("chiudi Spotify ogni venerdì alle 23:50", noon);
+            var night = Schedule.Due(D(26, 0, 5)); // Friday's, on Saturday
+            Check("late, past midnight", night?.What == "chiudi Spotify" && Schedule.Due(D(26, 0, 25)) == null && Schedule.Due(D(25, 0, 5)) == null, night?.What ?? "-");
+            Schedule.Done(night!, D(26, 0, 6));
+            Check("not twice around midnight", Schedule.Due(D(26, 0, 7)) == null);
+            Schedule.Manage("togli l'orario di chiudi Spotify", noon);
             Check("once a day, and not on a day off", Schedule.Due(D(23, 14, 2)) == null && Schedule.Missed(D(23, 20, 0)) == null && Schedule.Due(D(24, 9, 0))?.What == "Fai lavoro" && Schedule.Due(D(24, 14, 5)) != null && Schedule.Due(D(26, 14, 5)) == null && Schedule.Due(D(26, 9, 5)) != null);
             Check("a schedule is removed", Schedule.Manage("togli l'orario di lavoro", noon)!.Contains("lavoro") && Schedule.All.Count == 1 && Schedule.Manage("togli l'orario di pippo", noon)!.Contains("Non c'è") && Schedule.Manage("togli tutti gli orari", noon) != null && Schedule.All.Count == 0);
         }

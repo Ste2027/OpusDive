@@ -142,6 +142,21 @@ sealed partial class Observe
         if (f != null) _field = (f.Node, f.Role, f.Name, f.Value, f.Value, front, Native.Title(front), false);
     }
 
+    /// <summary>A password that was made visible no longer counts as one for Windows; card numbers and codes never did. The name of the field, or the number itself, tells.</summary>
+    internal static bool Private(string name, string text)
+    {
+        if (PrivateWords().IsMatch(name)) return true;
+        foreach (Match m in Regex.Matches(text, @"(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)"))
+        {
+            int sum = 0, n = 0;
+            foreach (char c in m.Value.Where(char.IsAsciiDigit).Reverse()) { int v = c - '0'; if (n++ % 2 == 1 && (v *= 2) > 9) v -= 9; sum += v; }
+            if (sum % 10 == 0) return true;
+        }
+        return false;
+    }
+    [GeneratedRegex(@"passwor[dt]|passphrase|passcode|\bpwd\b|\bpin\b|\bcv[vc]2?\b|\botp\b|\biban\b|codice (di (sicurezza|verifica|accesso|recupero)|fiscale|segreto)|(security|verification|recovery|access) (code|key)|(numero|n\.)( della| di)? carta|card number|credit card|carta di credito|api key|chiave api|\btoken\b|\bsecret\b|parola d.ordine|contrase", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex PrivateWords();
+
     /// <summary>The user is done with the field: keep what stands in it, if it has changed.</summary>
     void Leave()
     {
@@ -149,6 +164,7 @@ sealed partial class Observe
         _field = null;
         if (f.Last == f.Before) return;
         In(f.Window, f.Title);
+        if (Private(f.Name, f.Last)) { Add("# the user filled in something private here: leave that to them", Lang.T("un dato riservato, che non tengo", "something private, which I do not keep")); return; }
         string text = f.Last.Length > Longest ? f.Last[..Longest] : f.Last;
         Add($"set {f.Role} {Quote(Cut(f.Name))} {Quote(text)}" + (f.Last.Length > Longest ? "  # cut here, it is longer" : "") + (f.Pasted ? "  # pasted with ctrl+v" : ""),
             Lang.T($"in {(f.Name.Length > 0 ? $"«{Cut(f.Name, 40)}»" : "un campo")} scrivi «{Cut(f.Last, 60)}»", $"in {(f.Name.Length > 0 ? $"\"{Cut(f.Name, 40)}\"" : "a field")} write \"{Cut(f.Last, 60)}\""));

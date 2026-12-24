@@ -534,7 +534,7 @@ sealed class Host : IHuman
                     own = true;
                     await Start(r.What, Events.About(r, about));
                 }
-                catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { }
+                catch (Exception e) when (e is not OutOfMemoryException) { Console.Error.WriteLine("clock: " + e.Message); } // one bad moment must not end the program or the clock
             }
 
             // Ten seconds to say no, then as if the person had asked for it.

@@ -71,7 +71,7 @@ static partial class Schedule
 
     static List<Job> Load()
     {
-        try { return File.Exists(PathOf) ? JsonSerializer.Deserialize<List<Job>>(File.ReadAllText(PathOf)) ?? [] : []; }
+        try { return File.Exists(PathOf) ? (JsonSerializer.Deserialize<List<Job>>(File.ReadAllText(PathOf)) ?? []).FindAll(j => j is { What: not null, Days: not null }) : []; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return []; }
     }
     static void Keep(List<Job> all) => Settings.Replace(PathOf, JsonSerializer.Serialize(all, new JsonSerializerOptions { WriteIndented = true }));
@@ -80,7 +80,13 @@ static partial class Schedule
     static bool On(Job j, DateTime day) => j.Days.Contains((char)('0' + (day.DayOfWeek == DayOfWeek.Sunday ? 7 : (int)day.DayOfWeek)));
 
     /// <summary>The start that is open now: today's, once its time has come and until it is handled.</summary>
-    static DateTime? Open(Job j, DateTime now) => On(j, now) && now.Date + j.At is var at && at <= now && j.Handled < at ? at : null;
+    static DateTime? Open(Job j, DateTime now)
+    {
+        var at = now.Date + j.At;
+        // A few minutes past midnight, yesterday's late start still counts.
+        if (at > now && at.AddDays(-1) is var before && now - before <= Patience) at = before;
+        return at <= now && On(j, at) && j.Handled < at ? at : null;
+    }
     /// <summary>What should start now.</summary>
     public static Job? Due(DateTime now) => All.Where(j => Open(j, now) is { } at && now - at <= Patience).OrderBy(j => j.At).FirstOrDefault();
     /// <summary>What today's time passed by: the PC was off, locked or in use for too long.</summary>
