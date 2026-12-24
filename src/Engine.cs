@@ -197,6 +197,18 @@ sealed class Engine(IHuman human)
         // A browser tells what came into view a moment after it has drawn it.
         if (_scrolled && !Game && Ui.Last is { TimedOut: false, Private: false } old && Native.IsBrowser(old.Process))
             for (var late = Stopwatch.StartNew(); late.ElapsedMilliseconds < 350 && !Token.IsCancellationRequested && Ui.Same(old, Read()); Token.WaitHandle.WaitOne(30)) { }
+        // File Explorer shows what was pasted a moment later. An unchanged list looks like a failure, and Claude did it all again.
+        if (_pasted is { } bare && !Game)
+        {
+            var seen = bare;
+            for (var late = Stopwatch.StartNew(); late.ElapsedMilliseconds < 1800 && !Token.IsCancellationRequested && Native.GetForegroundWindow() == bare.Window; Token.WaitHandle.WaitOne(60))
+            {
+                var now = Read();
+                if (!Ui.Same(bare, now) && Ui.Same(seen, now)) break; // changed, and complete
+                seen = now;
+            }
+        }
+        _pasted = null;
         _scrolled = false;
         return sw.Elapsed.TotalMilliseconds;
     }
@@ -217,11 +229,16 @@ sealed class Engine(IHuman human)
             if (_opening && c.Mutates && !Game && (c.Verb is "type" or "set" || _entered))
             {
                 // A new tab or a dialog that is still being drawn swallows letters: "sable flint number 1" arrived as "sable 1".
-                _watch.Settle(Hands, reactMs: 200, quietMs: 60, maxMs: 700, area: Native.FrontArea);
+                _watch.Settle(Hands, reactMs: _entered ? 350 : 200, quietMs: 60, maxMs: _entered ? 900 : 700, area: Native.FrontArea);
                 _marked = false;
             }
-            // In File Explorer, Enter goes to another folder, and keys sent at once still act on the old one.
-            if (c.Mutates) _entered = c.Verb == "key" && c.Keys is [0x0D] && Native.ProcessName(Native.GetForegroundWindow()).Equals("explorer", StringComparison.OrdinalIgnoreCase);
+            // In File Explorer, Enter or a double click goes to another folder, and keys sent at once still act on the old one.
+            if (c.Mutates)
+            {
+                bool files = !Game && Native.ProcessName(Native.GetForegroundWindow()).Equals("explorer", StringComparison.OrdinalIgnoreCase);
+                if (files && !Token.IsCancellationRequested && c.Verb == "key" && c.Keys is [0x11 or 0xA2, 'V']) _pasted = _entered || Ui.Last?.Window != Native.GetForegroundWindow() ? Read() : Ui.Last;
+                _entered = files && Moves(c);
+            }
             if (c.Mutates) _opening = _entered || c.Verb == "key" && Opens(c.Keys);
             if (c.Id is int id)
             {
@@ -350,7 +367,7 @@ sealed class Engine(IHuman human)
             case "click":
                 var (x, y) = t != null && !c.HasPoint ? t.Center : Point(c.X, c.Y);
                 Aim(x, y);
-                Native.Click(x, y, c.Button, c.Count);
+                Native.Click(x, y, c.Button, c.Count, c.Held);
                 return "";
             case "drag":
                 var way = new List<(int X, int Y)>();
@@ -620,6 +637,9 @@ sealed class Engine(IHuman human)
         return at == have.Length;
     }
 
+    /// <summary>In File Explorer: this may go to another folder.</summary>
+    static bool Moves(Command c) => c.Verb == "key" ? c.Keys is [0x0D] or [0x12 or 0xA4, >= 0x25 and <= 0x28] : c.Verb == "press" || c.Verb == "click" && c.Count == 2;
+    Snapshot? _pasted; // the list before a paste
     bool _entered;
     bool _opening; // the last keys may have opened a tab, a dialog or a menu
     /// <summary>Shortcuts after which something new gets the letters. Not those that work inside the text.</summary>

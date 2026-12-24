@@ -81,11 +81,14 @@ static unsafe class Native
         return Mouse(0x0001 | 0x8000 | 0x4000, Norm(x, l, w), Norm(y, t, h));
     }
 
-    public static void Click(int x, int y, string button = "left", int count = 1)
+    public static void Click(int x, int y, string button = "left", int count = 1, string held = "")
     {
         var (down, up) = button switch { "right" => (0x8u, 0x10u), "middle" => (0x20u, 0x40u), _ => (0x2u, 0x4u) };
         var list = new List<INPUT> { MoveTo(x, y) };
+        ushort key = held switch { "ctrl" => 0xA2, "shift" => 0xA0, _ => 0 };
+        if (key != 0) list.Insert(0, Vk(key, false));
         for (int i = 0; i < count; i++) { list.Add(Mouse(down)); list.Add(Mouse(up)); }
+        if (key != 0) list.Add(Vk(key, true)); // all in one go, so the key cannot stay down
         Send(CollectionsMarshal.AsSpan(list));
     }
 

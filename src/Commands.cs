@@ -24,6 +24,8 @@ sealed record Command(string Verb, string Raw)
     /// <summary>Topic of a note.</summary>
     public string Topic { get; init; } = "";
     public string Button { get; init; } = "left";
+    /// <summary>A key held during a click: "ctrl" or "shift", to choose several things.</summary>
+    public string Held { get; init; } = "";
     public int Count { get; init; } = 1;
     public IReadOnlyList<ushort> Keys { get; init; } = [];
     public bool Mutates => Verb is not ("say" or "done" or "wait" or "see" or "look" or "hard" or "note" or "remember" or "watch" or "draw" or "guide" or "when");
@@ -72,7 +74,7 @@ static class Parser
 {
     public const string Help = """
         press #N              activate an element (button, link, menu item, checkbox, tab)
-        click #N | click X Y  mouse click; add right, middle or double
+        click #N | click X Y  mouse click; add right, middle or double; add ctrl or shift to choose several things, such as files: click #4, click #9 ctrl
         type "text"           type at the keyboard focus
         type #N "text"        focus element N, then type
         set #N "text"         replace the whole content of a field, or move a slider: set #N "25"
@@ -103,7 +105,7 @@ static class Parser
         """;
 
     static readonly HashSet<string> Verbs = ["press", "click", "type", "set", "key", "hold", "turn", "scroll", "drag", "open", "url", "focus", "wait", "see", "look", "say", "note", "remember", "watch", "guide", "done", "hard", "snake", "dash", "draw", "when", "react"];
-    static readonly HashSet<string> Extras = ["left", "right", "middle", "double", "triple", "smooth", "oval"];
+    static readonly HashSet<string> Extras = ["left", "right", "middle", "double", "triple", "smooth", "oval", "ctrl", "shift"];
     static readonly HashSet<string> Colors = ["red", "green", "blue", "yellow", "white", "black", "orange"];
 
     /// <summary>True when the line does not even start like a command: a thought the model wrote down.</summary>
@@ -123,12 +125,15 @@ static class Parser
     /// <summary>Claude sometimes wraps a command in tool tags it does not have. The command inside is meant; a bare tag is nothing.</summary>
     public static string Untag(string line)
     {
-        line = line.Trim();
+        line = Holding(line.Trim());
         if (!line.StartsWith('<')) return line;
         if (System.Text.RegularExpressions.Regex.Match(line, "^<invoke name=\"(\\w+)\"\\s*/?>(.*?)(</invoke>)?$") is { Success: true } m && Verbs.Contains(m.Groups[1].Value))
             return $"{m.Groups[1].Value} {m.Groups[2].Value}".Trim();
         return System.Text.RegularExpressions.Regex.Replace(line, "^(</?[A-Za-z_:]+[^<>]*>\\s*)+|(\\s*</[A-Za-z_:]+>)+$", "").Trim();
     }
+
+    /// <summary>"ctrl+click #5" and "key ctrl+click #5" mean "click #5 ctrl", "double click #5" means "click #5 double".</summary>
+    static string Holding(string line) => System.Text.RegularExpressions.Regex.Replace(line, @"^(?:key |press )?(?:(ctrl|shift)\+|(double|right|middle) )click ([#\d][#\d ]*(?:left|double)?)$", "click $3 $1$2", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     static readonly Dictionary<string, ushort> Vk = MakeKeys();
 
@@ -159,7 +164,7 @@ static class Parser
     public static Command? Parse(string line, out string error)
     {
         error = "";
-        string raw = line.Trim().Trim('`');
+        string raw = Holding(line.Trim().Trim('`'));
         var parts = Split(Requote(raw), out error);
         if (parts == null) return null;
         if (parts.Count == 0) { error = "empty line"; return null; }
@@ -198,6 +203,7 @@ static class Parser
                     HasPoint = id == null, X = id == null ? nums[0] : 0, Y = id == null ? nums[1] : 0,
                     Button = words.Contains("right") ? "right" : words.Contains("middle") ? "middle" : "left",
                     Count = words.Contains("double") ? 2 : words.Contains("triple") ? 3 : 1,
+                    Held = words.Contains("ctrl") ? "ctrl" : words.Contains("shift") ? "shift" : "",
                 };
             case "type" when text is { Length: > 0 and <= 20000 }: return c;
             case "set" when id != null && text is { Length: <= 20000 }: return c;
