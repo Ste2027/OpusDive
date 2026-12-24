@@ -172,6 +172,38 @@ sealed class Reflexes
         }
     }
 
+    /// <summary>
+    /// The first row, from the top, that is not background nearly all along: the line or the block the hero runs on. -1: none.
+    /// Pebbles and bumps on it are no things to jump over. In Chrome's dinosaur a zone 4 pixels too low ended after 18 seconds, the right one never in 90.
+    /// </summary>
+    internal static int Floor(byte[] px, int w, int h)
+    {
+        uint At(int x, int y) { int i = (y * w + x) * 4; return (uint)(px[i] | px[i + 1] << 8 | px[i + 2] << 16); }
+        if (w < 8 || h < 8) return -1;
+        int step = Math.Max(1, w / 200);
+        var air = new Dictionary<uint, int>();
+        for (int y = 0; y < h / 3; y++) for (int x = 0; x < w; x += step) air[At(x, y)] = air.GetValueOrDefault(At(x, y)) + 1;
+        uint sky = air.MaxBy(c => c.Value).Key;
+        for (int y = h / 3; y < h; y++)
+        {
+            int n = 0, all = 0;
+            for (int x = 0; x < w; x += step, all++) if (Far(At(x, y), sky) > 40) n++;
+            if (n >= all * 0.8) return y;
+        }
+        return -1;
+    }
+
+    /// <summary>The zone of a runner, ended a little above the ground.</summary>
+    static Rule AboveGround(Rule rule, Native.RECT limits)
+    {
+        var z = rule.Zone;
+        if (rule.Act != "jump" || rule.Edge is not ("left" or "right") || z.H < 16) return rule;
+        var strip = z with { T = z.T, B = Math.Min(limits.B, z.B + z.H / 2) };
+        int floor = Floor(Screen.Grab(strip, strip.W, strip.H, smooth: false), strip.W, strip.H);
+        int bottom = strip.T + floor - Math.Max(3, z.H / 7);
+        return floor < 0 || bottom >= z.B || bottom - z.T < z.H / 2 ? rule : rule with { Zone = z with { B = bottom } };
+    }
+
     /// <summary>Which sampled points of the zone belong to a thing, not to the background.</summary>
     (bool[] Mask, int W, int H, int Step) Things(State s, byte[] px, double ms)
     {
@@ -414,7 +446,7 @@ sealed class Reflexes
                     else
                     {
                         var was = rules;
-                        rules = rules.Select((r, i) => noses[i]?.Zone() is { } z ? r with { Zone = z } : r).ToList();
+                        rules = rules.Select((r, i) => AboveGround(noses[i]?.Zone() is { } z ? r with { Zone = z } : r, front)).ToList();
                         for (int i = 0; i < rules.Count; i++)
                             if (!rules[i].Zone.Equals(was[i].Zone)) placed += $" Zone {i + 1} now fits the hero, {Math.Abs(rules[i].Zone.L - was[i].Zone.L) + Math.Abs(rules[i].Zone.R - was[i].Zone.R) + Math.Abs(rules[i].Zone.T - was[i].Zone.T) + Math.Abs(rules[i].Zone.B - was[i].Zone.B)} pixels off yours.";
                         noses.Clear();

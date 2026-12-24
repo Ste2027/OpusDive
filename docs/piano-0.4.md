@@ -89,6 +89,16 @@ Cause trovate: dopo un avviso i numeri degli elementi ripartivano da 1 e indicav
 
 Siti pubblici veri, sola lettura (Wikipedia, GitHub, MDN, documentazione di Python): 24 risposte giuste su 24, di solito 5-7 s. Nel confronto della lista di 200 righe, in alcuni giri della versione vecchia si era aperto il selettore dei profili di Brave: parte del ritardo viene da lì.
 
+### Giochi, mattina del 24 dicembre
+
+| Gioco | Risultato |
+|---|---|
+| Dinosauro di Chrome, regole con la zona 4 pixel troppo bassa | Da 18 s a oltre 80 s a partita: ora il PC trova da solo la linea del terreno e tiene la zona sopra |
+| Dinosauro, Claude da solo | Quattro partite da 45 a 57 s, record 1.602 (prima della correzione 182 e 1.506) |
+| Snake su playsnake.org, Claude da solo | 3.740, 370 e 2.095 punti |
+
+Trovato giocando: `open` diceva "ok" anche quando la finestra non arrivava, e il testo finiva altrove; una risposta con `see` ripetuto durava 32 s; gli avvisi sui cookie venivano accettati, ora si rifiutano.
+
 ## 0.5: comandi dal telefono
 
 Studio a parte, perché apre il PC verso l'esterno. Strada da valutare per prima: una pagina sulla rete di casa, abbinata con un codice QR, spenta all'inizio, che può solo avviare routine già salvate, vedere il resoconto e fermare tutto. Niente servizi esterni e niente comandi liberi, finché la sicurezza non è provata.

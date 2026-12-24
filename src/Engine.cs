@@ -923,6 +923,10 @@ sealed class Engine(IHuman human)
         return Launch(() => Apps.Launch(app.Id), app.Name);
     }
 
+    /// <summary>Does this window belong to the app of that name? "Spotify" shows a song in its title, the calculator runs in a frame of Windows.</summary>
+    internal static bool Named(string app, string title, string process) => title.Contains(app, StringComparison.CurrentCultureIgnoreCase)
+        || process.Length > 2 && app.Replace(" ", "").Contains(process, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Launch and return as soon as a new window is in front.</summary>
     string Launch(Action start, string what)
     {
@@ -943,6 +947,7 @@ sealed class Engine(IHuman human)
                 Native.Activate(behind.Handle);
                 continue;
             }
+            if (now == before && sw.ElapsedMilliseconds > 2000 && Named(what, title, Native.ProcessName(now))) return $"{what} was in front already";
             // The same page again in a browser that is already in front changes nothing to wait for.
             if (now == before && Native.Title(now) == title) { if (sw.ElapsedMilliseconds > 1500 && what == "browser" && Native.ProcessName(now).Equals(Native.DefaultBrowser, StringComparison.OrdinalIgnoreCase)) return "the page in front has not changed: it is the same page, or it has not loaded yet"; continue; }
             if (Native.Class(now) is "Shell_TrayWnd" or "ForegroundStaging") continue;
@@ -951,7 +956,9 @@ sealed class Engine(IHuman human)
             if (now != bare) (bare, since) = (now, sw.ElapsedMilliseconds);
             else if (sw.ElapsedMilliseconds - since > (what == "browser" || Native.IsBrowser(Native.ProcessName(now)) ? 600 : 4000)) return "a window without a title is in front";
         }
-        return $"{what} started, but its window is not in front yet";
+        if (Token.IsCancellationRequested) return "stopped";
+        // Chrome had crashed and did not come back: the address meant for it was typed into a note that stood in front.
+        throw new InvalidOperationException($"no window of {what} came to the front within 8 seconds: it may still be starting, or was in front already. Look before you type");
     }
 
     /// <summary>Run several lines, then report results and the new state in one answer: one model round trip instead of many.</summary>

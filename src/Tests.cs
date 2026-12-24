@@ -57,6 +57,8 @@ static class Fixture
     /// <summary>Checks press keys and take the focus: start only when nobody has touched the PC for a few seconds.</summary>
     static void WaitForIdle()
     {
+        // A controller that drifts counts as input for Windows for ever; whoever has checked by other means says so.
+        if (Environment.GetEnvironmentVariable("OPUSDIVE_TEST_NOW") == "1") return;
         var i = new LastInput { Size = 8 };
         for (int t = 0; GetLastInputInfo(ref i) && unchecked((uint)Environment.TickCount - i.Time) < 4000; t++)
         {
@@ -478,6 +480,15 @@ static class Tests
         Check("film strip under the picture", both.Length == bw * tall && both.AsSpan(0, bw * bh).SequenceEqual(big) && both[(bh + 4) * bw] == 0x101010 && both[(bh + 4) * bw + 3 * (tw + 4)] == 0x404040 && both[bh * bw] == 0xFF00FF && (long)bw * tall < 1_160_000, $"{bw}x{tall}");
         Check("film only when something moves", Film.Moves(tiny) && Film.Moves([tiny[0], [.. tiny[0].Select((_, i) => i < 40 ? 0xFFFFFFu : 0x101010u)]]) && !Film.Moves([tiny[0], tiny[0]]) && !Film.Moves([]));
         IReadOnlyList<ushort> K(string x) => Parser.Parse("key " + x, out _)!.Keys;
+        Check("app already in front", Engine.Named("Spotify", "Voyage - Periferija", "Spotify") && Engine.Named("Calcolatrice", "Calcolatrice", "ApplicationFrameHost") && Engine.Named("Google Chrome", "x", "chrome") && !Engine.Named("Google Chrome", "Senza titolo - Blocco note", "Notepad"));
+        byte[] Field(int line, bool block)
+        {
+            var px = new byte[200 * 90 * 4];
+            for (int y = 0; y < 90; y++) for (int x = 0; x < 200; x++)
+                if (y == line && x % 20 != 0 || block && y > line || x is > 90 and < 110 && y > 40 && y < line || y == line - 4 && x is > 30 and < 50) px[(y * 200 + x) * 4] = px[(y * 200 + x) * 4 + 1] = px[(y * 200 + x) * 4 + 2] = 200;
+            return px;
+        }
+        Check("ground of a runner", Reflexes.Floor(Field(70, false), 200, 90) == 70 && Reflexes.Floor(Field(60, true), 200, 90) == 60 && Reflexes.Floor(new byte[200 * 90 * 4], 200, 90) == -1);
         Check("keys that scroll a page", new[] { "pagedown", "pageup", "home", "ctrl+end", "space" }.All(k => Engine.Scrolls(K(k))) && !new[] { "down", "enter", "ctrl+a", "tab" }.Any(k => Engine.Scrolls(K(k))));
         Check("keys that open something", new[] { "ctrl+t", "ctrl+n", "ctrl+s", "ctrl+f", "win", "f2", "alt+f", "ctrl+shift+n", "ctrl+l" }.All(k => Engine.Opens(K(k))) && !new[] { "ctrl+a", "ctrl+end", "enter", "tab", "delete", "ctrl+v" }.Any(k => Engine.Opens(K(k))));
         Check("lost letters are told from another text", Engine.Part("sable1", "sableflintnumber1") && !Engine.Part("table", "sableflint") && !Engine.Part("sable1x", "sableflintnumber1"));
@@ -533,6 +544,10 @@ static class Tests
         Check("a mistyped command still stops the rest", typo.R is { Summary: "visto", Steps: 0 } && typo.B.Got[1].Contains("rejected"), typo.R.ToString());
         var endless = await Do("guarda", 200, "see\n" + string.Join("\n", Enumerable.Repeat("I should not write any more tags now.", 40)), "done \"basta\"");
         Check("a reply that goes on after its end is broken off", endless.R.Summary == "basta" && endless.R.Ms < 3500, endless.R.ToString());
+        var looped = await Do("gioca a snake", 100, "say \"via\"\n" + string.Join("\n", Enumerable.Repeat("<invoke name=\"see\">\n</invoke>", 60)), "done \"basta\"");
+        var bare = await Do("gioca a snake", 5, "Il record finale di questa partita è 1602.\n<invoke name=\"done\">\n<parameter name=\"summary\">x</parameter>\n</invoke>");
+        Check("done without its text takes the sentence before it", bare.R.Summary.Contains("1602"), bare.R.ToString());
+        Check("the same in a game", looped.R is { Summary: "basta", Steps: 1 } && looped.R.Ms < 6000, looped.R.ToString());
 
         var monologue = await Do("guarda", 20, string.Concat(Enumerable.Repeat("no wait, ", 40)) + "\n" + string.Join("\n", Enumerable.Repeat(string.Concat(Enumerable.Repeat("hm no 5 6 ", 30)), 200)), "done \"basta\"");
         Check("a very long reply without commands is broken off", monologue.R.Summary == "basta" && monologue.R.Ms < 3000, monologue.R.ToString());
