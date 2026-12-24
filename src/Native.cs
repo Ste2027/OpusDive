@@ -527,10 +527,13 @@ static unsafe class Native
         return r.L <= m.L && r.T <= m.T && r.R >= m.R && r.B >= m.B;
     }
 
-    public static RECT MonitorOf(nint h)
+    public static RECT MonitorOf(nint h) => Bounds(MonitorFromWindow(h, 2));
+    /// <summary>The screen that Windows calls the main one.</summary>
+    public static RECT MainMonitor() => Bounds(MonitorFromWindow(0, 1));
+    static RECT Bounds(nint monitor)
     {
         var mi = new MONITORINFO { size = sizeof(MONITORINFO) };
-        GetMonitorInfoW(MonitorFromWindow(h, 2), ref mi);
+        GetMonitorInfoW(monitor, ref mi);
         return mi.mon;
     }
 }

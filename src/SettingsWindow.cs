@@ -19,7 +19,7 @@ sealed class SettingsWindow
     readonly TextBox _own, _known;
     readonly Dictionary<string, RadioButton> _names = [];
     Action? _named;
-    readonly CheckBox _keep, _speak, _tidy, _goOn, _diary, _starts;
+    readonly CheckBox _keep, _speak, _tidy, _goOn, _diary, _starts, _follow;
     readonly string _knew; // the memory as it was when the window opened
     readonly Dictionary<Pace, RadioButton> _paces = [];
     readonly Dictionary<Shortcut, RadioButton> _keys = [], _writes = [];
@@ -66,6 +66,7 @@ sealed class SettingsWindow
         _diary = Tick(T("Tieni il diario di quello che faccio con OpusDive", "Keep a diary of what I do with OpusDive"), Settings.Diary);
         _starts = Tick(T("Avvisami da solo delle cose importanti (tre al giorno al massimo)", "Tell me about important things by yourself (three a day at most)"), Settings.Initiative);
         _speak = Tick(T("Leggi le risposte ad alta voce", "Read answers aloud"), Settings.Speak);
+        _follow = Tick(T("L'isola segue la finestra attiva anche sugli altri schermi", "The island follows the active window to other screens"), Settings.Follow);
         _goOn = Tick(T("Claude continua a lavorare mentre scrivo una correzione", "Claude goes on working while I type a correction"), Settings.GoOn);
         _tidy = Tick(T("Claude sistema punteggiatura ed errori", "Claude fixes punctuation and errors"), Settings.Tidy);
 
@@ -89,7 +90,7 @@ sealed class SettingsWindow
             Head(T("Istruzioni personali", "Your instructions"), T("Valgono per ogni richiesta. Per esempio: «Usa sempre Brave» o «Rispondi in due righe». Non scrivere password.", "They count for every request. For example: \"Always use Brave\" or \"Answer in two lines\". Do not write passwords.")),
             Frame(_own), _count,
             Head(T("Memoria", "Memory"), T("Quello che OpusDive sa di te, una cosa per riga. Puoi cambiarlo o cancellarlo.", "What OpusDive knows about you, one thing per line. You can change or delete it.")), Frame(_known), _keep, _diary, _starts,
-            Head(T("Scorciatoia", "Shortcut"), T("Tienila premuta per parlare, toccala per scrivere.", "Hold it to talk, tap it to type.")), keys, _goOn,
+            Head(T("Scorciatoia", "Shortcut"), T("Tienila premuta per parlare, toccala per scrivere.", "Hold it to talk, tap it to type.")), keys, _goOn, _follow,
             Head(T("Il nome", "The name"), T("Di' «Jarvis, apri Spotify» senza premere niente. Il microfono resta acceso, ma quello che dici senza il nome resta su questo PC e viene buttato.", "Say \"Jarvis, open Spotify\" without pressing anything. The microphone stays on, but what you say without the name stays on this PC and is dropped.")), names,
             Head(T("Dettatura", "Dictation"), T("Tienila premuta e parla: il testo compare dove stai scrivendo, in qualsiasi app.", "Hold it and talk: the text appears where you are typing, in any app.")), writes, _tidy,
             Head(T("Velocità del mouse", "Mouse speed"), T("Più lento è più facile da seguire e da fermare. Nei giochi resta immediato.", "Slower is easier to follow and to stop. In games it stays instant.")), paces,
@@ -130,6 +131,7 @@ sealed class SettingsWindow
             if (name != Name.Mine) { Settings.Name = name; _named?.Invoke(); }
             Settings.Tidy = _tidy.IsChecked == true;
             Settings.GoOn = _goOn.IsChecked == true;
+            Settings.Follow = _follow.IsChecked == true;
             Settings.Instructions = _own.Text;
             Settings.Memory = _keep.IsChecked == true;
             Settings.Speak = _speak.IsChecked == true;
@@ -159,11 +161,20 @@ sealed class SettingsWindow
     public void Close() => _window.Close();
     public static bool IsOpen => _open != null;
 
-    /// <summary>Save what is drawn now as a PNG: screenshots cannot show this window.</summary>
-    public void Picture(string file)
+    /// <summary>The settings as a picture, without opening the window (development).</summary>
+    public static void Draw(string file)
     {
-        _window.UpdateLayout();
-        var body = (FrameworkElement)_window.Content;
+        var s = new SettingsWindow();
+        var body = (FrameworkElement)s._window.Content;
+        s._window.Content = null;
+        body.Measure(new Size(504, double.PositiveInfinity)); body.Arrange(new Rect(body.DesiredSize)); body.UpdateLayout();
+        s.Picture(file, body);
+    }
+
+    /// <summary>Save what is drawn now as a PNG: screenshots cannot show this window.</summary>
+    public void Picture(string file) { _window.UpdateLayout(); Picture(file, (FrameworkElement)_window.Content); }
+    void Picture(string file, FrameworkElement body)
+    {
         int w = (int)body.ActualWidth * 2, h = (int)body.ActualHeight * 2;
         var picture = new RenderTargetBitmap(w, h, 192, 192, PixelFormats.Pbgra32);
         var back = new DrawingVisual();

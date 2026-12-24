@@ -246,6 +246,15 @@ static class Program
                         Console.WriteLine($"{System.IO.Path.GetFileName(file)} {name}: {mine.Count - missed.Count} of {mine.Count} heard, {wrong.Count} of {lines.Count - mine.Count} wrong{(missed.Count + wrong.Count > 0 ? "\n   missed " + string.Join(" / ", missed.Select(l => l.Text)) + "\n   wrong " + string.Join(" / ", wrong.Select(l => l.Text)) : "")}");
                     }
                 return 0;
+            case "settings-card" when args.Length > 1: // Development: the settings as a picture, without a window
+                {
+                    Settings.Folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "opusdive-test-none");
+                    var made = new Thread(() => { SettingsWindow.Draw(args[1]); Environment.Exit(0); });
+                    made.SetApartmentState(ApartmentState.STA); made.Start(); made.Join();
+                    return 0;
+                }
+            case "place": // Development: where the island would go
+                Console.WriteLine($"main {Native.MainMonitor().L},{Native.MainMonitor().T}; window in use {Native.MonitorOf(Native.GetForegroundWindow()).L}; follows {Settings.Follow}"); return 0;
             case "qr-card" when args.Length > 1: // Development: the window with the code as a picture, without a window
                 {
                     var made = new Thread(() =>

@@ -413,19 +413,20 @@ sealed class Island
             _views[view].BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, Ms(fresh ? 0 : 160)));
             Spin(view is View.Work or View.Transcribe);
         }
-        if (move) Place(); // the user may work on another monitor by now
+        if (move) Place(); // the setting, the main screen or the window in use may have changed
         if (!Window.IsVisible) Window.Show();
         Fit(fresh);
         if (fresh) _shell.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, Ms(110)));
     }
 
-    /// <summary>Top centre of the monitor in use, in real pixels: monitors can differ in scale.</summary>
+    /// <summary>Top centre of the main screen, or of the one in use, in real pixels: monitors can differ in scale.</summary>
     void Place()
     {
         nint front = Native.GetForegroundWindow();
-        if (front == Handle) return;
+        bool follow = Settings.Follow;
+        if (follow && front == Handle) return;
         const uint keep = 0x1 | 0x4 | 0x10; // size, order and focus stay
-        var m = Native.MonitorOf(front);
+        var m = follow ? Native.MonitorOf(front) : Native.MainMonitor();
         Native.SetWindowPos(Handle, 0, m.L + m.W / 4, m.T, 0, 0, keep); // first onto that monitor: its scale can change the size
         Native.GetWindowRect(Handle, out var r);
         Native.SetWindowPos(Handle, 0, m.L + (m.W - r.W) / 2, m.T + 8 * r.W / 520, 0, 0, keep);

@@ -88,6 +88,9 @@ static class Settings
     /// <summary>Does Claude go on while the user types a correction?</summary>
     public static bool GoOn { get => Get("typing") == "goes on"; set => Put("typing", value ? "goes on" : "pauses"); }
 
+    /// <summary>Does the island go to the screen of the window in use? Otherwise it stays on the main one.</summary>
+    public static bool Follow { get => Get("island") == "follows"; set => Put("island", value ? "follows" : "main screen"); }
+
     /// <summary>Read answers aloud?</summary>
     public static bool Speak { get => Get("speak") == "on"; set => Put("speak", value ? "on" : "off"); }
 
