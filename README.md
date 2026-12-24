@@ -66,6 +66,9 @@ For voice, hold `Ctrl+Space`: the first time it asks to download the speech mode
 - `opusdive.exe autostart on|off` starts the island with Windows.
 - "Save this as *work*" keeps the last finished request as a routine. "Do *work*" repeats it. "Which routines do I have?" and "delete the routine *work*" manage them.
 - **"Watch how I do it":** do something once by hand, then say "done". It lists the steps it saw. "Save this as *invoice*, the customer changes" keeps them, and "do *invoice* for Rossi" repeats them with the new name. While it watches, a red dot stays on the island; `Esc` ends it, and so do ten minutes.
+- **"Watch a video and learn how to..., then do it":** it searches YouTube, looks through a fitting video, notes the steps in its own words, closes the tab and does the task. It sees nine pictures from beginning to end and reads the transcript, then looks closer at the parts that matter. An 8½-minute video took it 10 seconds. It waits for advertisements to end and downloads nothing.
+- **"Watch how I play":** play a round, then say "done". It compares what was on the screen just before each key, tells you which rules it understood and what it is unsure of, and keeps that for "you play". Pictures stay in memory and a few go to Claude once.
+- **Later, once:** "remind me in ten minutes to call Anna", "timer of 5 minutes", "in an hour open Spotify", "shut down the PC at 11 pm" (with a minute of warning). "Open the calculator after a countdown from 10" counts on the screen first. "Which reminders do I have?" and "cancel the timer" manage them.
 - **At a set time:** "Tidy my downloads every Friday at 6 pm". "Which schedules do I have?" and "remove the schedule ..." manage them.
 - **When something happens:** "When a PDF arrives in Downloads, move it to Study". It knows new files in a folder, an app being opened, and signing in to Windows. "Which events do I have?" lists them. A program that arrives this way is never opened by itself.
 - Both work while the island is running. They wait until you have left the PC alone, show ten seconds of warning (`Esc` skips), ask before risky steps as always, and do not start on a locked PC or above 90% of the plan's 5-hour limit. A schedule that was missed asks you first.
@@ -145,7 +148,7 @@ node tests\mcp-smoke.mjs build\opusdive.exe   needs Italian Windows (opens "Calc
 
 ## Roadmap
 
-Done: type or talk, correct it while it works, take the mouse and let it go on afterwards, stop at any time, routines, blocked apps, continuous listening, acting while you talk, drawing on the screen, your own instructions, shortcuts, mouse speed, memory, spoken answers, dictation anywhere, correcting without a pause, watching a window, following moving things in games, a report with undo, teacher mode, schedules, events, a counter of what it uses of your plan, learning by watching you do something once.
+Done: type or talk, correct it while it works, take the mouse and let it go on afterwards, stop at any time, routines, blocked apps, continuous listening, acting while you talk, drawing on the screen, your own instructions, shortcuts, mouse speed, memory, spoken answers, dictation anywhere, correcting without a pause, watching a window, following moving things in games, a report with undo, teacher mode, schedules, events, a counter of what it uses of your plan, learning by watching you do something once, learning from videos, learning a game by watching you play, reminders and timers.
 
 Next: requests from the phone, once that can be done safely.
 

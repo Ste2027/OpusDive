@@ -27,6 +27,7 @@ sealed class Reflexes
         public uint Ground, New;
         public double NewSince = -1, Most = 60, Speed;
         public bool Known, On, Near;
+        public bool[] Before = [];
         public readonly List<Track> Tracks = [];
         public readonly List<(double Ms, int X, int Y)> Clicked = [];
         public int Count;
@@ -86,10 +87,18 @@ sealed class Reflexes
                 if (on && !s.On) { Count(s); if (_down.TryAdd(r.Key, double.MaxValue)) key(r.Key, false); }
                 if (!on && s.On && _down.Remove(r.Key)) key(r.Key, true);
             }
-            else if (on && !s.On) Tap(s);
-            s.On = on;
+            else if (on && (!s.On || Elsewhere(s, mask, n))) Tap(s);
+            (s.On, s.Before) = (on, mask);
         }
 
+        // The next one can come in the same instant in which the last one goes. What moves always covers part of where it just was; a new one elsewhere does not.
+        bool Elsewhere(State s, bool[] mask, int n)
+        {
+            if (s.Before.Length != mask.Length || ms - s.Last < 60) return false;
+            int shared = 0;
+            for (int i = 0; i < mask.Length; i++) if (mask[i] && s.Before[i]) shared++;
+            return shared * 20 < n;
+        }
         void Count(State s) { s.Count++; s.Last = ms; }
         void Tap(State s)
         {

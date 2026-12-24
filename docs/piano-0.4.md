@@ -6,7 +6,7 @@ Decisione: i modelli restano i 5.5. Dalla 0.3.1 Sonnet fa anche le richieste sem
 
 ## Stato al 24 dicembre 2026
 
-I passi 1-6 sono fatti, nel ramo `0.4-lavori`. Del 6 mancano le regole per i giochi.
+I passi 1-6 sono fatti, nel ramo `0.4-lavori`. Le regole dei giochi si imparano con "guarda come gioco" (0.4.1, qui sotto).
 
 | Passo | Misura |
 |---|---|
@@ -16,6 +16,21 @@ I passi 1-6 sono fatti, nel ramo `0.4-lavori`. Del 6 mancano le regole per i gio
 | 4. Orari | Partito da solo all'ora giusta. Corretto un blocco: il campo di testo vuoto lasciato aperto lo fermava |
 | 5. Eventi | Partito una volta per file. Un nome di file che dava ordini non è stato obbedito |
 | 6. Impara guardando | Modulo web di 9 passi mostrato una volta: 5 ripetizioni su 5 con altri nomi e la finestra spostata, 2,8-5,6 s. Cartella più appunto in tre programmi: 2 su 2. La persona era simulata |
+
+## 0.4.1: impara da solo
+
+Chiesto dall'utente il 24 dicembre 2026: "guardati un video su YouTube e impara guardando", senza dover spiegare niente.
+
+| Funzione | Come | Prova |
+|---|---|---|
+| Video (`study`, `Video.cs`) | Mette in pausa, clicca lungo la barra del tempo, prende nove momenti e legge la trascrizione. Tratti fino a 45 s: quattro immagini grandi. Aspetta la fine delle pubblicità | Video di 8:35 visto in 9,7 s. Tabella pivot imparata e fatta in Excel in 107 s, pubblicità comprese. Aeroplano di carta spiegato, dicendo quali passaggi non erano chiari. 2048: strategia imparata e casella 128 raggiunta in 147 s |
+| "Guarda come gioco" (`Spectator.cs`) | Confronta che cosa c'era sullo schermo 0,15 s prima di ogni tasto | Gioco inventato, 40 s di partita: tasti e regole giusti al primo colpo. Il giocatore era simulato |
+| Una volta, più tardi (`Later.cs`) | Promemoria, timer, "tra un'ora", "alle 23 spegni il pc". Solo con le parole dell'utente | 27 frasi, tra cui 10 che non devono far partire niente |
+| Conto alla rovescia | `countdown N` prima dell'azione; lungo: piccolo in un angolo, grande negli ultimi 10 s | Ordine giusto 3 volte su 3 con Claude vero |
+
+Corretto strada facendo: in Office italiano `ctrl+s` sottolinea e non salva; ora preme il pulsante Salva. Claude diceva "dopo il video" senza averlo guardato: ora il programma non accetta la fine del compito senza `study`.
+
+Limiti: senza trascrizione restano solo le immagini. Il video si vede a momenti, quindi i gesti veloci possono sfuggire.
 
 ## I passi
 
@@ -103,7 +118,7 @@ Trovato giocando: `open` diceva "ok" anche quando la finestra non arrivava, e il
 
 ## 0.5: comandi dal telefono
 
-Studio a parte, perché apre il PC verso l'esterno. Strada da valutare per prima: una pagina sulla rete di casa, abbinata con un codice QR, spenta all'inizio, che può solo avviare routine già salvate, vedere il resoconto e fermare tutto. Niente servizi esterni e niente comandi liberi, finché la sicurezza non è provata.
+Studio in [piano 0.5](piano-0.5.md). Aspetta il sì dell'utente.
 
 ## Fuori dal piano
 

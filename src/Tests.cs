@@ -438,6 +438,22 @@ static class Tests
         int loud = Sound.Level;
         Check("the volume of this PC is read and kept", loud is >= 0 and <= 100, $"{loud}");
 
+        // Two red things after each other without a gap: elsewhere it is a new one, moving on it is the same.
+        int Taps(params int[] at)
+        {
+            var eyes = new Reflexes([new(new() { L = 0, T = 0, R = 200, B = 60 }, "", 0, "red", "key", 0x4A, 30)]);
+            int taps = 0; double ms = 0;
+            foreach (int x in at)
+                for (int k = 0; k < 30; k++, ms += 5)
+                {
+                    var px = new byte[200 * 60 * 4];
+                    if (x >= 0) for (int y = 10; y < 50; y++) for (int i = x; i < x + 40; i++) px[(y * 200 + i) * 4 + 2] = 230;
+                    eyes.See(px, ms, (_, up) => { if (!up) taps++; }, (_, _) => { });
+                }
+            return taps;
+        }
+        Check("the same colour elsewhere is a new one", Taps(0, 100) == 2 && Taps(0, -1, 0) == 2 && Taps(0) == 1 && Taps([.. Enumerable.Range(0, 40).Select(i => i * 4)]) == 1, $"{Taps(0, 100)} {Taps(0, -1, 0)} {Taps([.. Enumerable.Range(0, 40).Select(i => i * 4)])}");
+
         // Learning a game from the player
         Check("watch me play is understood", new[] { "guarda come gioco", "guardami giocare", "impara le regole guardandomi", "impara il gioco guardandomi giocare", "ora osserva mentre gioco", "watch me play", "learn the rules by watching me" }.All(Spectator.Asks)
             && !new[] { "guarda come faccio", "gioca tu", "guarda un video su come si gioca a 2048 e impara", "come si gioca a scacchi?", "impara a giocare a 2048" }.Any(Spectator.Asks));
