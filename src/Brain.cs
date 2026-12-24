@@ -23,6 +23,12 @@ interface IBrain : IAsyncDisposable
     /// <summary>False when a process that waited for work has ended meanwhile.</summary>
     bool Alive => true;
 
+    /// <summary>The last whole answer, without what was said between two searches; "" when the brain does not tell.</summary>
+    string Final => "";
+
+    /// <summary>Did this address come up in a search? Always true for a brain that cannot search.</summary>
+    bool Saw(string url) => true;
+
     /// <summary>Send one message and stream the reply text.</summary>
     IAsyncEnumerable<string> Ask(string text, byte[]? jpeg, CancellationToken ct);
 }
@@ -31,6 +37,8 @@ interface IBrain : IAsyncDisposable
 /// Claude through the user's own Claude Code CLI and plan. One process stays alive for the whole task:
 /// it is started before the user asks, so a turn pays only for the model, never for a process start.
 /// It has no tools, no MCP servers and an empty folder. It can only write text.
+/// Only a process for work in the background (`apart`) may also search the web, and nothing else: it cannot even open a page, because the address
+/// of a page could carry something out. If Claude Code reports any other tool, the process is ended before it gets the request answered.
 /// </summary>
 sealed class ClaudeCli : IBrain
 {
@@ -72,12 +80,19 @@ sealed class ClaudeCli : IBrain
         catch (Exception e) when (e is JsonException or InvalidOperationException or System.ComponentModel.Win32Exception) { return false; }
     }
 
-    public ClaudeCli(Tier tier, string system)
+    readonly bool _web, _apart;
+    readonly StringBuilder _sources = new();
+    public string Final { get; private set; } = "";
+    public bool Saw(string url) => !_web || _sources.ToString().Contains(url.TrimEnd('/', '.', ',', ')'), StringComparison.OrdinalIgnoreCase);
+
+    public ClaudeCli(Tier tier, string system, bool web = false, bool apart = false)
     {
+        (_web, _apart) = (web, apart);
         _dir = Directory.CreateTempSubdirectory("opusdive-").FullName;
         var info = Info(_dir, "-p", "--verbose", "--include-partial-messages", "--input-format", "stream-json",
-            "--output-format", "stream-json", "--tools", "", "--strict-mcp-config", "--disable-slash-commands",
+            "--output-format", "stream-json", "--tools", web ? "WebSearch" : "", "--strict-mcp-config", "--disable-slash-commands",
             "--no-session-persistence", "--setting-sources", "", "--model", tier.Model, "--effort", tier.Effort, "--system-prompt", system);
+        if (web) foreach (string a in new[] { "--allowedTools", "WebSearch", "--permission-mode", "dontAsk", "--permission-prompts", "none", "--restricted", "--no-chrome" }) info.ArgumentList.Add(a);
         if (!tier.Think) info.Environment["MAX_THINKING_TOKENS"] = "0"; // speed tier: act, do not ponder
         _p = Process.Start(info)!;
         _p.ErrorDataReceived += (_, _) => { };
@@ -111,12 +126,19 @@ sealed class ClaudeCli : IBrain
                     try { e = JsonNode.Parse(line); } catch (JsonException) { continue; }
                     string? type = (string?)e?["type"];
                     if (type == "system" && (string?)e!["subtype"] == "api_retry") _retries++;
+                    if (_web && type == "system" && (string?)e!["subtype"] == "init" && !OnlySearch(e!))
+                    {
+                        try { _p.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                        throw new InvalidOperationException(Lang.T("Claude Code ha dato alla ricerca più strumenti del previsto: l'ho fermata.", "Claude Code gave the search more tools than it should have: stopped."));
+                    }
+                    if (_web && type == "user" && _sources.Length < 2_000_000) _sources.Append(line.Replace("\\/", "/")).Append('\n');
                     if (type == "stream_event" && (string?)e!["event"]?["delta"]?["type"] == "text_delta")
                         yield return (string?)e["event"]!["delta"]!["text"] ?? "";
                     else if (type == "result")
                     {
                         _owed = false;
                         Tokens = (int?)e!["usage"]?["output_tokens"] ?? 0;
+                        Final = e["result"] is JsonValue whole && whole.TryGetValue(out string? all) ? all : "";
                         if ((bool?)e["is_error"] == true)
                         {
                             string why = (string?)e["result"] ?? "Claude reported an error";
@@ -132,6 +154,10 @@ sealed class ClaudeCli : IBrain
         }
         finally { if (_owed) Interrupt(); }
     }
+
+    /// <summary>Is the web search the only tool of this process?</summary>
+    internal static bool OnlySearch(JsonNode init) =>
+        init["tools"] is JsonArray tools && tools.All(t => (string?)t == "WebSearch") && init["mcp_servers"] is not JsonArray { Count: > 0 };
 
     readonly Channel<string> _out = Channel.CreateUnbounded<string>();
     public int Tokens { get; private set; }
@@ -152,7 +178,7 @@ sealed class ClaudeCli : IBrain
     {
         if (!line.Contains("\"type\":\"result\"") || Regex.Match(line, "\"total_cost_usd\":([0-9.eE+-]+)") is not { Success: true } m
             || !double.TryParse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture, out double all)) return;
-        Usage.Add(all - _spent);
+        if (_apart) Usage.Apart(all - _spent); else Usage.Add(all - _spent);
         _spent = all;
     }
 

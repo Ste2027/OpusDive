@@ -518,6 +518,15 @@ static unsafe class Native
         if (keys.Count > 0) Send(CollectionsMarshal.AsSpan(keys));
     }
 
+    /// <summary>Does the front window fill its whole screen, as a game or a film does? The desktop does too, and does not count.</summary>
+    public static bool FullScreen()
+    {
+        nint h = GetForegroundWindow();
+        if (h == 0 || !GetWindowRect(h, out var r) || ProcessName(h).Equals("explorer", StringComparison.OrdinalIgnoreCase)) return false;
+        var m = MonitorOf(h);
+        return r.L <= m.L && r.T <= m.T && r.R >= m.R && r.B >= m.B;
+    }
+
     public static RECT MonitorOf(nint h)
     {
         var mi = new MONITORINFO { size = sizeof(MONITORINFO) };

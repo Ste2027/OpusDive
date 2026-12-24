@@ -243,8 +243,22 @@ sealed class Host : IHuman
     // ------------------------------------------------------------------ panel
 
     /// <summary>The shortcut, Ctrl+Space unless changed: hold to talk, tap to type. The island shows the rest.</summary>
+    /// <summary>Makes the Claude that works in the background; the first word says whether it may search the web. Tests put their own here.</summary>
+    public Func<bool, string, IBrain> Behind { get; set; } = (web, system) => new ClaudeCli(Tier.All[1] with { Effort = "low" }, system, web, apart: true);
+    /// <summary>May the island speak up by itself? Off in tests.</summary>
+    public bool Speaks { get; set; }
+
     public void ShowPanel(Agent agent, Engine engine, bool quiet, Action quit)
     {
+        var jobs = new Background(Behind);
+        var ready = new Queue<Background.Finished>(); // found in the background, not shown yet
+        jobs.Done += f => Ui(() =>
+        {
+            ready.Enqueue(f);
+            if (!f.Ok) return;
+            agent.Recall(f.Job.Request, f.Plain);
+            Diary.Keep(new(DateTime.Now, Diary.Found, "", f.Job.Request, f.Plain));
+        });
         _panel = true;
         nint target = 0;
         bool busy = false;
@@ -310,6 +324,16 @@ sealed class Host : IHuman
             if (_catch && request.Length == 0) { Leave(); return; }
             if (request.Length == 0) return;
             _catch = false;
+            // Work in the background needs neither the mouse nor the task that is running now.
+            if (!live && jobs.Manage(request, DateTime.Now) is { } behind)
+            {
+                asked = Environment.TickCount64;
+                _island.Box.Clear();
+                if (busy) { _island.Back(); _island.Step(behind.Text); engine.Resume(); }
+                else _island.Result(behind.Ok, behind.Text, "");
+                if (_island.Window.IsActive && target != 0) Native.Activate(target);
+                return;
+            }
             agent.OpenMic = open;
             if (busy) { _island.Box.Clear(); Amend(request); return; }
             busy = true;
@@ -389,7 +413,7 @@ sealed class Host : IHuman
                         if (m == door && !busy && _island.Now is Island.View.Open or Island.View.Result) _island.Listen(byKey: false);
                         if (early || !busy) _island.Hear(now);
                     }
-                    if ((early || !busy) && !Phrase.EndsInStop(now) && Phrase.Settled(before, now, quiet) is { } part && Phrase.Count(part) > Phrase.Count(sent))
+                    if ((early || !busy) && !Phrase.EndsInStop(now) && (early || !Background.Might(now)) && Phrase.Settled(before, now, quiet) is { } part && Phrase.Count(part) > Phrase.Count(sent))
                     {
                         sent = part;
                         if (early) agent.More(part, last: false);
@@ -512,6 +536,8 @@ sealed class Host : IHuman
         {
             var lookout = new Events.Lookout();
             var waiting = new Queue<(Events.Rule Rule, List<string> Files, DateTime Since)>();
+            long look = Environment.TickCount64 + 120_000; // when to see whether something is worth saying
+            bool hinted = false;
             bool own = false; // the last task came from an event: what is new now is its doing
             if (quiet) foreach (var r in Events.All.Where(r => r.Kind == "signin")) waiting.Enqueue((r, [], DateTime.Now));
             // An empty text field that nobody has touched for a minute is only a field left open.
@@ -554,6 +580,24 @@ sealed class Host : IHuman
                             yes => { if (yes) { agent.Planned = ""; Go(late.What); } else _island.Close(); }, T("Lo faccio adesso?", "Shall I do it now?"));
                         continue;
                     }
+                    if (ready.Count > 0)
+                    {
+                        // Over a game only a word, the answer when it is left.
+                        if (Native.FullScreen()) { if (!hinted) { hinted = true; _island.Result(ready.Peek().Ok, T($"Ho finito in sottofondo: «{ready.Peek().Job.Request}». Il risultato arriva quando esci dallo schermo intero.", $"Done in the background: \"{ready.Peek().Job.Request}\". The result comes when you leave the full screen."), ""); } }
+                        else { var f = ready.Dequeue(); hinted = false; _island.Result(f.Ok, f.Shown(), T($"In sottofondo · {f.Seconds:0} s · {f.Job.Request}", $"In the background · {f.Seconds:0} s · {f.Job.Request}"), stay: true); }
+                        if (_island.Now == Island.View.Result) continue;
+                    }
+                    if (Speaks && Environment.TickCount64 >= look)
+                    {
+                        look = Environment.TickCount64 + 600_000;
+                        if (await Task.Run(() => Initiative.Look(now)) is { } word && Free() && (word.Urgent || engine.Untouched < 60000 && !Native.FullScreen()))
+                        {
+                            Initiative.Told(word, now);
+                            if (word.Offer is { } offer) _island.Ask(word.Text, word.Why, yes => { if (yes) Go(offer); else _island.Close(); }, T("Una proposta", "A suggestion"));
+                            else _island.Result(true, word.Text, T("Avviso spontaneo. «Non avvisarmi più…» lo spegne", "By myself. \"Stop telling me about…\" ends it"), stay: true);
+                            continue;
+                        }
+                    }
                     if (Schedule.Due(now) is { } job && engine.Untouched >= 60000) { Schedule.Done(job, now); await Start(job.What, ""); continue; }
                     if (waiting.Count == 0 || engine.Untouched < 8000) continue;
                     var (r, about, since) = waiting.Dequeue();
@@ -589,7 +633,7 @@ sealed class Host : IHuman
         ToggleOpen = SwitchOpen;
         _island.SettingsClicked += () => { Leave(); SettingsWindow.Show(ChangeKeys); };
         _island.Cancel += Leave;
-        _island.Quit += () => { engine.Stop(T("chiuso", "closed")); Drop(); quit(); };
+        _island.Quit += () => { jobs.Stop(); engine.Stop(T("chiuso", "closed")); Drop(); quit(); };
         _island.ListenStop += async () => { if (!pressed.IsRunning) await Hear(); };
         // Start the likely model while the user is still typing.
         string warmed = Route.Usual.Label;

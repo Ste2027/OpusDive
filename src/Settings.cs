@@ -15,7 +15,7 @@ static class Settings
 {
     /// <summary>Instructions go along with every request, so they stay short.</summary>
     public const int Most = 2000;
-    const string File1 = "opusdive-settings.json", File2 = "opusdive-instructions.txt", File3 = "opusdive-memory.txt", File4 = Schedule.FileName, File5 = Events.FileName, File6 = Later.FileName;
+    const string File1 = "opusdive-settings.json", File2 = "opusdive-instructions.txt", File3 = "opusdive-memory.txt", File4 = Schedule.FileName, File5 = Events.FileName, File6 = Later.FileName, File7 = OpusDive.Diary.FileStart, File8 = OpusDive.Initiative.FileName;
     public const string TitleIt = "Impostazioni di OpusDive", TitleEn = "OpusDive settings";
 
     public static string Folder { get; set; } = Home.Folder;
@@ -27,7 +27,7 @@ static class Settings
 
     /// <summary>Does this text (a title, a path being typed) name one of these files or the settings window?</summary>
     public static bool Named(string text) =>
-        new[] { File1, File2, File3, File4, File5, File6, TitleIt, TitleEn }.Any(n => text.Contains(n, StringComparison.OrdinalIgnoreCase));
+        new[] { File1, File2, File3, File4, File5, File6, File7, File8, TitleIt, TitleEn }.Any(n => text.Contains(n, StringComparison.OrdinalIgnoreCase));
 
     static JsonObject Read()
     {
@@ -66,6 +66,12 @@ static class Settings
 
     /// <summary>May habits be kept and used?</summary>
     public static bool Memory { get => Get("memory") != "off"; set => Put("memory", value ? "on" : "off"); }
+
+    /// <summary>May a line be kept about every request, to answer "where were we with…"?</summary>
+    public static bool Diary { get => Get("diary") != "off"; set => Put("diary", value ? "on" : "off"); }
+
+    /// <summary>May OpusDive speak up by itself?</summary>
+    public static bool Initiative { get => Get("initiative") != "off"; set => Put("initiative", value ? "on" : "off"); }
 
     /// <summary>The keys to dictate. Never the same as the others.</summary>
     public static Shortcut WriteKeys { get => Shortcut.Of(Get("dictation"), Shortcut.Writing) is var s && s != Keys ? s : Shortcut.Writing[^1]; set => Put("dictation", value.Id); }

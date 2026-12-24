@@ -24,3 +24,6 @@ opusdive-schedule.json
 opusdive-events.json
 # release packages
 dist/
+opusdive-later.json
+opusdive-diary-*.txt
+opusdive-initiative.json

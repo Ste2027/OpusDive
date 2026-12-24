@@ -12,7 +12,7 @@ static partial class FileFinder
 
     static readonly (string Pattern, string[] Endings)[] Kinds =
     [
-        (@"pdf", ["pdf"]), (@"word|document[oi]?|documents?|relazion[ei]|tem[ai]|letter[ae]", ["docx", "doc", "odt", "pdf", "txt", "rtf", "md"]), (@"excel|fogl(io|i)( di calcolo)?|spreadsheets?|tabell[ae]", ["xlsx", "xls", "ods", "csv"]),
+        (@"pdfs?", ["pdf"]), (@"word|document[oi]?|documents?|relazion[ei]|tem[ai]|letter[ae]", ["docx", "doc", "odt", "pdf", "txt", "rtf", "md"]), (@"excel|fogl(io|i)( di calcolo)?|spreadsheets?|tabell[ae]", ["xlsx", "xls", "ods", "csv"]),
         (@"powerpoint|presentazion[ei]|slides?|presentations?", ["pptx", "ppt", "odp"]), (@"screenshots?|schermat[ae]", ["png", "jpg"]), (@"foto|immagin[ei]|photos?|pictures?|images?", ["jpg", "jpeg", "png", "heic", "webp", "gif", "bmp"]),
         (@"video|filmat[oi]|videos", ["mp4", "mkv", "mov", "avi", "webm"]), (@"canzon[ei]|audio|mp3|songs?|registrazion[ei]", ["mp3", "wav", "flac", "m4a", "ogg", "flp"]), (@"zip|archivi[oi]?|archives?", ["zip", "rar", "7z"]),
         (@"blend|blender", ["blend"]), (@"cartell[ae]|folders?", []), (@"file|files", []),
@@ -136,7 +136,7 @@ static partial class FileFinder
         return found;
     }
 
-    static List<Found> Ask(string sql)
+    static List<Found> Ask(string sql, Dictionary<string, string>? texts = null)
     {
         var list = new List<Found>();
         try
@@ -147,7 +147,12 @@ static partial class FileFinder
             {
                 dynamic r = c.Execute(sql);
                 for (; !r.EOF; r.MoveNext())
-                    if (r.Fields[0].Value is string url && url.StartsWith("file:")) list.Add(new(url[5..].TrimStart('/').Replace('/', '\\'), r.Fields[1].Value is DateTime t ? DateTime.SpecifyKind(t, DateTimeKind.Utc).ToLocalTime() : default, false));
+                    if (r.Fields[0].Value is string url && url.StartsWith("file:"))
+                    {
+                        string path = url[5..].TrimStart('/').Replace('/', '\\');
+                        list.Add(new(path, r.Fields[1].Value is DateTime t ? DateTime.SpecifyKind(t, DateTimeKind.Utc).ToLocalTime() : default, false));
+                        if (texts != null && r.Fields[2].Value is string about) { about = Regex.Replace(about, @"\s+", " ").Trim(); texts[path] = about.Length > 260 ? about[..260] : about; }
+                    }
             }
             finally { c.Close(); }
         }
@@ -163,7 +168,27 @@ static partial class FileFinder
     public static string List(List<Found> found)
     {
         (_last, _listed) = (found, Environment.TickCount64);
-        return string.Join('\n', found.Select((f, i) => $"{i + 1}. {Path.GetFileName(f.Path)}  ({f.Changed:dd/MM/yyyy}, {Short(Path.GetDirectoryName(f.Path) ?? "")})"));
+        return Lines(found);
+    }
+
+    /// <summary>The same list without making it the one that "open the first" means.</summary>
+    public static string Lines(List<Found> found) => string.Join('\n', found.Select((f, i) => $"{i + 1}. {Path.GetFileName(f.Path)}  ({f.Changed:dd/MM/yyyy}, {Short(Path.GetDirectoryName(f.Path) ?? "")})"));
+
+    static readonly string[] Texts = ["pdf", "docx", "doc", "odt", "txt", "rtf", "md", "pptx", "xlsx"];
+
+    /// <summary>
+    /// Files that may fit a question about their meaning, each with the beginning of its text as the search of Windows keeps it. Those with the words
+    /// come first, then the newest of that kind. An excerpt that looks like it holds a secret stays here.
+    /// </summary>
+    public static List<(Found File, string Text)> Candidates(Query q, int most)
+    {
+        if (q.Endings.Length == 0) q = q with { Endings = Texts };
+        List<Found> hits;
+        try { hits = q.Words.Length > 0 ? Search(q, 15) : []; } catch (InvalidOperationException) { hits = []; }
+        var texts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var all = Ask(Sql(q with { Words = [] }, true).Replace("TOP 80 ", "TOP 200 ").Replace(" FROM SYSTEMINDEX", ", System.Search.AutoSummary FROM SYSTEMINDEX"), texts);
+        return [.. hits.Concat(all).DistinctBy(f => f.Path.ToLowerInvariant()).Where(f => !Noise().IsMatch(f.Path) && !Blocked.Named(f.Path) && File.Exists(f.Path)).Take(most)
+            .Select(f => (f, texts.GetValueOrDefault(f.Path, "") is var t && Memory.Secret().IsMatch(t) ? "" : t))];
     }
 
     static string Short(string folder)

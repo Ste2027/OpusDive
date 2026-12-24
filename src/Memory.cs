@@ -22,7 +22,7 @@ static partial class Memory
     [GeneratedRegex(@"^(dimentica|dimenticati|scorda|scordati|forget)( (?<sure>che|that|di|about))? (?<x>.+)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex DropWords();
     [GeneratedRegex(@"\b(password|passcode|pin|iban|cvv|codice fiscale|carta di credito|credit card|otp|token)\b|(\d[ -]?){9,}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex Secret();
+    internal static partial Regex Secret();
 
     /// <summary>Everything kept, one fact per line.</summary>
     public static string Text

@@ -17,7 +17,7 @@ sealed class SettingsWindow
 
     readonly Window _window;
     readonly TextBox _own, _known;
-    readonly CheckBox _keep, _speak, _tidy, _goOn;
+    readonly CheckBox _keep, _speak, _tidy, _goOn, _diary, _starts;
     readonly string _knew; // the memory as it was when the window opened
     readonly Dictionary<Pace, RadioButton> _paces = [];
     readonly Dictionary<Shortcut, RadioButton> _keys = [], _writes = [];
@@ -60,6 +60,8 @@ sealed class SettingsWindow
         _known = Field(T("Memoria", "Memory"), _knew, 3000);
         static CheckBox Tick(string label, bool on) => new() { Content = label, IsChecked = on, FontSize = 14, FontFamily = Island.Face, Foreground = Island.Ink, Margin = new Thickness(0, 8, 0, 0), VerticalContentAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand };
         _keep = Tick(T("Ricorda le mie abitudini", "Remember my habits"), Settings.Memory);
+        _diary = Tick(T("Tieni il diario di quello che faccio con OpusDive", "Keep a diary of what I do with OpusDive"), Settings.Diary);
+        _starts = Tick(T("Avvisami da solo delle cose importanti (tre al giorno al massimo)", "Tell me about important things by yourself (three a day at most)"), Settings.Initiative);
         _speak = Tick(T("Leggi le risposte ad alta voce", "Read answers aloud"), Settings.Speak);
         _goOn = Tick(T("Claude continua a lavorare mentre scrivo una correzione", "Claude goes on working while I type a correction"), Settings.GoOn);
         _tidy = Tick(T("Claude sistema punteggiatura ed errori", "Claude fixes punctuation and errors"), Settings.Tidy);
@@ -81,7 +83,7 @@ sealed class SettingsWindow
         var body = Island.Column(
             Head(T("Istruzioni personali", "Your instructions"), T("Valgono per ogni richiesta. Per esempio: «Usa sempre Brave» o «Rispondi in due righe». Non scrivere password.", "They count for every request. For example: \"Always use Brave\" or \"Answer in two lines\". Do not write passwords.")),
             Frame(_own), _count,
-            Head(T("Memoria", "Memory"), T("Quello che OpusDive sa di te, una cosa per riga. Puoi cambiarlo o cancellarlo.", "What OpusDive knows about you, one thing per line. You can change or delete it.")), Frame(_known), _keep,
+            Head(T("Memoria", "Memory"), T("Quello che OpusDive sa di te, una cosa per riga. Puoi cambiarlo o cancellarlo.", "What OpusDive knows about you, one thing per line. You can change or delete it.")), Frame(_known), _keep, _diary, _starts,
             Head(T("Scorciatoia", "Shortcut"), T("Tienila premuta per parlare, toccala per scrivere.", "Hold it to talk, tap it to type.")), keys, _goOn,
             Head(T("Dettatura", "Dictation"), T("Tienila premuta e parla: il testo compare dove stai scrivendo, in qualsiasi app.", "Hold it and talk: the text appears where you are typing, in any app.")), writes, _tidy,
             Head(T("Velocità del mouse", "Mouse speed"), T("Più lento è più facile da seguire e da fermare. Nei giochi resta immediato.", "Slower is easier to follow and to stop. In games it stays instant.")), paces,
@@ -123,6 +125,8 @@ sealed class SettingsWindow
             Settings.Instructions = _own.Text;
             Settings.Memory = _keep.IsChecked == true;
             Settings.Speak = _speak.IsChecked == true;
+            Settings.Diary = _diary.IsChecked == true;
+            Settings.Initiative = _starts.IsChecked == true;
             if (_known.Text.ReplaceLineEndings("\n") is var now && now != _knew) Memory.Text = now; // else a fact kept meanwhile would be lost
             Settings.Mouse = _paces.First(p => p.Value.IsChecked == true).Key;
             _window.Close();

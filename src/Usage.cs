@@ -46,6 +46,12 @@ static partial class Usage
 
     public static void Add(double cost) { lock (Lock) _cost += cost; }
 
+    /// <summary>Work in the background: it must not count for the task that runs at the same time.</summary>
+    public static void Apart(double cost)
+    {
+        lock (Lock) if (cost > 0) { Tasks.Add(new(Lang.T("lavoro in sottofondo", "background work"), cost)); if (Tasks.Count > 200) Tasks.RemoveAt(0); }
+    }
+
     /// <summary>A task begins: what comes now is its cost.</summary>
     public static void Begin() { lock (Lock) _cost = 0; }
 
@@ -64,6 +70,9 @@ static partial class Usage
     static bool Over(Window w) => w.Ends <= DateTime.Now;
     /// <summary>Share of the five hours, 0 to 1. Unknown counts as nothing used.</summary>
     public static double Now => Hours is { } h && !Over(h) ? h.Share : 0;
+
+    /// <summary>The fuller of the two windows, 0 to 1.</summary>
+    public static double Most => Math.Max(Now, Week is { } w && !Over(w) ? w.Share : 0);
 
     static string When(DateTime t) => t.Date == DateTime.Today ? Lang.T($"alle {t:HH:mm}", $"at {t:HH:mm}") : Lang.T($"{t:dddd} alle {t:HH:mm}", $"on {t:dddd} at {t:HH:mm}");
     static string Line(string name, Window w) => Over(w) ? Lang.T($"{name}: appena ricominciata.", $"{name}: just started again.")

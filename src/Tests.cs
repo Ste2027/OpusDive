@@ -135,7 +135,7 @@ sealed class SlowBrain(int thinkMs, string[] replies) : IBrain
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
 
-static class Tests
+static partial class Tests
 {
     /// <summary>The question on the island: only a person can say yes.</summary>
     static async Task IslandChecks(Host host)
@@ -635,6 +635,7 @@ static class Tests
         Check("paths with one backslash", Q(@"type ""C:\new\test\note.txt""")?.Text == @"C:\new\test\note.txt" && Q(@"set #3 ""D:\My files\new\""")?.Text == @"D:\My files\new\" && Q(@"type ""C:\\new\\test""")?.Text == @"C:\new\test"
             && Q(@"type ""in C:\temp\new it is\nthere""")?.Text == "in C:\\temp\\new it is\nthere" && Q(@"type ""C:\new""")?.Text == @"C:\new" && Q(@"type ""Vitamin C:\nGood for you""")?.Text == "Vitamin C:\nGood for you" && Q(@"type ""Plan B:\n- buy\n- sell""")?.Text == "Plan B:\n- buy\n- sell" && Q(@"type ""list:\none""")?.Text == "list:\none" && Q(@"type ""one\ntwo""")?.Text == "one\ntwo",
             string.Join(" | ", new[] { @"type ""C:\new\test\note.txt""", @"set #3 ""D:\My files\new\""", @"type ""in C:\temp\new it is\nthere""" }.Select(x => Q(x)?.Text ?? "-")));
+        Alone();
         if (alone) Console.WriteLine($"{_pass} passed, {_fail} failed");
         return _fail - before;
     }

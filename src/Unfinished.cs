@@ -10,7 +10,7 @@ namespace OpusDive;
 static partial class Unfinished
 {
     public static string File { get; set; } = Path.Combine(Home.Folder, "logs", "unfinished.txt");
-    static readonly TimeSpan Fresh = TimeSpan.FromHours(24);
+    static readonly TimeSpan Fresh = TimeSpan.FromDays(3);
     static readonly object Lock = new();
     static readonly List<string> Steps = [];
     static string _request = "";
@@ -65,6 +65,17 @@ static partial class Unfinished
 
     static void Drop() { try { System.IO.File.Delete(File); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
 
+    /// <summary>A task that broke off by itself: a crash, the plan's limit, an error. Null when the person stopped it, they know.</summary>
+    public static (string Request, DateTime At)? Lost()
+    {
+        try
+        {
+            if (!System.IO.File.Exists(File) || System.IO.File.ReadAllLines(File) is not { Length: > 3 } l || !DateTime.TryParse(l[0], out var at) || DateTime.Now - at > Fresh) return null;
+            return Regex.IsMatch(l[1], "utente|user|Esc|chiuso|closed", RegexOptions.IgnoreCase) ? null : (l[2], at);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
     /// <summary>The task to go on with, or null.</summary>
     public static (string Request, List<string> Steps, string Rule)? Last()
     {
@@ -72,7 +83,7 @@ static partial class Unfinished
         {
             if (!System.IO.File.Exists(File) || System.IO.File.ReadAllLines(File) is not { Length: > 3 } l || !DateTime.TryParse(l[0], out var at) || DateTime.Now - at > Fresh) return null;
             var steps = l.Skip(3).ToList();
-            return (l[2], steps, $"This task was broken off at {at:HH:mm}{(l[1].Length > 0 ? $" ({l[1]})" : "")}, and the user now wants it finished. These steps ran then, the last one perhaps only by half:\n{string.Join('\n', steps)}\n"
+            return (l[2], steps, $"This task was broken off {(at.Date == DateTime.Today ? "" : $"on {at:dddd d MMMM} ")}at {at:HH:mm}{(l[1].Length > 0 ? $" ({l[1]})" : "")}, and the user now wants it finished. These steps ran then, the last one perhaps only by half:\n{string.Join('\n', steps)}\n"
                 + "Do not start over. See first what is there and how far it got, go back to the right window, then do only what is missing. Whatever sends, buys, books, deletes or adds something must not happen twice: "
                 + "when you cannot see whether it already happened, stop with done and say so.\n\n");
         }
