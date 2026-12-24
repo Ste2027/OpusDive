@@ -64,6 +64,10 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
           from, is as high as the hero (what flies above its head needs no jump), and ends just above the ground line. For notes it ends at the line where they must be hit. Keep the score, the hero
           and moving scenery out of it. Write all rules, start the game (key space, a click) and put react on the very next line, all in one reply: no wait, look or see between them.
           Afterwards you get a report; the score is in the picture. To play again with the same rules, write only react again. To change them, write all when lines new.
+        - Games where things take a second or more to reach you (lanes to change, falling things to dodge or catch): steer yourself, not by rules, which know
+          nothing of where you are. One reply, one move: go where nothing arrives next, or write see alone when you stand well. The next picture follows
+          at once. Look at the whole way, not only at what is near, and never wait or watch while things come: you would see nothing meanwhile.
+        - When a game is over, tell in done only what the last picture shows (score, hits). Do not guess how it went.
         - Things that move in a game are listed as m1, m2, … when this PC can follow them. click m2 hits it wherever it is by then: use it instead of X Y for
           everything that moves, and never work out yourself where it will be. The numbers count for this message only.
         - Chrome's dinosaur game: open Chrome, key ctrl+l, type "chrome://dino", key enter. Space starts it and starts it again. The best score stands behind HI.

@@ -1353,6 +1353,8 @@ static class Tests
         Check("instant leaves tasks to the model", Instant.Match("apri chrome e cerca gatti") == null && Instant.Match("scrivi una mail") == null);
 
         string M(string r) => Route.Pick(r).Tier.Name;
+        Check("route games", new[] { "Play this game in the open browser window", "play the dinosaur game", "play another round", "gioca a questo gioco", "supera il livello", "play Geometry Dash" }.All(Route.IsGame)
+            && !new[] { "apri spotify e premi play", "play this song", "play the game awards trailer on YouTube", "play some music", "compra un gioco per Marco", "play my playlist" }.Any(Route.IsGame));
         Check("route simple", M("apri spotify e premi play") == "Sonnet" && M("calcola 12 per 3 nella calcolatrice") == "Sonnet" && M("/haiku apri spotify") == "Haiku");
         Check("route medium", M("riassumi questa pagina") == "Sonnet" && M("apri il sito, riassumi la pagina in una frase, poi chiudi la scheda") == "Sonnet" && M("apri chrome, vai su youtube, cerca gatti, e poi metti a schermo intero") == "Sonnet");
         Check("route hard", M("fai il debug di questo codice") == "Opus" && M("progetta una presentazione sulla guerra fredda") == "Opus");

@@ -655,12 +655,28 @@ sealed class Engine(IHuman human)
     public int Patience { get; set; } = 14400;
 
     /// <summary>Look at the front window eight times a second until something in it changes. The user may go on working meanwhile.</summary>
+    /// <summary>Does the picture change from each look to the next, for most of a second?</summary>
+    bool Restless()
+    {
+        var was = Small();
+        for (int i = 0; i < 4; i++)
+        {
+            if (Brief.WaitHandle.WaitOne(200)) return false;
+            var now = Small();
+            if (!Stirred(was, now)) return false;
+            was = now;
+        }
+        return true;
+    }
+
     string Watch(Command c)
     {
         if (_launched) { WaitReady(); _launched = false; }
         nint window = Native.GetForegroundWindow();
         if (window == 0 || Blocked.Is(window)) throw new InvalidOperationException("refused: the user blocked this app");
         string title = Native.Title(window);
+        // What moves all the time is soon taken for scenery, and Claude would sleep through the game.
+        if (Game && c.Points.Count == 0 && Restless()) throw new InvalidOperationException("this game never stands still, and watch would tell you nothing: write see, then your next move");
         int most = Math.Min(c.Count, Patience);
         var sw = Stopwatch.StartNew();
         Lookout? eye = null;

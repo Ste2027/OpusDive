@@ -28,7 +28,7 @@ static partial class Route
     private static partial Regex Medium();
     [GeneratedRegex(@"\b(progett\w*|svilupp\w*|programm(a|are) (un|una|in)|debug\w*|codice|refactor\w*|approfondit\w*|strategi\w*|pianific\w*|ragion\w*|risolvi|dimostra|crea (un|una) (sito|gioco|programma|app|presentazione)|design|develop|write code|plan|solve|(disegn|dipin|draw|paint|sketch)\w*\b.*\b(3d|tridimensional\w*|realistic\w*|dettagliat\w*|detailed|ombre|shad(ed|ing)))\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Hard();
-    [GeneratedRegex(@"\b(gioca\w*|(fai|facciamo|vinci) una partita|play (chess|against|a game|the game)|minecraft|snake|tetris|scacchi|solitario)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b(gioca\w*|(fai|facciamo|vinci) una partita|play (chess|against|(a|an|the|this|that|my|one|another|some) (\w+ ){0,2}(game|level|match|round)s?(?! (awards|trailer|soundtrack|music|video|theme))|geometry dash|dino\w*)|(supera|finisci|completa) (il|questo|un) livello|minecraft|snake|tetris|scacchi|solitario|geometry dash|flappy bird|pac-?man|2048)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Game();
     [GeneratedRegex(@"\b(avvis\w*|avvert\w*|notific\w*|segnala\w*|aspett\w*|attend\w*|finch[eé]|non appena|fino a quando|fammi sapere|dimmi quando (è|ha|hanno|sono|finisce|arriva|cambia|si)|tieni d'occhio|sorvegli\w*|monitora\w*|sveglia\w*|wait|until|as soon as|notify|alert me|let me know|keep an eye|tell me (when|once) (it|he|she|they)|tell me (when|once)\b.*\b(done|finished|ready|over|changes|arrives))\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Waiting();
