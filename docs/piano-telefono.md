@@ -39,7 +39,7 @@ Con l'HTTPS di Tailscale il nome del PC finisce nel registro pubblico dei certif
 
 ## Da provare
 
-- Un telefono vero: codice QR, tessere, notifiche con app chiusa. Android o iPhone non è ancora deciso.
+- Un telefono vero: codice QR, tessere, notifiche con app chiusa. Prima prova su Android, con Chrome.
 - `tailscale serve` su questo PC: il programma c'è, l'accesso no.
 - Il contatto dichiarato ad Apple e Google è un indirizzo generico: Apple potrebbe rifiutarlo.
 - Spotify: playlist e ricerca dentro l'app richiedono un'app registrata e Premium. Per ora si scrive cosa ascoltare.
