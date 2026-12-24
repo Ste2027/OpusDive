@@ -104,6 +104,17 @@ Cause trovate: dopo un avviso i numeri degli elementi ripartivano da 1 e indicav
 
 Siti pubblici veri, sola lettura (Wikipedia, GitHub, MDN, documentazione di Python): 24 risposte giuste su 24, di solito 5-7 s. Nel confronto della lista di 200 righe, in alcuni giri della versione vecchia si era aperto il selettore dei profili di Brave: parte del ritardo viene da lì.
 
+### App complesse, 24 dicembre
+
+Una prova per riga, Claude da solo, file controllati leggendoli.
+
+| Compito | Risultato |
+|---|---|
+| Word: titolo in stile Titolo 1, frase, tabella 3x3, salvataggio | Giusto, 39 s. Il testo scritto subito dopo la scelta dello stile andava perso: i riquadri degli stili tenevano la tastiera. Corretto: 3 prove su 3, prima 0 su 2 |
+| Blender: sfera a X = 3 accanto al cubo, salvataggio | Giusto, 111 s e 82 passi: Blender ignorava le lettere scritte. Ora lì ogni lettera è un tasto: 56 s e 23 passi (la seconda volta Blender ricordava già la cartella) |
+| Dinosauro, Claude da solo con la 0.4.1 | 2.408 punti in una partita |
+| Aprire Calcolatrice, Paint, Orologio, Strumento di cattura: chiuse, dietro, ridotte | 12 su 12 |
+
 ### Giochi, mattina del 24 dicembre
 
 | Gioco | Risultato |

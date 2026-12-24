@@ -252,9 +252,44 @@ static unsafe class Native
         return true;
     }
 
+    [DllImport("user32.dll")] static extern short VkKeyScanExW(char c, nint layout);
+
+    /// <summary>The keys for a letter on this keyboard, Shift, Ctrl and Alt first. Null when no key makes it.</summary>
+    internal static ushort[]? KeysOf(char c, nint layout)
+    {
+        if (c == '\n') return [0x0D];
+        if (c == '\t') return [0x09];
+        short k = VkKeyScanExW(c, layout);
+        if (k == -1) return null;
+        int with = k >> 8 & 255;
+        List<ushort> keys = [];
+        if ((with & 1) != 0) keys.Add(0x10);
+        if ((with & 2) != 0) keys.Add(0x11);
+        if ((with & 4) != 0) keys.Add(0x12);
+        keys.Add((ushort)(k & 255));
+        return with > 7 ? null : [.. keys];
+    }
+
+    /// <summary>Blender reads the keys themselves and overlooks letters sent as letters, so there every letter is a key press.</summary>
+    static bool Keys(string text, CancellationToken ct)
+    {
+        nint front = GetForegroundWindow();
+        if (Class(front) != "GHOST_WindowClass") return false;
+        nint layout = GetKeyboardLayout(GetWindowThreadProcessId(front, out _));
+        foreach (char c in text)
+        {
+            if (ct.IsCancellationRequested) return true;
+            if (c == '\r') continue;
+            if (KeysOf(c, layout) is { } keys) Send([.. keys.Select(k => Vk(k, false)), .. keys.Reverse().Select(k => Vk(k, true))]);
+            else Send([Key(0, c, 4), Key(0, c, 4 | 2)]);
+            Thread.Sleep(6);
+        }
+        return true;
+    }
+
     public static void Type(string text, CancellationToken ct = default)
     {
-        if (ct.IsCancellationRequested || Insert(text) || Letters(text, ct)) return;
+        if (ct.IsCancellationRequested || Insert(text) || Letters(text, ct) || Keys(text, ct)) return;
         // Fast letters come out twice or not at all in some programs, about one of 280 in WPF ones. Browsers take them well.
         bool browser = IsBrowser(ProcessName(GetForegroundWindow()));
         for (int at = 0; at < text.Length && !ct.IsCancellationRequested; at += 64)

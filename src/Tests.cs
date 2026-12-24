@@ -471,6 +471,9 @@ static class Tests
         Check("the sheet of a game", fan.Sheet() is { } played && played.Text.Contains("space: 30 times, held 80 ms") && played.Text.Contains("up: 5 times") && fan.Quiet.All(q => q[0] % 12000 is > 500 and < 1500) && played.Text.Contains("the last 2 without") && played.Jpeg.Length > 1000, fan.Sheet()?.Text ?? "-");
         Check("too few moves teach nothing", new Spectator().Sheet() == null);
 
+        // Letters as key presses, on the Italian and the American keyboard (0 is the layout of this program)
+        Check("letters as keys", Native.KeysOf('a', 0) is [0x41] && Native.KeysOf('A', 0) is [0x10, 0x41] && Native.KeysOf('3', 0) is [0x33] && Native.KeysOf('\n', 0) is [0x0D] && Native.KeysOf('漢', 0) == null);
+
         // Videos
         Check("times in a video", Video.Seconds("1:20") == 80 && Video.Seconds("80") == 80 && Video.Seconds("1:02:03") == 3723 && Video.Seconds("x") == null && Video.Clock(3723) == "1:02:03" && Video.Clock(80) == "1:20");
         Check("moments of a video", Video.Stops(0, 90, 9) is [5, 15, .., 85]);

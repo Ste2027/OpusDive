@@ -872,7 +872,7 @@ sealed class Engine(IHuman human)
     {
         Aim(t.Center.X, t.Center.Y);
         // In Office a button pressed without the mouse keeps the keyboard, and what is typed next gets lost: click there like a person.
-        if (t.Role is "button" or "splitbutton" && Office(t) && Native.WindowAt(t.Center.X, t.Center.Y) == Native.GetForegroundWindow())
+        if (t.Role is "button" or "splitbutton" or "listitem" && Office(t) && Native.WindowAt(t.Center.X, t.Center.Y) == Native.GetForegroundWindow())
         {
             Native.Click(t.Center.X, t.Center.Y);
             return "";
