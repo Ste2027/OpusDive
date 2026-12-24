@@ -247,6 +247,7 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
         engine.Said = () => _asked;
         if (Memory.Manage(request, all => { engine.Reset(); return engine.Human.Confirm(all, Lang.T("Dimentico tutto questo. Non si può annullare.", "All of this will be forgotten. It cannot be undone."), engine.Token); }) is { } known)
             return new(known.Ok, known.Text, 0, 0, 0, null);
+        if (Spectator.Asks(request) && !byItself) return await Spectate(request);
         if (Observe.Asks(request) is { } what && !byItself) return Watch(request, what);
         bool shown = _lastDone is { } newest && newest.Steps is [var top, ..] && Observe.Shown(top);
         (string save, string? changes) = shown ? Observe.Vary(request) : (request, null);
@@ -309,6 +310,35 @@ sealed class Agent(Engine engine, Func<Tier, string, IBrain> newBrain) : IAsyncD
     }
 
     /// <summary>The user shows something once. It ends with "done", Esc or after ten minutes; then they decide whether to keep it.</summary>
+    /// <summary>The user plays; then Claude says what it understood, and keeps it as a note under the name of the game.</summary>
+    async Task<AgentResult> Spectate(string request)
+    {
+        engine.Reset();
+        if (OpenMic && !engine.Human.Confirm(request, Lang.T("Guarderò la finestra del gioco e i tasti che premi lì, finché non dici «fatto».", "I will watch the game's window and the keys you press there until you say \"done\"."), engine.Token))
+            return new(true, Lang.T("Non ho guardato niente.", "I did not watch anything."), 0, 0, 0, null);
+        var fan = new Spectator();
+        lock (_talk) { _fixes.Clear(); _open = true; }
+        engine.Human.Watching(true);
+        try { fan.Run(() => Fixes(last: false) is { } said && (!OpenMic || Observe.Over(said)) ? said : null, engine.Human.Status, engine.Token); }
+        finally { engine.Human.Watching(false); lock (_talk) { _open = false; _fixes.Clear(); } }
+        if (fan.Sheet() is not { } sheet) return new(false, Lang.T("Ho visto troppo poche mosse per capire il gioco.", "I saw too few moves to understand the game."), 0, 0, 0, null);
+        engine.Reset(); // Esc ended the watching, not the thinking
+        engine.Human.Status(Lang.T("Ci ragiono…", "Thinking about it…"));
+        var tier = Tier.All[^1];
+        await using var brain = Take(tier);
+        var sw = Stopwatch.StartNew();
+        var reply = new StringBuilder();
+        try { await foreach (string part in brain.Ask($"User request: {request}\n\n{sheet.Text}{Spectator.Ask}", sheet.Jpeg, engine.Token)) reply.Append(part); }
+        catch (OperationCanceledException) { return new(false, engine.StopReason ?? Lang.T("fermato", "stopped"), 0, 0, 0, null); }
+        catch (Exception e) when (e is StalledException or InvalidOperationException or System.IO.IOException) { return new(false, e.Message, 0, 0, 0, null); }
+        string topic = Spectator.Topic(fan.Title), told = "", note = "";
+        foreach (string line in reply.ToString().Split('\n'))
+            if (Parser.Parse(Parser.Untag(line), out _) is { } c) { if (c.Verb == "note") note = c.Text; if (c.Verb == "done") told = c.Text; }
+        if (note.Length > 0 && topic.Length > 0) Notes.Add(topic, note);
+        else return new(false, Lang.T("Non ho capito il gioco. Fammi vedere una partita più lunga.", "I did not understand the game. Show me a longer round."), 1, 0, sw.Elapsed.TotalMilliseconds, null, tier.Label);
+        return new(true, told + "\n" + Lang.T($"L'ho segnato sotto «{topic}». Per provare: «gioca tu a {topic}».", $"I noted it under \"{topic}\". To try: \"you play {topic}\"."), 1, 0, sw.Elapsed.TotalMilliseconds, null, tier.Label);
+    }
+
     AgentResult Watch(string request, string what)
     {
         engine.Reset();

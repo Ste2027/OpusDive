@@ -438,6 +438,23 @@ static class Tests
         int loud = Sound.Level;
         Check("the volume of this PC is read and kept", loud is >= 0 and <= 100, $"{loud}");
 
+        // Learning a game from the player
+        Check("watch me play is understood", new[] { "guarda come gioco", "guardami giocare", "impara le regole guardandomi", "impara il gioco guardandomi giocare", "ora osserva mentre gioco", "watch me play", "learn the rules by watching me" }.All(Spectator.Asks)
+            && !new[] { "guarda come faccio", "gioca tu", "guarda un video su come si gioca a 2048 e impara", "come si gioca a scacchi?", "impara a giocare a 2048" }.Any(Spectator.Asks));
+        Check("the name of a game from its window", Spectator.Topic("2048 • Play the Free Online Game - Google Chrome") == "2048" && Spectator.Topic("Snake - Play the retro Snake game online for free - Brave") == "Snake" && Spectator.Topic("Geometry Dash") == "Geometry Dash", Spectator.Topic("2048 • Play the Free Online Game - Google Chrome"));
+        var fan = new Spectator();
+        uint[] Shade(int i) { var p = new uint[Spectator.W * Spectator.H]; Array.Fill(p, (uint)i); return p; }
+        for (int t = 0; t <= 60000; t += 60)
+        {
+            fan.Film(t, Shade(t));
+            if (t % 1500 == 0 && t > 0) fan.Take(new(t % 6000 == 0 ? "up" : "space", 0, 0, t, 80));
+        }
+        var seenBefore = fan.Moments["space"].All(m => Math.Abs(m.Move.At - 150 - (long)m.Px[0]) <= 60);
+        Check("the screen a moment before each key", fan.Moves.Count == 40 && fan.Moments.Count == 2 && seenBefore && fan.Moments["space"].Count is > 8 and <= 14 && fan.Moments["space"].Max(m => m.Move.At) > 40000 && fan.Quiet.Count > 0,
+            $"{fan.Moves.Count} {fan.Moments["space"].Count} {seenBefore} {fan.Quiet.Count}");
+        Check("the sheet of a game", fan.Sheet() is { } played && played.Text.Contains("space: 30 times, held 80 ms") && played.Text.Contains("up: 10 times") && played.Text.Contains("the last 2 without") && played.Jpeg.Length > 1000, fan.Sheet()?.Text ?? "-");
+        Check("too few moves teach nothing", new Spectator().Sheet() == null);
+
         // Videos
         Check("times in a video", Video.Seconds("1:20") == 80 && Video.Seconds("80") == 80 && Video.Seconds("1:02:03") == 3723 && Video.Seconds("x") == null && Video.Clock(3723) == "1:02:03" && Video.Clock(80) == "1:20");
         Check("moments of a video", Video.Stops(0, 90, 9) is [5, 15, .., 85]);

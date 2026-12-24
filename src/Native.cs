@@ -369,6 +369,18 @@ static unsafe class Native
     public static void Close(nint h) => PostMessageW(h, 0x10, 0, 0);
 
 
+    /// <summary>What a window shows, without title bar; in a browser only the page.</summary>
+    public static RECT Inside(nint h)
+    {
+        nint page = FindWindowExW(h, 0, "Chrome_RenderWidgetHostHWND", null);
+        var m = MonitorOf(h);
+        if (page != 0 && GetWindowRect(page, out var p) && p.W > 100 && p.H > 100) return Within(p);
+        var o = new POINT();
+        if (!GetClientRect(h, out var c) || !ClientToScreen(h, ref o) || c.W < 80 || c.H < 60) return m;
+        return Within(new RECT { L = o.X, T = o.Y, R = o.X + c.W, B = o.Y + c.H });
+        RECT Within(RECT r) => new() { L = Math.Max(r.L, m.L), T = Math.Max(r.T, m.T), R = Math.Min(r.R, m.R), B = Math.Min(r.B, m.B) };
+    }
+
     /// <summary>The part of the screen that the front window covers: what moves elsewhere does not matter to the task.</summary>
     public static RECT FrontArea()
     {

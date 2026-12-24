@@ -65,5 +65,11 @@ static class Apps
     }
 
     public static void Launch(string id) => Process.Start(new ProcessStartInfo("shell:AppsFolder\\" + id) { UseShellExecute = true })?.Dispose();
-    public static void Browse(string url) => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
+    public static void Browse(string url)
+    {
+        // Development: trials go to a window of their own, not into the browser with the user's history.
+        if (Environment.GetEnvironmentVariable("OPUSDIVE_BROWSER") is { Length: > 0 } own) Process.Start(new ProcessStartInfo(own) { ArgumentList = { "--guest", url } })?.Dispose();
+        else Open(url);
+    }
+    static void Open(string url) => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
 }

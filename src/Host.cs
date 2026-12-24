@@ -140,6 +140,7 @@ sealed class Host : IHuman
             var k = Marshal.PtrToStructure<Native.KBDLL>(l);
             if ((k.flags & 0x10) == 0) _engine?.Touch();
             if (Observe.Now is { } eye && ((k.flags & 0x10) == 0 || Observe.Simulated) && !_catch && !_keys.Holds(k.vk) && !_write.Holds(k.vk)) eye.Key(k.vk);
+            if (Spectator.Now is { } fan && ((k.flags & 0x10) == 0 || Observe.Simulated) && !_catch && !_keys.Holds(k.vk) && !_write.Holds(k.vk)) fan.Key(k.vk);
             if ((k.flags & 0x10) == 0 && k.vk != 0x1B && Catch(k.vk, k.scan, true)) return 1;
             // Bit 0x10 marks injected keys: only a real key press may stop or take over.
             if ((k.flags & 0x10) == 0 && k.vk == 0x1B)
@@ -163,6 +164,7 @@ sealed class Host : IHuman
         if (code >= 0 && (Marshal.PtrToStructure<Native.MSLL>(l).flags & 1) == 0) _engine?.Touch();
         if (code >= 0 && w is 0x201 or 0x202 or 0x204 && Observe.Now is { } eye && Marshal.PtrToStructure<Native.MSLL>(l) is var seen && ((seen.flags & 1) == 0 || Observe.Simulated))
             eye.Mouse(w == 0x201 ? 'l' : w == 0x202 ? 'u' : 'r', seen.pt.X, seen.pt.Y);
+        if (code >= 0 && w is 0x201 or 0x204 && Spectator.Now is { } fan && Marshal.PtrToStructure<Native.MSLL>(l) is var hit && ((hit.flags & 1) == 0 || Observe.Simulated)) fan.Mouse(w == 0x201 ? 'l' : 'r', hit.pt.X, hit.pt.Y);
         if (code >= 0 && w == 0x200)
         {
             var m = Marshal.PtrToStructure<Native.MSLL>(l);
